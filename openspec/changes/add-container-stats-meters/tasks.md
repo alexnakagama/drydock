@@ -26,9 +26,9 @@
 
 ## 6. Integration checks
 
-- [ ] 6.1 Run `go vet ./...` and `go test ./...` (including the integration tests in the environment CI uses) and verify everything passes.
-- [ ] 6.2 Run drydock against a real engine. Start one container with a low memory limit filling memory, for example `docker run -d --name hog -m 64m python:3-alpine python -c "b=b'x'*(48*2**20); import time; time.sleep(1e9)"` (write real bytes: `bytearray(n)` is zero pages that are not resident), and one container busy on every core (`busybox sh -c 'for i in $(seq $(nproc)); do (while :; do :; done) & done; wait'`; one busy loop stays under 70% on a multi-core host). Confirm with `docker stats --no-stream` that `hog` is at 70% or more. With stats on, check these: at 100 columns nothing moved and `hog`'s MEM is colored; at 130+ columns the bars appear aligned and `hog`'s bar is in the error or warning color; the selected row shows the bar without color; and `NO_COLOR=1 drydock` shows the same text and bars uncolored.
-- [ ] 6.3 Run `openspec validate add-container-stats-meters --strict` and verify it passes.
+- [x] 6.1 Run `go vet ./...` and `go test ./...` (including the integration tests in the environment CI uses) and verify everything passes.
+- [x] 6.2 Run drydock against a real engine. Start one container with a low memory limit filling memory, for example `docker run -d --name hog -m 64m python:3-alpine python -c "b=b'x'*(48*2**20); import time; time.sleep(1e9)"` (write real bytes: `bytearray(n)` is zero pages that are not resident), and one container busy on every core (`busybox sh -c 'for i in $(seq $(nproc)); do (while :; do :; done) & done; wait'`; one busy loop stays under 70% on a multi-core host). Confirm with `docker stats --no-stream` that `hog` is at 70% or more. With stats on, check these: at 100 columns nothing moved and `hog`'s MEM is colored; at 130+ columns the bars appear aligned and `hog`'s bar is in the error or warning color; the selected row shows the bar without color; and `NO_COLOR=1 drydock` shows the same text and bars uncolored.
+- [x] 6.3 Run `openspec validate add-container-stats-meters --strict` and verify it passes.
 
 ## Workflow follow-up
 
