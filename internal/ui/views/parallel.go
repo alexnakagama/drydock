@@ -29,6 +29,12 @@ type parallelAction[T any] struct {
 	name func(T) string
 	// act acts on one item. It is called from several goroutines at once.
 	act func(ctx context.Context, item T) error
+	// gone is the sentinel act wraps (with %w) for an item that no longer
+	// exists. Such an item is counted as already gone rather than failed,
+	// even when the error also wraps ctx's error: the item is known not to
+	// exist, so it is not merely interrupted. If nil, no item is counted as
+	// already gone.
+	gone error
 	// verb is the past tense of the action, as in "stopped".
 	verb string
 	// limit is the number of calls run at once; zero or negative means
@@ -42,20 +48,22 @@ type outcome int
 const (
 	notAttempted outcome = iota // ctx ended before its call began
 	succeeded
+	alreadyGone // act reported the item no longer exists (see gone)
 	failed
 	interrupted // ctx ended during its call: it may or may not have happened
 )
 
 // run acts on every item, carrying on past failures, and returns the
-// number of items acted on. If any call failed, or ctx ended before all
-// were done, it also returns an error summarizing the outcome, such as
-// "2 stopped, 1 failed (x): x: <the error>". The report lists items in name
-// order, whatever order the calls finished in, so it does not depend on
-// scheduling: the failed items are named (up to maxListedFailures) and the
+// number of items acted on and the number found already gone (see gone).
+// If any call failed, or ctx ended before all were done, it also returns
+// an error summarizing the outcome, such as
+// "2 stopped, 1 already gone, 1 failed (x): x: <the error>". The report
+// lists items in name order, whatever order the calls finished in, so it
+// does not depend on scheduling: the failed items are named (up to maxListedFailures) and the
 // first error is that of the first failed item by name. An item whose call
 // ctx cut off is reported as interrupted, and items whose call had not
 // begun as not attempted.
-func (a parallelAction[T]) run(ctx context.Context, items []T) (int, error) {
+func (a parallelAction[T]) run(ctx context.Context, items []T) (done, gone int, err error) {
 	limit := a.limit
 	if limit <= 0 {
 		limit = maxParallelActions
@@ -81,14 +89,16 @@ launch:
 		go func() {
 			defer wg.Done()
 			defer func() { <-sem }()
-			err := a.act(ctx, item)
+			actErr := a.act(ctx, item)
 			switch {
-			case err == nil:
+			case actErr == nil:
 				results[i] = succeeded
-			case ctx.Err() != nil && errors.Is(err, ctx.Err()):
+			case a.gone != nil && errors.Is(actErr, a.gone):
+				results[i] = alreadyGone
+			case ctx.Err() != nil && errors.Is(actErr, ctx.Err()):
 				results[i] = interrupted
 			default:
-				results[i], errs[i] = failed, err
+				results[i], errs[i] = failed, actErr
 			}
 		}()
 	}
@@ -97,7 +107,7 @@ launch:
 }
 
 // summarize reports the outcomes of run, in name order.
-func (a parallelAction[T]) summarize(ctx context.Context, items []T, results []outcome, errs []error) (int, error) {
+func (a parallelAction[T]) summarize(ctx context.Context, items []T, results []outcome, errs []error) (done, gone int, err error) {
 	names := make([]string, len(items))
 	order := make([]int, len(items))
 	for i, item := range items {
@@ -106,7 +116,7 @@ func (a parallelAction[T]) summarize(ctx context.Context, items []T, results []o
 	slices.SortStableFunc(order, func(x, y int) int { return cmp.Compare(names[x], names[y]) })
 
 	var (
-		done, skipped       int
+		skipped             int
 		failedNames, cutOff []string
 		firstErr            error
 	)
@@ -114,6 +124,8 @@ func (a parallelAction[T]) summarize(ctx context.Context, items []T, results []o
 		switch results[i] {
 		case succeeded:
 			done++
+		case alreadyGone:
+			gone++
 		case failed:
 			failedNames = append(failedNames, names[i])
 			if firstErr == nil {
@@ -127,10 +139,13 @@ func (a parallelAction[T]) summarize(ctx context.Context, items []T, results []o
 	}
 	stopped := len(cutOff) > 0 || skipped > 0
 	if !stopped && firstErr == nil {
-		return done, nil
+		return done, gone, nil
 	}
 
 	parts := []string{fmt.Sprintf("%d %s", done, a.verb)}
+	if gone > 0 {
+		parts = append(parts, fmt.Sprintf("%d already gone", gone))
+	}
 	if len(failedNames) > 0 {
 		parts = append(parts, fmt.Sprintf("%d failed (%s)", len(failedNames), listNames(failedNames)))
 	}
@@ -143,11 +158,11 @@ func (a parallelAction[T]) summarize(ctx context.Context, items []T, results []o
 	summary := strings.Join(parts, ", ")
 	switch {
 	case stopped && firstErr != nil:
-		return done, fmt.Errorf("%s: %w; %w", summary, context.Cause(ctx), firstErr)
+		return done, gone, fmt.Errorf("%s: %w; %w", summary, context.Cause(ctx), firstErr)
 	case stopped:
-		return done, fmt.Errorf("%s: %w", summary, context.Cause(ctx))
+		return done, gone, fmt.Errorf("%s: %w", summary, context.Cause(ctx))
 	default:
-		return done, fmt.Errorf("%s: %w", summary, firstErr)
+		return done, gone, fmt.Errorf("%s: %w", summary, firstErr)
 	}
 }
 
@@ -158,4 +173,23 @@ func listNames(names []string) string {
 		names = append(slices.Clip(names[:maxListedFailures]), fmt.Sprintf("%d more", len(names)-maxListedFailures))
 	}
 	return strings.Join(names, ", ")
+}
+
+// maxBulkLines bounds the targets a bulk confirmation dialog lists.
+const maxBulkLines = 10
+
+// bulkBody returns the target lines of a bulk confirmation dialog: lines
+// as they are when there are at most limit of them, otherwise the first
+// limit followed by "… and N more" for the rest. A limit of zero or less
+// means maxBulkLines. lines is not modified.
+func bulkBody(lines []string, limit int) []string {
+	if limit <= 0 {
+		limit = maxBulkLines
+	}
+	if len(lines) <= limit {
+		return slices.Clone(lines)
+	}
+	out := make([]string, 0, limit+1)
+	out = append(out, lines[:limit]...)
+	return append(out, fmt.Sprintf("  … and %d more", len(lines)-limit))
 }

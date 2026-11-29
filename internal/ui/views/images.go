@@ -219,6 +219,9 @@ func (v *imagesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(msg, km.Prune):
 		return v.confirmPrune()
 	}
+	if cmd, ok := bulkKey(&v.table, msg, bulkAction{km.Delete, v.confirmBulkDelete}); ok {
+		return cmd
+	}
 	r, ok := v.selected()
 	if !ok {
 		return nil
@@ -232,6 +235,11 @@ func (v *imagesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.inspect(r)
 	}
 	return nil
+}
+
+// confirmBulkDelete asks to delete the listed marked image rows.
+func (v *imagesView) confirmBulkDelete(marked []components.Row) tea.Cmd {
+	return bulkPending("delete", marked)
 }
 
 // selected returns the selected row as of the current snapshot.
