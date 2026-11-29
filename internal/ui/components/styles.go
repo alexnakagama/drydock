@@ -88,6 +88,8 @@ type StyleSet struct {
 	TableHeader     lipgloss.Style
 	TableSelected   lipgloss.Style // the selected row's background bar
 	SelectionMarker lipgloss.Style // the selected row's gutter marker
+	Mark            lipgloss.Style // a marked row's gutter glyph; foreground only, so plain without color
+	MarkSelected    lipgloss.Style // the glyph on the selected row: Mark over the selection bar
 	Empty           lipgloss.Style
 	RowGood         lipgloss.Style // unselected row with ToneGood
 	RowWarn         lipgloss.Style // unselected row with ToneWarn
@@ -155,6 +157,8 @@ func NewStyles(dark bool) StyleSet {
 		TableHeader:     lipgloss.NewStyle().Bold(true).Foreground(p.muted),
 		TableSelected:   lipgloss.NewStyle().Bold(true).Background(p.selection),
 		SelectionMarker: lipgloss.NewStyle().Foreground(p.accent),
+		Mark:            lipgloss.NewStyle().Foreground(p.success),
+		MarkSelected:    lipgloss.NewStyle().Bold(true).Background(p.selection).Foreground(p.success),
 		Empty:           lipgloss.NewStyle().Foreground(p.muted).Italic(true),
 		RowGood:         lipgloss.NewStyle().Foreground(p.success),
 		RowWarn:         lipgloss.NewStyle().Foreground(p.warn),

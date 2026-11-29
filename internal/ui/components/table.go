@@ -17,11 +17,15 @@ const (
 	// columnGap is the number of spaces between table columns.
 	columnGap = 2
 	// gutterWidth is the number of cells left of the first column, on every
-	// line, where the selected row shows its marker.
+	// line: cell 0 shows the selected row's marker and cell 1 a marked row's
+	// glyph.
 	gutterWidth = 2
-	// selectionMarker marks the selected row in the gutter, so the
+	// selectionMarker marks the selected row in gutter cell 0, so the
 	// selection is visible without color.
 	selectionMarker = "▌"
+	// markGlyph marks a marked row in gutter cell 1, so marks are visible
+	// without color, on the selected row too. It is one cell wide.
+	markGlyph = "✓"
 	// meterGap is the number of spaces between a meter column's text and
 	// its bar.
 	meterGap = 2
@@ -109,6 +113,12 @@ type Table struct {
 	filter    string // applied filter, as typed
 	filtering bool   // filter input focused
 	input     textinput.Model
+
+	// marked holds the keys of the marked rows, listed or not. SetRows does
+	// not prune it, since a view may leave a marked row out of the rows for
+	// a while (the a toggle); views prune it with KeepMarks. It is replaced,
+	// never modified in place, so a copied Table does not share its marks.
+	marked map[string]struct{}
 
 	// keepKey is the key of the row that was selected when SetColumns
 	// cleared the rows; the next SetRows restores the selection to it, and
@@ -251,6 +261,148 @@ func (t *Table) ClearFilter() {
 	t.input.Blur()
 	t.input.Reset()
 	t.setFilter("")
+}
+
+// IsMarked reports whether the row with the given key is marked.
+func (t *Table) IsMarked(rowKey string) bool {
+	_, ok := t.marked[rowKey]
+	return ok
+}
+
+// ToggleMark toggles the mark of the selected row and then moves the
+// selection down one row, staying put on the last row. When can is not nil
+// and refuses the row, the mark is left alone but the selection still moves,
+// so a run of presses is not stopped by a row that cannot be marked; the
+// caller reports the refusal. With no row listed it does nothing. It reports
+// whether the selected row was refused.
+func (t *Table) ToggleMark(can func(Row) bool) (refused bool) {
+	r, ok := t.Selected()
+	if !ok {
+		return false
+	}
+	if can != nil && !can(r) {
+		t.move(1)
+		return true
+	}
+	m := t.cloneMarks(1)
+	if _, ok := m[r.Key]; ok {
+		delete(m, r.Key)
+	} else {
+		m[r.Key] = struct{}{}
+	}
+	t.setMarks(m)
+	t.move(1)
+	return false
+}
+
+// MarkAllListed marks every listed row that can be marked (every listed row
+// when can is nil). When all of those rows are already marked, it unmarks
+// them instead. Rows that are not listed keep their mark state either way,
+// and so do listed rows that can refuses.
+func (t *Table) MarkAllListed(can func(Row) bool) {
+	var targets []string
+	all := true
+	for _, r := range t.visible {
+		if can != nil && !can(r) {
+			continue
+		}
+		targets = append(targets, r.Key)
+		if !t.IsMarked(r.Key) {
+			all = false
+		}
+	}
+	if len(targets) == 0 {
+		return
+	}
+	m := t.cloneMarks(len(targets))
+	for _, k := range targets {
+		if all {
+			delete(m, k)
+		} else {
+			m[k] = struct{}{}
+		}
+	}
+	t.setMarks(m)
+}
+
+// ClearMarks unmarks every row, listed or not, and reports whether any row
+// was marked.
+func (t *Table) ClearMarks() bool {
+	if len(t.marked) == 0 {
+		return false
+	}
+	t.marked = nil
+	return true
+}
+
+// KeepMarks drops the mark of every row whose key keep rejects, listed or
+// not. Views call it on each refresh with "the resource still exists, in the
+// view's scope", since a mark must outlive a row the view leaves out for a
+// while but not the resource itself. A nil keep keeps every mark.
+func (t *Table) KeepMarks(keep func(rowKey string) bool) {
+	if keep == nil {
+		return
+	}
+	var drop []string
+	for k := range t.marked {
+		if !keep(k) {
+			drop = append(drop, k)
+		}
+	}
+	if len(drop) == 0 {
+		return
+	}
+	m := t.cloneMarks(0)
+	for _, k := range drop {
+		delete(m, k)
+	}
+	t.setMarks(m)
+}
+
+// Marked returns the listed marked rows, in the order they are listed. Marked
+// rows hidden by the filter, or left out of the rows by the view, are not
+// returned. The rows share their Cells with the table and must not be
+// modified.
+func (t *Table) Marked() []Row {
+	if len(t.marked) == 0 {
+		return nil
+	}
+	var rows []Row
+	for _, r := range t.visible {
+		if t.IsMarked(r.Key) {
+			rows = append(rows, r)
+		}
+	}
+	return rows
+}
+
+// MarkCounts returns the number of marked rows and how many of them are not
+// listed, whether the filter hides them or the view left them out of the
+// rows.
+func (t *Table) MarkCounts() (marked, hidden int) {
+	marked = len(t.marked)
+	if marked == 0 {
+		return 0, 0
+	}
+	return marked, marked - len(t.Marked())
+}
+
+// cloneMarks returns a copy of the mark set with room for extra more keys,
+// for a change that must not reach a copied Table sharing the old set.
+func (t *Table) cloneMarks(extra int) map[string]struct{} {
+	m := make(map[string]struct{}, len(t.marked)+extra)
+	for k := range t.marked {
+		m[k] = struct{}{}
+	}
+	return m
+}
+
+// setMarks installs a mark set built by cloneMarks, keeping no empty map.
+func (t *Table) setMarks(m map[string]struct{}) {
+	if len(m) == 0 {
+		m = nil
+	}
+	t.marked = m
 }
 
 // Update handles navigation and filter keys. It reports whether msg was a
@@ -608,20 +760,30 @@ func (t *Table) meterCells(r Row, bars []int) []string {
 	return cells
 }
 
-// gutter prepends the gutter to a rendered line: the selection marker and
-// the start of the selection bar on the selected row, blanks otherwise. On
-// a table narrower than the gutter, only the part of the gutter that fits
-// is returned.
-func (t *Table) gutter(line string, selected bool) string {
+// gutter prepends the gutter to a rendered line: in cell 0 the selection
+// marker on the selected row, in cell 1 the mark glyph on a marked row, and
+// blanks otherwise. On the selected row, cell 1 starts the selection bar,
+// with the glyph drawn over it. On a table narrower than the gutter, only
+// the part of the gutter that fits is returned, so the selection marker wins
+// over the glyph.
+func (t *Table) gutter(line string, selected, marked bool) string {
 	if t.width < gutterWidth {
 		if selected {
 			return Fit(Styles.SelectionMarker.Render(selectionMarker), t.width)
 		}
 		return strings.Repeat(" ", t.width)
 	}
-	if selected {
+	switch {
+	case selected && marked:
+		// The glyph is its own span carrying the bar's background, so the
+		// bar stays continuous into the line's span.
+		return Styles.SelectionMarker.Render(selectionMarker) +
+			Styles.MarkSelected.Render(markGlyph) + Styles.TableSelected.Render(line)
+	case selected:
 		return Styles.SelectionMarker.Render(selectionMarker) +
 			Styles.TableSelected.Render(" "+line)
+	case marked:
+		return " " + Styles.Mark.Render(markGlyph) + line
 	}
 	return strings.Repeat(" ", gutterWidth) + line
 }
@@ -642,7 +804,7 @@ func (t *Table) View() string {
 	}
 	lines := make([]string, 0, t.height)
 	header, _ := t.renderLine(titles, ws)
-	lines = append(lines, t.gutter(Styles.TableHeader.Render(header), false))
+	lines = append(lines, t.gutter(Styles.TableHeader.Render(header), false, false))
 
 	bars := t.meterWidths(ws)
 	body := t.bodyHeight()
@@ -657,9 +819,9 @@ func (t *Table) View() string {
 			// row's nor the cells' tones are shown on the selected row,
 			// whose state stays readable from its text (for example a state
 			// glyph).
-			line = t.gutter(line, true)
+			line = t.gutter(line, true, t.IsMarked(r.Key))
 		} else {
-			line = t.gutter(RenderSpans(line, rowSpans(r, len(line), ranges)), false)
+			line = t.gutter(RenderSpans(line, rowSpans(r, len(line), ranges)), false, t.IsMarked(r.Key))
 		}
 		lines = append(lines, line)
 	}

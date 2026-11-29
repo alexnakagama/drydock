@@ -97,6 +97,20 @@ func (m TableMap) Bindings() []key.Binding {
 	return []key.Binding{m.Up, m.Down, m.Top, m.Bottom, m.PageUp, m.PageDown, m.Filter}
 }
 
+// The row-marking keys, shared by the list views that support marking
+// (containers, images, volumes and networks). The table does not match them:
+// each marking view does, after the table has had first pick, so while the
+// filter input is focused they are typed into it like any other key. They
+// are listed in the help overlay of those views but never in the footer.
+var (
+	// Mark toggles the mark of the selected row and moves down one row. In
+	// bubbletea v2 the space bar's key string is "space", not " ".
+	Mark = key.NewBinding(key.WithKeys("space"), key.WithHelp("space", "mark"))
+	// MarkAll marks every listed row that can be marked, or unmarks them
+	// all when every one of them already is.
+	MarkAll = key.NewBinding(key.WithKeys("ctrl+a"), key.WithHelp("ctrl+a", "mark all"))
+)
+
 // InputMap holds the keys that end a single-line text input (command bar,
 // prompt, filter).
 type InputMap struct {
