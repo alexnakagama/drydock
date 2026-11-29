@@ -129,7 +129,8 @@ func (v *networksView) Indicators() []string {
 // row actions are disabled when no row is selected, `enter` when no
 // container uses the selected network, and `d` on a built-in network. Key
 // presses are still matched against keys.Networks, so a disabled hint
-// never disables its key.
+// never disables its key. While listed rows are marked, `d` counts the
+// marked networks it would delete instead.
 func (v *networksView) KeyHelp() []key.Binding {
 	km := keys.Networks
 	ctrs, inspect, del := km.Containers, km.Inspect, km.Delete
@@ -144,6 +145,10 @@ func (v *networksView) KeyHelp() []key.Binding {
 		if isBuiltinNetwork(n) {
 			disable(&del)
 		}
+	}
+	if marked := v.table.Marked(); len(marked) > 0 {
+		targets, _ := v.bulkTargets(marked)
+		del = bulkDeleteHint(km.Delete, len(targets))
 	}
 	return []key.Binding{ctrs, inspect, del, keys.Table.Filter, km.Prune}
 }
@@ -239,9 +244,76 @@ func (v *networksView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// confirmBulkDelete asks to delete the listed marked networks.
+// bulkTargets returns the networks of marked, the listed marked rows, that
+// a bulk delete removes, as of the current snapshot and in the view's
+// order, and how many it leaves out because docker.ValidateNetworkID
+// rejects their ID. Built-in networks, which cannot be marked, are never
+// among them; a row missing from shown is left out rather than acted on
+// from stale data.
+func (v *networksView) bulkTargets(marked []components.Row) (targets []network.Summary, invalid int) {
+	for _, r := range marked {
+		n, ok := v.shown[r.Key]
+		switch {
+		case !ok || isBuiltinNetwork(n):
+		case docker.ValidateNetworkID(n.ID) != nil:
+			invalid++
+		default:
+			targets = append(targets, n)
+		}
+	}
+	return targets, invalid
+}
+
+// confirmBulkDelete asks once before removing the listed marked networks
+// (spec "Bulk delete networks"). The dialog lists them (see bulkBody) and
+// names those with containers attached: the engine refuses to remove a
+// network while a running container is attached, and a network attached
+// only to stopped containers is removed, leaving them unable to start
+// until reconnected. Confirmed, they are removed one by one by ID without
+// force (see removeNetwork), under networkPruneTimeout.
 func (v *networksView) confirmBulkDelete(marked []components.Row) tea.Cmd {
-	return bulkPending("delete", marked)
+	targets, invalid := v.bulkTargets(marked)
+	if len(targets) == 0 {
+		return ui.Error("delete: none of the marked networks can be removed")
+	}
+	lines := make([]string, len(targets))
+	var running, stopped []string
+	for i, n := range targets {
+		name := networkName(n)
+		lines[i] = "  " + name + "  " + docker.SanitizeText(n.Driver)
+		switch users := v.snap.NetworkUsers(n.ID); {
+		case len(users) == 0:
+		case slices.ContainsFunc(users, func(c container.Summary) bool { return isActive(c.State) }):
+			running = append(running, name)
+		default:
+			stopped = append(stopped, name)
+		}
+	}
+	var notes []string
+	switch len(running) {
+	case 0:
+	case 1:
+		notes = append(notes, running[0]+" has a running container attached; the engine will refuse to remove it.")
+	default:
+		notes = append(notes, fmt.Sprintf("%d have running containers attached; the engine will refuse to remove them: %s.", len(running), listNames(running)))
+	}
+	switch len(stopped) {
+	case 0:
+	case 1:
+		notes = append(notes, stopped[0]+" is attached to stopped containers only; they will not start until reconnected.")
+	default:
+		notes = append(notes, fmt.Sprintf("%d are attached to stopped containers only, which will not start until reconnected: %s.", len(stopped), listNames(stopped)))
+	}
+	if invalid > 0 {
+		notes = append(notes, fmt.Sprintf("(%s with invalid IDs skipped)", plural(invalid, "network", "networks")))
+	}
+	body := bulkDialogBody(notes, lines)
+	what := plural(len(targets), "network", "networks")
+	return ui.Confirm("Delete "+what+"?", body,
+		ui.Track("deleting "+what, v.st.ActionWith("delete "+what, networkPruneTimeout,
+			func(ctx context.Context, svc docker.Service) (string, error) {
+				return removeNetworks(ctx, svc, targets)
+			})))
 }
 
 // selected returns the selected network as of the current snapshot.

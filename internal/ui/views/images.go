@@ -145,7 +145,8 @@ func (v *imagesView) Indicators() []string {
 // KeyHelp returns the view's bindings in priority order, as copies: the
 // row actions are disabled when no row is selected, and `enter` when no
 // container uses the selected image. Key presses are still matched against
-// keys.Images, so a disabled hint never disables its key.
+// keys.Images, so a disabled hint never disables its key. While listed rows
+// are marked, `d` counts the marked rows it would delete instead.
 func (v *imagesView) KeyHelp() []key.Binding {
 	km := keys.Images
 	ctrs, inspect, del := km.Containers, km.Inspect, km.Delete
@@ -155,6 +156,9 @@ func (v *imagesView) KeyHelp() []key.Binding {
 		disable(&ctrs, &inspect, &del)
 	case v.snap.ImageUseCount(r.img.ID) == 0:
 		disable(&ctrs)
+	}
+	if marked := v.table.Marked(); len(marked) > 0 {
+		del = bulkDeleteHint(km.Delete, len(v.markedImages(marked)))
 	}
 	return []key.Binding{ctrs, inspect, km.Pull, del, keys.Table.Filter, km.ToggleAll, km.Prune}
 }
@@ -235,11 +239,6 @@ func (v *imagesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.inspect(r)
 	}
 	return nil
-}
-
-// confirmBulkDelete asks to delete the listed marked image rows.
-func (v *imagesView) confirmBulkDelete(marked []components.Row) tea.Cmd {
-	return bulkPending("delete", marked)
 }
 
 // selected returns the selected row as of the current snapshot.

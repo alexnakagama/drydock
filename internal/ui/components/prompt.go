@@ -148,6 +148,22 @@ func (c Confirm) Update(msg tea.Msg) Outcome {
 // long list (for example many containers) cannot push the hint off screen.
 const maxConfirmLines = 12
 
+// MaxConfirmLines is the number of body lines a confirmation dialog shows
+// at most. Callers listing many items size the list with ConfirmLines to
+// leave room for what must stay visible.
+const MaxConfirmLines = maxConfirmLines
+
+// ConfirmLines returns how many body lines entries take in a confirmation
+// dialog at its widest, which it is whenever an entry is that long and the
+// terminal is wide enough. On a narrower terminal they may take more.
+func ConfirmLines(entries []string) int {
+	n := 0
+	for _, e := range entries {
+		n += len(wrapText(Clean(e), maxDialogWidth-dialogChrome))
+	}
+	return n
+}
+
 // maxConfirmTitleLines bounds the title of a confirmation dialog, in lines.
 const maxConfirmTitleLines = 2
 

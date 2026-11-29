@@ -95,9 +95,14 @@ func hiddenMarksError(hidden int) string {
 	return fmt.Sprintf("%d marked rows are hidden; press esc to clear the filter or the marks", hidden)
 }
 
-// bulkPending is the outcome of a bulk action not implemented yet: it acts
-// on no row, and says so, rather than falling back to the selected row,
-// which the user did not ask to act on.
-func bulkPending(action string, marked []components.Row) tea.Cmd {
-	return ui.Error(fmt.Sprintf("%s is not available for marked rows yet (%d marked); press esc to clear the marks", action, len(marked)))
+// bulkDeleteHint returns del, a bulk delete binding, labelled with the n
+// rows it would delete, as in "delete 4", or disabled when n is zero (spec
+// "Bulk footer hints").
+func bulkDeleteHint(del key.Binding, n int) key.Binding {
+	if n == 0 {
+		disable(&del)
+		return del
+	}
+	del.SetHelp(del.Help().Key, fmt.Sprintf("delete %d", n))
+	return del
 }
