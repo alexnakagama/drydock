@@ -322,7 +322,8 @@ func (v *containersView) Indicators() []string {
 // `P`, which needs no selection, comes just before `t`, and `t` and `o`
 // come last, so they are the first hints the footer drops when it runs out
 // of room, `o` first. Key presses are still matched against keys.Containers,
-// so a disabled hint never disables its key.
+// so a disabled hint never disables its key. While listed rows are marked,
+// `s`, `p`, `r` and `d` describe the marked containers instead (see bulkHint).
 func (v *containersView) KeyHelp() []key.Binding {
 	km := keys.Containers
 	logs, startStop, pause, shell, inspect, restart, del := km.Logs, km.StartStop, km.Pause, km.Shell, km.Inspect, km.Restart, km.Delete
@@ -351,6 +352,16 @@ func (v *containersView) KeyHelp() []key.Binding {
 		if c.State != container.StateRunning {
 			disable(&shell)
 		}
+	}
+	if cs := v.listedMarkedContainers(); len(cs) > 0 {
+		// The bulk keys act on the listed marked containers: their hints
+		// describe those, from the same plans the keys run (spec "Bulk
+		// footer hints"). The other hints still follow the selected row.
+		startStop, pause, restart, del = km.StartStop, km.Pause, km.Restart, km.Delete
+		bulkHint(&startStop, startStopPlan(cs))
+		bulkHint(&pause, pausePlan(cs))
+		bulkHint(&restart, restartPlan(cs))
+		del.SetHelp(km.Delete.Help().Key, fmt.Sprintf("delete %d", len(cs)))
 	}
 	return []key.Binding{logs, startStop, pause, shell, inspect, restart, del, km.ToggleAll, keys.Table.Filter, km.Prune, stats, sortKey}
 }
@@ -499,24 +510,242 @@ func (v *containersView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// bulkStartStop starts or stops the listed marked containers.
+// bulkStartStop stops the listed marked running containers or, when none
+// is running, starts the created and exited ones (see startStopPlan).
 func (v *containersView) bulkStartStop(marked []components.Row) tea.Cmd {
-	return bulkPending("start/stop", marked)
+	return v.runBulk(startStopPlan(v.markedContainers(marked)))
 }
 
-// bulkPause pauses or unpauses the listed marked containers.
+// bulkPause pauses the listed marked running containers or, when none is
+// running, unpauses the paused ones (see pausePlan).
 func (v *containersView) bulkPause(marked []components.Row) tea.Cmd {
-	return bulkPending("pause/unpause", marked)
+	return v.runBulk(pausePlan(v.markedContainers(marked)))
 }
 
-// bulkRestart restarts the listed marked containers.
+// bulkRestart restarts the listed marked containers that are not paused
+// (see restartPlan).
 func (v *containersView) bulkRestart(marked []components.Row) tea.Cmd {
-	return bulkPending("restart", marked)
+	return v.runBulk(restartPlan(v.markedContainers(marked)))
 }
 
-// confirmBulkDelete asks to delete the listed marked containers.
+// markedContainers returns the containers of marked, the listed marked
+// rows, as of the current snapshot and in the view's order. Every listed
+// row is in shown; a row that is not is left out rather than acted on
+// from stale data.
+func (v *containersView) markedContainers(marked []components.Row) []container.Summary {
+	cs := make([]container.Summary, 0, len(marked))
+	for _, r := range marked {
+		if c, ok := v.shown[r.Key]; ok {
+			cs = append(cs, c)
+		}
+	}
+	return cs
+}
+
+// listedMarkedContainers returns the listed marked containers, in the
+// view's order; nil when no listed row is marked.
+func (v *containersView) listedMarkedContainers() []container.Summary {
+	marked := v.table.Marked()
+	if len(marked) == 0 {
+		return nil
+	}
+	return v.markedContainers(marked)
+}
+
+// bulkPlan is what a bulk container key does to the marked containers it
+// was given: the engine call it makes, on which of them, and how many it
+// skips because their state does not take the action.
+type bulkPlan struct {
+	// verb, gerund and past name the action, as in "stop", "stopping" and
+	// "stopped"; unavailable is the error shown when targets is empty.
+	verb, gerund, past string
+	unavailable        string
+	call               func(docker.Service, context.Context, string) error
+	// targets are the containers acted on, in the order given.
+	targets []container.Summary
+	skipped int
+}
+
+// splitByState returns the containers of cs whose state satisfies keep, in
+// order, and how many it left out.
+func splitByState(cs []container.Summary, keep func(container.ContainerState) bool) (targets []container.Summary, skipped int) {
+	for _, c := range cs {
+		if keep(c.State) {
+			targets = append(targets, c)
+		} else {
+			skipped++
+		}
+	}
+	return targets, skipped
+}
+
+// isRunning reports whether s is the running state.
+func isRunning(s container.ContainerState) bool { return s == container.StateRunning }
+
+// startStopPlan is the plan of a bulk `s` (spec "Bulk start and stop
+// containers"): stop the running containers of cs when any is running,
+// otherwise start the created and exited ones. Paused, restarting and
+// dead containers are always skipped: a paused container cannot act on
+// SIGTERM, so stopping it would wait out its whole stop timeout, as a
+// single `s` refuses too.
+func startStopPlan(cs []container.Summary) bulkPlan {
+	if ts, skipped := splitByState(cs, isRunning); len(ts) > 0 {
+		return bulkPlan{verb: "stop", gerund: "stopping", past: "stopped",
+			call: docker.Service.ContainerStop, targets: ts, skipped: skipped}
+	}
+	ts, skipped := splitByState(cs, func(s container.ContainerState) bool {
+		return s == container.StateCreated || s == container.StateExited
+	})
+	return bulkPlan{verb: "start", gerund: "starting", past: "started",
+		unavailable: "start/stop is unavailable for the marked containers: none is running, created or exited",
+		call:        docker.Service.ContainerStart, targets: ts, skipped: skipped}
+}
+
+// pausePlan is the plan of a bulk `p` (spec "Bulk pause and unpause
+// containers"): pause the running containers of cs when any is running,
+// otherwise unpause the paused ones.
+func pausePlan(cs []container.Summary) bulkPlan {
+	if ts, skipped := splitByState(cs, isRunning); len(ts) > 0 {
+		return bulkPlan{verb: "pause", gerund: "pausing", past: "paused",
+			call: docker.Service.ContainerPause, targets: ts, skipped: skipped}
+	}
+	ts, skipped := splitByState(cs, func(s container.ContainerState) bool { return s == container.StatePaused })
+	return bulkPlan{verb: "unpause", gerund: "unpausing", past: "unpaused",
+		unavailable: "pause/unpause is unavailable for the marked containers: none is running or paused",
+		call:        docker.Service.ContainerUnpause, targets: ts, skipped: skipped}
+}
+
+// restartPlan is the plan of a bulk `r` (spec "Bulk restart containers"):
+// restart every container of cs that is not paused. A paused container
+// cannot act on SIGTERM, so restarting it would wait out its whole stop
+// timeout while holding a slot of the parallel runner.
+func restartPlan(cs []container.Summary) bulkPlan {
+	ts, skipped := splitByState(cs, func(s container.ContainerState) bool { return s != container.StatePaused })
+	return bulkPlan{verb: "restart", gerund: "restarting", past: "restarted",
+		unavailable: "restart is unavailable for the marked containers: every one is paused",
+		call:        docker.Service.ContainerRestart, targets: ts, skipped: skipped}
+}
+
+// runBulk runs p's call on every target in parallel, without confirmation
+// (as a single-row s, p or r and a project action do), bounded by
+// projectActionTimeout since a stop or restart waits up to each
+// container's own stop timeout. With no target, nothing is sent to the
+// engine and p.unavailable is shown.
+//
+// The targets were chosen from the view's snapshot and are acted on by
+// ID, so a container that changed state meanwhile is handled by the engine
+// and a removed one is reported as failed. The marks are left as they are
+// (spec "Marks kept after an action").
+func (v *containersView) runBulk(p bulkPlan) tea.Cmd {
+	if len(p.targets) == 0 {
+		return ui.Error(p.unavailable)
+	}
+	targets, call, past, skipped := p.targets, p.call, p.past, p.skipped
+	what := plural(len(targets), "container", "containers")
+	return ui.Track(p.gerund+" "+what, v.st.ActionWith(p.verb+" "+what, projectActionTimeout,
+		func(ctx context.Context, svc docker.Service) (string, error) {
+			n, _, err := parallelAction[container.Summary]{
+				name: store.ContainerName,
+				act: func(ctx context.Context, c container.Summary) error {
+					return call(svc, ctx, c.ID)
+				},
+				verb: past,
+			}.run(ctx, targets)
+			if err != nil {
+				return "", err
+			}
+			return bulkDetail(past, n, 0, skipped), nil
+		}))
+}
+
+// bulkHint labels b, a copy of a bulk key's binding, with p's verb and
+// target count, as in "stop 3", or disables it when p has no target.
+func bulkHint(b *key.Binding, p bulkPlan) {
+	if len(p.targets) == 0 {
+		disable(b)
+		return
+	}
+	b.SetHelp(b.Help().Key, fmt.Sprintf("%s %d", p.verb, len(p.targets)))
+}
+
+// bulkDetail is the success detail of a bulk container action, such as
+// "stopped 3 containers, 1 skipped" or "removed 2 containers, 1 already
+// gone".
+func bulkDetail(past string, done, gone, skipped int) string {
+	s := past + " " + plural(done, "container", "containers")
+	if gone > 0 {
+		s += fmt.Sprintf(", %d already gone", gone)
+	}
+	if skipped > 0 {
+		s += fmt.Sprintf(", %d skipped", skipped)
+	}
+	return s
+}
+
+// confirmBulkDelete asks once before removing the listed marked
+// containers (spec "Bulk delete containers"). The dialog lists them by
+// name (see bulkBody) and names those that are running, paused or
+// restarting, which are force-removed as a single delete does; volumes
+// are always kept.
+//
+// Force is decided per container from the snapshot the dialog was opened
+// on, so what is removed with force is what the dialog said. The removals
+// run in parallel, since force-removing running containers one by one is
+// slow, and a container removed meanwhile by another client is counted as
+// already gone.
 func (v *containersView) confirmBulkDelete(marked []components.Row) tea.Cmd {
-	return bulkPending("delete", marked)
+	targets := v.markedContainers(marked)
+	if len(targets) == 0 {
+		return nil
+	}
+	lines := make([]string, len(targets))
+	var active []container.Summary
+	for i, c := range targets {
+		lines[i] = "  " + store.ContainerName(c) + "  " + stateName(c.State)
+		if isActive(c.State) {
+			active = append(active, c)
+		}
+	}
+	body := bulkBody(lines, 0)
+	switch len(active) {
+	case 0:
+	case 1:
+		body = append(body, fmt.Sprintf("%s is %s and will be force-removed (killed, then removed).",
+			store.ContainerName(active[0]), stateName(active[0].State)))
+	default:
+		names := make([]string, len(active))
+		for i, c := range active {
+			names[i] = store.ContainerName(c)
+		}
+		body = append(body, fmt.Sprintf("%d are running, paused or restarting and will be force-removed (killed, then removed): %s.",
+			len(active), listNames(names)))
+	}
+	if len(targets) == 1 {
+		body = append(body, "Its volumes are kept.")
+	} else {
+		body = append(body, "Their volumes are kept.")
+	}
+	what := plural(len(targets), "container", "containers")
+	return ui.Confirm("Delete "+what+"?", body,
+		ui.Track("deleting "+what, v.st.ActionWith("delete "+what, projectActionTimeout,
+			func(ctx context.Context, svc docker.Service) (string, error) {
+				n, gone, err := parallelAction[container.Summary]{
+					name: store.ContainerName,
+					act: func(ctx context.Context, c container.Summary) error {
+						err := svc.ContainerRemove(ctx, c.ID, docker.ContainerRemoveOptions{Force: isActive(c.State), RemoveVolumes: false})
+						if cerrdefs.IsNotFound(err) {
+							return fmt.Errorf("%w: %w", errContainerGone, err)
+						}
+						return err
+					},
+					gone: errContainerGone,
+					verb: "removed",
+				}.run(ctx, targets)
+				if err != nil {
+					return "", err
+				}
+				return bulkDetail("removed", n, gone, 0), nil
+			})))
 }
 
 // selected returns the selected container as of the current snapshot.
