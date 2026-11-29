@@ -227,8 +227,10 @@ func TestNormalizePullRef(t *testing.T) {
 			t.Errorf("NormalizePullRef(%q) = %q, %v; want %q", in, got, err, want)
 		}
 	}
-	for _, in := range []string{"", "UPPER", "a b", "../x", "nginx:../../x", "nginx:tag?x=1",
-		strings.Repeat("a", 64), "sha256:" + strings.Repeat("b", 64), "sha256:0123456789ab", "redis\x1b[2J"} {
+	for _, in := range []string{
+		"", "UPPER", "a b", "../x", "nginx:../../x", "nginx:tag?x=1",
+		strings.Repeat("a", 64), "sha256:" + strings.Repeat("b", 64), "sha256:0123456789ab", "redis\x1b[2J",
+	} {
 		if _, err := NormalizePullRef(in); !IsInvalidArgument(err) {
 			t.Errorf("NormalizePullRef(%q) = %v, want invalid argument", in, err)
 		}
@@ -302,7 +304,8 @@ func TestConnectErrorMessage(t *testing.T) {
 	// SDK errors repeat the endpoint verbatim; its credentials must not leak.
 	const credHost = "tcp://user:secret@127.0.0.1:1"
 	msg = ConnectErrorMessage(dockerctx.DefaultEndpoint(), credHost, sdkError{
-		"Cannot connect to the Docker daemon at " + credHost + ". Is the docker daemon running?"}, time.Second)
+		"Cannot connect to the Docker daemon at " + credHost + ". Is the docker daemon running?",
+	}, time.Second)
 	if strings.Contains(msg, "secret") || strings.Contains(msg, "user:") {
 		t.Errorf("message leaks credentials: %q", msg)
 	}
@@ -331,19 +334,32 @@ func TestConnectErrorMessageDefaultContextWording(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"not running", dockerctx.DefaultEndpoint(), fmt.Errorf("dial: %w", syscall.ENOENT),
+		{
+			"not running", dockerctx.DefaultEndpoint(), fmt.Errorf("dial: %w", syscall.ENOENT),
 			"cannot connect to the Docker engine at unix:///var/run/docker.sock: " +
-				"the engine may not be running (dial: no such file or directory)"},
-		{"timeout", dockerctx.DefaultEndpoint(), context.DeadlineExceeded,
-			"the Docker engine at unix:///var/run/docker.sock did not respond within 5s"},
-		{"other", dockerctx.DefaultEndpoint(), errors.New("tls: handshake failure"),
-			"cannot connect to the Docker engine at unix:///var/run/docker.sock: tls: handshake failure"},
-		{"zero endpoint", dockerctx.Endpoint{}, errors.New("tls: handshake failure"),
-			"cannot connect to the Docker engine at unix:///var/run/docker.sock: tls: handshake failure"},
-		{"permission", dockerctx.DefaultEndpoint(), sdkError{"permission denied while trying to connect"},
+				"the engine may not be running (dial: no such file or directory)",
+		},
+		{
+			"timeout", dockerctx.DefaultEndpoint(), context.DeadlineExceeded,
+			"the Docker engine at unix:///var/run/docker.sock did not respond within 5s",
+		},
+		{
+			"other", dockerctx.DefaultEndpoint(), errors.New("tls: handshake failure"),
+			"cannot connect to the Docker engine at unix:///var/run/docker.sock: tls: handshake failure",
+		},
+		{
+			"zero endpoint",
+			dockerctx.Endpoint{},
+			errors.New("tls: handshake failure"),
+			"cannot connect to the Docker engine at unix:///var/run/docker.sock: tls: handshake failure",
+		},
+		{
+			"permission", dockerctx.DefaultEndpoint(),
+			sdkError{"permission denied while trying to connect"},
 			"permission denied for the Docker engine at unix:///var/run/docker.sock: your user cannot access it; " +
 				"add your user to the docker group, or point DOCKER_HOST or a Docker context at a socket " +
-				"you can access (permission denied while trying to connect)"},
+				"you can access (permission denied while trying to connect)",
+		},
 	}
 	for _, tt := range tests {
 		if got := ConnectErrorMessage(tt.ep, host, tt.err, 5*time.Second); got != tt.want {
@@ -360,15 +376,21 @@ func TestConnectErrorMessageNamedContext(t *testing.T) {
 		err  error
 		want string
 	}{
-		{"not running", fmt.Errorf("dial: %w", syscall.ECONNREFUSED),
+		{
+			"not running", fmt.Errorf("dial: %w", syscall.ECONNREFUSED),
 			`cannot connect to the Docker engine for context "colima" (unix:///Users/me/.colima/default/docker.sock): ` +
-				"the engine may not be running (dial: connection refused)"},
-		{"permission", fmt.Errorf("dial: %w", syscall.EACCES),
+				"the engine may not be running (dial: connection refused)",
+		},
+		{
+			"permission", fmt.Errorf("dial: %w", syscall.EACCES),
 			`permission denied for the Docker engine for context "colima" (unix:///Users/me/.colima/default/docker.sock): ` +
 				"your user cannot access it; add your user to the docker group, or point DOCKER_HOST or a Docker " +
-				"context at a socket you can access (dial: permission denied)"},
-		{"timeout", context.DeadlineExceeded,
-			`the Docker engine for context "colima" (unix:///Users/me/.colima/default/docker.sock) did not respond within 2s`},
+				"context at a socket you can access (dial: permission denied)",
+		},
+		{
+			"timeout", context.DeadlineExceeded,
+			`the Docker engine for context "colima" (unix:///Users/me/.colima/default/docker.sock) did not respond within 2s`,
+		},
 	}
 	for _, tt := range tests {
 		if got := ConnectErrorMessage(ep, ep.Host, tt.err, 2*time.Second); got != tt.want {
@@ -400,21 +422,35 @@ func TestContextErrorMessage(t *testing.T) {
 		want string
 	}{
 		{"nil", nil, ""},
-		{"not found", &dockerctx.ContextError{Name: "nope", Err: dockerctx.ErrNotFound},
-			`Docker context "nope" was not found; run "docker context ls" to list the available contexts`},
-		{"ssh", &dockerctx.ContextError{Name: "box", Err: dockerctx.ErrSSHUnsupported},
+		{
+			"not found", &dockerctx.ContextError{Name: "nope", Err: dockerctx.ErrNotFound},
+			`Docker context "nope" was not found; run "docker context ls" to list the available contexts`,
+		},
+		{
+			"ssh", &dockerctx.ContextError{Name: "box", Err: dockerctx.ErrSSHUnsupported},
 			`context "box" uses an ssh:// endpoint, which drydock does not support yet; ` +
-				"forward the remote socket (for example with ssh -L) and set DOCKER_HOST to it"},
-		{"context file", &dockerctx.ContextError{Name: "colima", Err: &dockerctx.FileError{
-			Path: meta, Err: errors.New("unexpected end of JSON input")}},
-			`cannot read Docker context "colima": ` + meta + ": unexpected end of JSON input"},
-		{"context file path error", &dockerctx.ContextError{Name: "colima", Err: &dockerctx.FileError{
-			Path: meta, Err: &fs.PathError{Op: "open", Path: meta, Err: syscall.EACCES}}},
-			`cannot read Docker context "colima": ` + meta + ": permission denied"},
-		{"config file", &dockerctx.FileError{Path: cfg, Err: errors.New("invalid character 'x' looking for beginning of value")},
-			"cannot read the Docker CLI config " + cfg + ": invalid character 'x' looking for beginning of value"},
-		{"wrapped", fmt.Errorf("resolve: %w", &dockerctx.ContextError{Name: "nope", Err: dockerctx.ErrNotFound}),
-			`Docker context "nope" was not found; run "docker context ls" to list the available contexts`},
+				"forward the remote socket (for example with ssh -L) and set DOCKER_HOST to it",
+		},
+		{
+			"context file", &dockerctx.ContextError{Name: "colima", Err: &dockerctx.FileError{
+				Path: meta, Err: errors.New("unexpected end of JSON input"),
+			}},
+			`cannot read Docker context "colima": ` + meta + ": unexpected end of JSON input",
+		},
+		{
+			"context file path error", &dockerctx.ContextError{Name: "colima", Err: &dockerctx.FileError{
+				Path: meta, Err: &fs.PathError{Op: "open", Path: meta, Err: syscall.EACCES},
+			}},
+			`cannot read Docker context "colima": ` + meta + ": permission denied",
+		},
+		{
+			"config file", &dockerctx.FileError{Path: cfg, Err: errors.New("invalid character 'x' looking for beginning of value")},
+			"cannot read the Docker CLI config " + cfg + ": invalid character 'x' looking for beginning of value",
+		},
+		{
+			"wrapped", fmt.Errorf("resolve: %w", &dockerctx.ContextError{Name: "nope", Err: dockerctx.ErrNotFound}),
+			`Docker context "nope" was not found; run "docker context ls" to list the available contexts`,
+		},
 		{"other", errors.New("boom"), "cannot resolve the Docker context: boom"},
 	}
 	for _, tt := range tests {
@@ -540,7 +576,6 @@ func TestNewSDKServiceNamedContextEmptyHost(t *testing.T) {
 	if got := svc.Host(); got != client.DefaultDockerHost {
 		t.Errorf("Host() = %q, want the platform default %q", got, client.DefaultDockerHost)
 	}
-
 }
 
 // TestNewSDKServiceTLSEmptyHostReachesDefaultSocket checks that a TLS
@@ -634,8 +669,10 @@ func TestNewSDKServicePEMFiles(t *testing.T) {
 	}
 
 	named := func(ca, cert, key string) dockerctx.Endpoint {
-		return dockerctx.Endpoint{Context: "remote", Host: "tcp://127.0.0.1:2376", TLS: true,
-			CertDir: dir, CA: ca, Cert: cert, Key: key}
+		return dockerctx.Endpoint{
+			Context: "remote", Host: "tcp://127.0.0.1:2376", TLS: true,
+			CertDir: dir, CA: ca, Cert: cert, Key: key,
+		}
 	}
 	bad := []struct {
 		name string

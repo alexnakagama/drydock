@@ -34,7 +34,10 @@ const (
 	noneDigest = "<none>@<none>"
 )
 
-var _ ui.Positioner = (*imagesView)(nil)
+var (
+	_ ui.Positioner = (*imagesView)(nil)
+	_ ui.Marker     = (*imagesView)(nil)
+)
 
 // imageColumns are the images view's columns. REPOSITORY:TAG is searched by
 // the filter.
@@ -161,9 +164,15 @@ func (v *imagesView) Position() (selected, listed, total int, filtered bool) {
 	return v.table.Position()
 }
 
+// Marks reports how many image rows are marked and how many of those are
+// not listed (ui.Marker).
+func (v *imagesView) Marks() (marked, hidden int) { return v.table.MarkCounts() }
+
 func (v *imagesView) InputFocused() bool { return v.table.InputFocused() }
 
-func (v *imagesView) Back() bool { return v.table.Back() }
+// Back clears the filter, or else the marks, and reports whether it did
+// either; with neither, Esc goes back.
+func (v *imagesView) Back() bool { return v.table.Back() || v.table.ClearMarks() }
 
 func (v *imagesView) Close() {}
 
@@ -195,6 +204,9 @@ func (v *imagesView) Update(msg tea.Msg) tea.Cmd {
 func (v *imagesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if ok, cmd := v.table.Update(msg); ok {
 		return cmd
+	}
+	if ok, _ := markKey(&v.table, msg, nil); ok {
+		return nil
 	}
 	km := keys.Images
 	switch {
@@ -232,12 +244,16 @@ func (v *imagesView) selected() (imageRow, bool) {
 	return row, ok
 }
 
-// refresh rebuilds the rows from the snapshot and the current mode.
+// refresh rebuilds the rows from the snapshot and the current mode. Marks
+// are kept for the rows still in the snapshot, listed or left out by the
+// tagged-only mode, and dropped for the others.
 func (v *imagesView) refresh() {
 	var list []imageRow
 	hidden := 0
+	exists := make(map[string]struct{})
 	for _, img := range v.snap.Images() {
 		for _, r := range imageRows(img) {
+			exists[r.key()] = struct{}{}
 			if r.dangling && !v.all {
 				hidden++
 				continue
@@ -255,6 +271,8 @@ func (v *imagesView) refresh() {
 		}
 		return cmp.Or(cmp.Compare(a.label, b.label), cmp.Compare(a.img.ID, b.img.ID), cmp.Compare(a.ref, b.ref))
 	})
+
+	keepMarksIn(&v.table, v.snap, exists)
 
 	now := v.cfg.now()
 	v.shown = make(map[string]imageRow, len(list))

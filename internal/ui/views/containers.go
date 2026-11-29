@@ -165,6 +165,7 @@ const noStats = "-"
 var (
 	_ ui.Positioner  = (*containersView)(nil)
 	_ ui.Activatable = (*containersView)(nil)
+	_ ui.Marker      = (*containersView)(nil)
 )
 
 // statsMsg delivers a stats batch to the containers view, and the
@@ -359,9 +360,15 @@ func (v *containersView) Position() (selected, listed, total int, filtered bool)
 	return v.table.Position()
 }
 
+// Marks reports how many containers are marked and how many of those are
+// not listed (ui.Marker).
+func (v *containersView) Marks() (marked, hidden int) { return v.table.MarkCounts() }
+
 func (v *containersView) InputFocused() bool { return v.table.InputFocused() }
 
-func (v *containersView) Back() bool { return v.table.Back() }
+// Back clears the filter, or else the marks, and reports whether it did
+// either; with neither, Esc goes back.
+func (v *containersView) Back() bool { return v.table.Back() || v.table.ClearMarks() }
 
 // Close stops reading stats. The view ignores SetActive afterwards.
 func (v *containersView) Close() {
@@ -442,6 +449,9 @@ func (v *containersView) Update(msg tea.Msg) tea.Cmd {
 func (v *containersView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if ok, cmd := v.table.Update(msg); ok {
 		return cmd
+	}
+	if ok, _ := markKey(&v.table, msg, nil); ok {
+		return nil
 	}
 	km := keys.Containers
 	if key.Matches(msg, km.ToggleAll) {
@@ -636,14 +646,18 @@ func (v *containersView) statsTargets() []string {
 	return ids
 }
 
-// refresh rebuilds the list from the snapshot and the current mode.
+// refresh rebuilds the list from the snapshot and the current mode. Marks
+// are kept for the containers still in the view's scope, listed or left out
+// by the running-only mode, and dropped for the others.
 func (v *containersView) refresh() {
 	var list []container.Summary
 	hidden := 0
+	inScope := make(map[string]struct{})
 	for _, c := range v.snap.Containers() {
 		if v.match != nil && !v.match(c) {
 			continue
 		}
+		inScope[c.ID] = struct{}{}
 		if !v.all && !isActive(c.State) {
 			hidden++
 			continue
@@ -658,6 +672,8 @@ func (v *containersView) refresh() {
 		v.composeCols = want
 		v.table.SetColumns(columnsFor(v.statsCols, v.composeCols, v.compose))
 	}
+
+	keepMarksIn(&v.table, v.snap, inScope)
 
 	v.list = list
 	v.shown = make(map[string]container.Summary, len(list))

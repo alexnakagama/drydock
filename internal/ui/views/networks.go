@@ -76,7 +76,10 @@ func networkSubnet(n network.Summary) string {
 	return fmt.Sprintf("%s +%d", subnets[first], len(subnets)-1)
 }
 
-var _ ui.Positioner = (*networksView)(nil)
+var (
+	_ ui.Positioner = (*networksView)(nil)
+	_ ui.Marker     = (*networksView)(nil)
+)
 
 // networksView lists networks and acts on the selected one.
 type networksView struct {
@@ -150,9 +153,22 @@ func (v *networksView) Position() (selected, listed, total int, filtered bool) {
 	return v.table.Position()
 }
 
+// Marks reports how many networks are marked and how many of those are not
+// listed (ui.Marker).
+func (v *networksView) Marks() (marked, hidden int) { return v.table.MarkCounts() }
+
 func (v *networksView) InputFocused() bool { return v.table.InputFocused() }
 
-func (v *networksView) Back() bool { return v.table.Back() }
+// Back clears the filter, or else the marks, and reports whether it did
+// either; with neither, Esc goes back.
+func (v *networksView) Back() bool { return v.table.Back() || v.table.ClearMarks() }
+
+// markable reports whether the network listed in r can be marked: built-in
+// networks cannot, since drydock never deletes them.
+func (v *networksView) markable(r components.Row) bool {
+	n, ok := v.shown[r.Key]
+	return !ok || !isBuiltinNetwork(n)
+}
 
 func (v *networksView) Close() {}
 
@@ -184,6 +200,22 @@ func (v *networksView) Update(msg tea.Msg) tea.Cmd {
 func (v *networksView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if ok, cmd := v.table.Update(msg); ok {
 		return cmd
+	}
+	// Space moves the selection, so the refused network is recorded as can
+	// refuses it.
+	var refusedNet network.Summary
+	can := func(r components.Row) bool {
+		if v.markable(r) {
+			return true
+		}
+		refusedNet = v.shown[r.Key]
+		return false
+	}
+	if ok, refused := markKey(&v.table, msg, can); ok {
+		if refused {
+			return ui.Error("built-in networks cannot be marked (" + networkName(refusedNet) + ")")
+		}
+		return nil
 	}
 	km := keys.Networks
 	if key.Matches(msg, km.Prune) {
@@ -218,7 +250,8 @@ func (v *networksView) selected() (network.Summary, bool) {
 // keyed by network ID, which the engine never reuses, so the selection
 // follows a network across snapshots and never moves to a network
 // recreated under the same name. A network without an ID cannot be
-// addressed and is not listed.
+// addressed and is not listed. Every network is listed, so marks are kept
+// for the listed networks that can be marked and dropped for the others.
 func (v *networksView) refresh() {
 	nets := v.snap.Networks()
 	slices.SortFunc(nets, func(a, b network.Summary) int {
@@ -244,6 +277,13 @@ func (v *networksView) refresh() {
 			fmt.Sprint(users),
 		}})
 	}
+	markable := make(map[string]struct{}, len(v.shown))
+	for id, n := range v.shown {
+		if !isBuiltinNetwork(n) {
+			markable[id] = struct{}{}
+		}
+	}
+	keepMarksIn(&v.table, v.snap, markable)
 	if v.snap.Loaded() {
 		v.table.SetEmptyText("No networks.")
 	} else {

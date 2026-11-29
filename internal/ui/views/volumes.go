@@ -37,7 +37,10 @@ var volumeColumns = []components.Column{
 	{Title: "IN USE", Width: 6},
 }
 
-var _ ui.Positioner = (*volumesView)(nil)
+var (
+	_ ui.Positioner = (*volumesView)(nil)
+	_ ui.Marker     = (*volumesView)(nil)
+)
 
 // volumesView lists volumes and acts on the selected one.
 type volumesView struct {
@@ -105,9 +108,15 @@ func (v *volumesView) Position() (selected, listed, total int, filtered bool) {
 	return v.table.Position()
 }
 
+// Marks reports how many volumes are marked and how many of those are not
+// listed (ui.Marker).
+func (v *volumesView) Marks() (marked, hidden int) { return v.table.MarkCounts() }
+
 func (v *volumesView) InputFocused() bool { return v.table.InputFocused() }
 
-func (v *volumesView) Back() bool { return v.table.Back() }
+// Back clears the filter, or else the marks, and reports whether it did
+// either; with neither, Esc goes back.
+func (v *volumesView) Back() bool { return v.table.Back() || v.table.ClearMarks() }
 
 func (v *volumesView) Close() {}
 
@@ -139,6 +148,9 @@ func (v *volumesView) Update(msg tea.Msg) tea.Cmd {
 func (v *volumesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if ok, cmd := v.table.Update(msg); ok {
 		return cmd
+	}
+	if ok, _ := markKey(&v.table, msg, nil); ok {
+		return nil
 	}
 	km := keys.Volumes
 	switch {
@@ -173,12 +185,17 @@ func (v *volumesView) selected() (volume.Volume, bool) {
 }
 
 // refresh rebuilds the rows from the snapshot. Rows are keyed by volume
-// name, which the engine keeps unique.
+// name, which the engine keeps unique. Every volume is listed, so marks are
+// kept for the listed volumes and dropped for the others. Names can be
+// reused, so a mark is also dropped when the volume under its name was
+// replaced since the last snapshot (see sameVolume): a mark must never pass
+// to a volume the user did not mark.
 func (v *volumesView) refresh() {
 	vols := v.snap.Volumes()
 	slices.SortFunc(vols, func(a, b volume.Volume) int {
 		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Driver, b.Driver))
 	})
+	prev := v.shown
 	v.shown = make(map[string]volume.Volume, len(vols))
 	rows := make([]components.Row, 0, len(vols))
 	for _, vol := range vols {
@@ -198,6 +215,13 @@ func (v *volumesView) refresh() {
 			fmt.Sprint(users),
 		}})
 	}
+	keep := make(map[string]struct{}, len(v.shown))
+	for name, vol := range v.shown {
+		if old, ok := prev[name]; !ok || sameVolume(old, vol) {
+			keep[name] = struct{}{}
+		}
+	}
+	keepMarksIn(&v.table, v.snap, keep)
 	if v.snap.Loaded() {
 		v.table.SetEmptyText("No volumes.")
 	} else {
@@ -319,8 +343,7 @@ func removeVolume(ctx context.Context, svc docker.Service, want volume.Volume) e
 	if err != nil {
 		return err
 	}
-	if cur.Volume.Driver != want.Driver || cur.Volume.CreatedAt != want.CreatedAt ||
-		!maps.Equal(cur.Volume.Labels, want.Labels) {
+	if !sameVolume(cur.Volume, want) {
 		return fmt.Errorf("volume %s was replaced since it was listed; nothing was removed, check and retry", want.Name)
 	}
 	err = svc.VolumeRemove(ctx, want.Name, docker.VolumeRemoveOptions{Force: false})
@@ -328,6 +351,13 @@ func removeVolume(ctx context.Context, svc docker.Service, want volume.Volume) e
 		return fmt.Errorf("%w: %w", errVolumeGone, err)
 	}
 	return err
+}
+
+// sameVolume reports whether a and b, two volumes of one name, look like the
+// same volume: same driver, creation time and labels. It is the best-effort
+// identity check removeVolume describes.
+func sameVolume(a, b volume.Volume) bool {
+	return a.Driver == b.Driver && a.CreatedAt == b.CreatedAt && maps.Equal(a.Labels, b.Labels)
 }
 
 // inspect pushes the inspect view for the named volume.

@@ -314,10 +314,10 @@ func (e *env) content() []string {
 }
 
 // rowFields splits a table line into its space-separated words, without
-// the 2-cell gutter (the selection marker and a space, or two blanks). A
-// line without a gutter is not a table line and has no fields.
+// the 2-cell gutter (the selection marker or a blank, then the mark glyph or
+// a blank). A line without a gutter is not a table line and has no fields.
 func rowFields(l string) []string {
-	for _, gutter := range []string{"▌ ", "  "} {
+	for _, gutter := range []string{"▌ ", "  ", "▌✓", " ✓"} {
 		if rest, ok := strings.CutPrefix(l, gutter); ok {
 			return strings.Fields(rest)
 		}
