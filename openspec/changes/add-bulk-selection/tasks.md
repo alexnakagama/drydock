@@ -38,14 +38,14 @@
 
 ## 7. Documentation
 
-- [ ] 7.1 Update `README.md`: a "Marking rows" paragraph (Space/Ctrl+A, the `✓` glyph, marks per view, hidden marks never acted on, Esc order, position `· N marked`, which keys act on marks and the container `s`/`p`/`r` rules, one confirmation for deletes, built-in networks not markable, the `ctrl+a` multiplexer note), and `space mark`, `ctrl+a mark all` in the global/navigation key table; verify every key described matches `keys.go`.
+- [x] 7.1 Update `README.md`: a "Marking rows" paragraph (Space/Ctrl+A, the `✓` glyph, marks per view, hidden marks never acted on, Esc order, position `· N marked`, which keys act on marks and the container `s`/`p`/`r` rules, one confirmation for deletes, built-in networks not markable, the `ctrl+a` multiplexer note), and `space mark`, `ctrl+a mark all` in the global/navigation key table; verify every key described matches `keys.go`.
 
 ## 8. Integration checks
 
-- [ ] 8.1 Add an integration test (behind the `integration` tag) that creates three labeled containers, marks two, stops them with `s`, deletes them with `d`, and checks the third is untouched; verify `go test -tags integration ./internal/ui/views/ -run Bulk` passes against a real engine.
-- [ ] 8.2 Run `gofmt -l .`, `go vet ./...`, `golangci-lint run ./...` (and with `--build-tags integration`) and `go test -race ./...`, and verify everything passes.
-- [ ] 8.3 Run drydock against a real engine: mark containers across a filter and confirm hidden ones are skipped and counted; stop/start/restart/delete marked containers; delete two tags of one image together; try to mark `bridge`; check the position, footer labels, help, the Esc order, and a narrow (80x24) terminal; verify each matches the spec.
-- [ ] 8.4 Run `openspec validate add-bulk-selection --strict` and verify it passes.
+- [x] 8.1 Add an integration test (behind the `integration` tag) that creates three labeled containers, marks two, stops them with `s`, deletes them with `d`, and checks the third is untouched; verify `go test -tags integration ./internal/ui/views/ -run Bulk` passes against a real engine.
+- [x] 8.2 Run `gofmt -l .`, `go vet ./...`, `golangci-lint run ./...` (and with `--build-tags integration`) and `go test -race ./...`, and verify everything passes.
+- [x] 8.3 Run drydock against a real engine: mark containers across a filter and confirm hidden ones are skipped and counted; stop/start/restart/delete marked containers; delete two tags of one image together; try to mark `bridge`; check the position, footer labels, help, the Esc order, and a narrow (80x24) terminal; verify each matches the spec.
+- [x] 8.4 Run `openspec validate add-bulk-selection --strict` and verify it passes.
 
 ## Workflow follow-up
 

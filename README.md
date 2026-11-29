@@ -333,6 +333,62 @@ containers, such as the `<project>_default` network of a stopped Compose
 project, is removed by `docker network prune` but kept by drydock, so those
 containers can still start.
 
+Marking rows: in the containers views (the root view and every drill-down) and in the
+images, volumes and networks views, `Space` marks or unmarks the selected
+row and moves the selection down one row. `Ctrl+A` marks every listed row,
+or unmarks them all when every listed row is already marked. A marked row
+shows `✓` next to the selection marker, on the selected row too, so marks
+stay visible without color. The projects, logs and inspect views have no
+marks, and `Space` typed into a filter, a prompt or the command bar is just
+a space.
+
+Marks belong to one view: a drill-down starts with no marks, the view below
+it keeps its own while the drill-down is open, and switching resources or
+closing a drill-down drops them. They are never saved. A mark follows its
+resource across refreshes, re-sorting, the stats toggle, the `a` toggle and
+filter changes, and is dropped when the resource is removed from the engine
+(a container recreated under the same name is not marked) or leaves a
+drill-down's scope. While rows are marked, the position next to the tabs
+adds the count, as `3/12 · 4 marked`, or `1/5 of 12 · 4 marked, 1 hidden`
+when a filter or the `a` toggle hides some of them. `Esc` clears an applied
+filter first, then the marks, and only then goes back.
+
+While any listed row is marked, `s`, `p`, `r` and `d` act on the listed
+marked rows instead of the selected row, which is included only if it is
+marked. Marked rows that are hidden are never acted on; when every marked
+row is hidden, the key reports how many are hidden and does nothing, rather
+than acting on the selected row. In the containers views, `s` stops the
+marked running containers or, when none is running, starts the marked
+created and exited ones; `p` pauses the marked running containers or, when
+none is running, unpauses the marked paused ones; `r` restarts every marked
+container that is not paused. The other marked containers are skipped and
+counted, for example `stopped 3 containers, 1 skipped`, and the footer hints
+say what each key would do and to how many rows (`s stop 2`, `d delete 3`).
+These run in parallel without confirmation, like the project actions.
+
+`d` asks for confirmation once for all the marked rows. The dialog counts
+them, lists up to 10 by name (fewer when its warnings need the room, then
+`… and N more`), and names the containers
+that will be force-removed (running, paused or restarting ones, as with a
+single delete; their volumes are kept), the image tags that will only be
+untagged because other references remain, and the volumes and networks
+that are in use and that the engine will refuse to remove. Each row is
+removed with the same checks as a single delete. When every tag of an image
+is marked, the image itself is removed. A bulk action carries on past
+failures: the status line counts the outcomes, names the failed rows and
+shows the first error, and a row another client removed meanwhile counts
+as already gone. Marks are kept after an action, so you can stop marked
+containers and then delete them.
+
+Built-in networks cannot be marked: `Space` on one reports an error and
+still moves down, and `Ctrl+A` skips them. Keys that open a view or work on
+one row (`Enter`, `l`, `i`, `x`) and keys with a scope of their own (`P`,
+`a`, `t`, `o`, `/`, image `p` pull, volume `c` create) ignore marks.
+
+`Ctrl+A` is the prefix key of GNU screen (and of some tmux setups), so
+inside such a multiplexer it may never reach drydock; mark rows one by one
+with `Space` there, or send the prefix twice (`Ctrl+A a` in screen).
+
 Global keys and list navigation:
 
 | Key               | Action                                                        |
@@ -342,7 +398,9 @@ Global keys and list navigation:
 | `:`               | Command bar: `containers`, `images`, `volumes`, `projects`, `networks` (`co`, `im`, `vol`, `pr`, `net`) |
 | `/`               | Filter the list (case-insensitive); Esc clears it             |
 | `j`/`k`, arrows   | Move the selection; `g`/`G` jump to the first/last row        |
-| `Esc`             | Clear the filter, otherwise go back to the previous view      |
+| `Space`           | Mark or unmark the selected row and move down (see marking rows above) |
+| `Ctrl+A`          | Mark every listed row, or unmark them all                     |
+| `Esc`             | Clear the filter, then the marks, otherwise go back to the previous view |
 | `?`               | Help                                                          |
 | `q`               | Quit (Ctrl+C quits from anywhere, even inside a text input)   |
 
