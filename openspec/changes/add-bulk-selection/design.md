@@ -25,7 +25,7 @@ A view's action keys are matched in `handleKey` after `table.Update` has had fir
 
 ### Marks are stored in `components.Table`, keyed by row key
 
-The table gains `marked map[string]struct{}` plus methods: `ToggleMark()` (toggles the selected row's key and moves down one row), `MarkAllListed(can func(Row) bool)`, `ClearMarks()`, `Marked() []Row` (marked rows in `visible` order, so in the view's order) and `MarkCounts() (marked, hidden int)`.
+The table gains `marked map[string]struct{}` plus methods: `ToggleMark(can func(Row) bool) (refused bool)` (toggles the selected row's key and moves down one row; when `can` is not nil and refuses the row, the mark is left alone, the cursor still moves, and it returns true so the view can report the refusal), `MarkAllListed(can func(Row) bool)`, `ClearMarks()`, `Marked() []Row` (marked rows in `visible` order, so in the view's order) and `MarkCounts() (marked, hidden int)`.
 
 `SetRows` does not drop marks whose key is missing from the new rows. A row hidden by the `a` toggle is never passed to `SetRows`, so pruning there would drop its mark, which contradicts "marks survive the `a` toggle". Instead, views prune explicitly against the snapshot through `table.KeepMarks(func(key string) bool)`, called from `refresh()` with "does this resource still exist in the snapshot (within the view's scope)". The hidden count is then `len(marked) - len(marked ∩ visible)`, which covers both the `/` filter and the `a` toggle.
 
@@ -45,7 +45,7 @@ Keys are IDs, so a container recreated under the same name gets a new ID and is 
 
 The bulk keys are matched in the same place. When `len(table.Marked()) > 0` the view calls its bulk method. When there are marks but none are listed, it returns the "hidden" error. Otherwise it falls through to the existing single-row code. The other keys never look at marks.
 
-The networks view passes `can = !isBuiltinNetwork` to `MarkAllListed` and refuses `Space` on a built-in row with `ui.Error`, still moving the cursor, so a run of `Space` presses is not blocked by `bridge`.
+The networks view passes `can = !isBuiltinNetwork` to `MarkAllListed` and passes the same `can` to `ToggleMark`, showing `ui.Error` when it returns `refused` (the table has already moved the cursor), so a run of `Space` presses is not blocked by `bridge`.
 
 ### Esc: filter, then marks, then pop
 

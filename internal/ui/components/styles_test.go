@@ -65,3 +65,32 @@ func TestRowBadUsesErrorColor(t *testing.T) {
 		}
 	}
 }
+
+// Mark sets only a foreground, so it is plain text without color and keeps
+// the selection bar when drawn over it, and it differs from the selection
+// marker so a marked selected row shows both.
+func TestMarkStyle(t *testing.T) {
+	for _, tc := range []struct {
+		dark bool
+		p    palette
+	}{{true, darkPalette}, {false, lightPalette}} {
+		s := NewStyles(tc.dark)
+		if got := s.Mark.GetForeground(); got != tc.p.success {
+			t.Errorf("dark=%v: Mark foreground %v, want the success color %v", tc.dark, got, tc.p.success)
+		}
+		if s.Mark.GetBackground() != (lipgloss.NoColor{}) || s.Mark.GetBold() || s.Mark.GetReverse() {
+			t.Errorf("dark=%v: Mark sets more than its foreground", tc.dark)
+		}
+		if s.Mark.GetForeground() == s.SelectionMarker.GetForeground() {
+			t.Errorf("dark=%v: Mark has the selection marker's color", tc.dark)
+		}
+		if s.MarkSelected.GetForeground() != s.Mark.GetForeground() ||
+			s.MarkSelected.GetBackground() != s.TableSelected.GetBackground() ||
+			s.MarkSelected.GetBold() != s.TableSelected.GetBold() {
+			t.Errorf("dark=%v: MarkSelected is not Mark over the selection bar", tc.dark)
+		}
+		if s.Mark.GetForeground() == s.TableSelected.GetBackground() {
+			t.Errorf("dark=%v: Mark is invisible on the selection bar", tc.dark)
+		}
+	}
+}
