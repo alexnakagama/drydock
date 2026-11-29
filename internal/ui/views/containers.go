@@ -468,6 +468,14 @@ func (v *containersView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if key.Matches(msg, km.Prune) {
 		return v.confirmPrune()
 	}
+	if cmd, ok := bulkKey(&v.table, msg,
+		bulkAction{km.StartStop, v.bulkStartStop},
+		bulkAction{km.Pause, v.bulkPause},
+		bulkAction{km.Restart, v.bulkRestart},
+		bulkAction{km.Delete, v.confirmBulkDelete},
+	); ok {
+		return cmd
+	}
 	c, ok := v.selected()
 	if !ok {
 		return nil
@@ -489,6 +497,26 @@ func (v *containersView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.shell(c)
 	}
 	return nil
+}
+
+// bulkStartStop starts or stops the listed marked containers.
+func (v *containersView) bulkStartStop(marked []components.Row) tea.Cmd {
+	return bulkPending("start/stop", marked)
+}
+
+// bulkPause pauses or unpauses the listed marked containers.
+func (v *containersView) bulkPause(marked []components.Row) tea.Cmd {
+	return bulkPending("pause/unpause", marked)
+}
+
+// bulkRestart restarts the listed marked containers.
+func (v *containersView) bulkRestart(marked []components.Row) tea.Cmd {
+	return bulkPending("restart", marked)
+}
+
+// confirmBulkDelete asks to delete the listed marked containers.
+func (v *containersView) confirmBulkDelete(marked []components.Row) tea.Cmd {
+	return bulkPending("delete", marked)
 }
 
 // selected returns the selected container as of the current snapshot.

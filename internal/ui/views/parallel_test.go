@@ -73,7 +73,7 @@ func TestParallelAllSucceed(t *testing.T) {
 	for _, n := range []int{0, 1, 3, 20} {
 		s := &stubParallel{}
 		in := items(n)
-		done, err := s.action(0).run(context.Background(), in)
+		done, _, err := s.action(0).run(context.Background(), in)
 		if err != nil || done != n {
 			t.Errorf("run(%d items) = %d, %v; want %d, nil", n, done, err, n)
 		}
@@ -104,7 +104,7 @@ func TestParallelBounded(t *testing.T) {
 			}
 			return nil
 		}}
-		done, err := s.action(limit).run(context.Background(), items(20))
+		done, _, err := s.action(limit).run(context.Background(), items(20))
 		if err != nil || done != 20 {
 			t.Errorf("limit %d: run = %d, %v", limit, done, err)
 		}
@@ -123,7 +123,7 @@ func TestParallelFailures(t *testing.T) {
 	}}
 	in := items(8)
 	slices.Reverse(in) // the report follows name order, not item order
-	done, err := s.action(0).run(context.Background(), in)
+	done, _, err := s.action(0).run(context.Background(), in)
 	if done != 4 {
 		t.Errorf("done = %d, want 4", done)
 	}
@@ -143,7 +143,7 @@ func TestParallelFailures(t *testing.T) {
 func TestParallelOneFailure(t *testing.T) {
 	refused := errors.New("refused")
 	s := &stubParallel{outcomes: map[string]error{"myapp-db-1": refused}}
-	done, err := s.action(0).run(context.Background(), []string{"myapp-web-1", "myapp-db-1"})
+	done, _, err := s.action(0).run(context.Background(), []string{"myapp-web-1", "myapp-db-1"})
 	if done != 1 || err == nil || err.Error() != "1 stopped, 1 failed (myapp-db-1): myapp-db-1: refused" {
 		t.Errorf("run = %d, %v", done, err)
 	}
@@ -159,7 +159,7 @@ func TestParallelDeterministic(t *testing.T) {
 	var first string
 	for range 50 {
 		s := &stubParallel{outcomes: outcomes}
-		_, err := s.action(0).run(context.Background(), items(16))
+		_, _, err := s.action(0).run(context.Background(), items(16))
 		if first == "" {
 			first = err.Error()
 		} else if err.Error() != first {
@@ -175,7 +175,7 @@ func TestParallelCancelledBeforeStart(t *testing.T) {
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	s := &stubParallel{}
-	done, err := s.action(0).run(ctx, items(3))
+	done, _, err := s.action(0).run(ctx, items(3))
 	if done != 0 || len(s.called()) != 0 {
 		t.Errorf("run = %d with calls %v, want nothing attempted", done, s.called())
 	}
@@ -205,7 +205,7 @@ func TestParallelCancelledMidway(t *testing.T) {
 			return fmt.Errorf("stopping %s: %w", item, ctx.Err())
 		},
 	}
-	done, err := s.action(3).run(ctx, items(10))
+	done, _, err := s.action(3).run(ctx, items(10))
 	if done != 0 {
 		t.Errorf("done = %d", done)
 	}
@@ -263,7 +263,7 @@ func TestParallelTimeout(t *testing.T) {
 		<-ctx.Done()
 		return ctx.Err()
 	}}
-	done, err := s.action(2).run(ctx, items(4))
+	done, _, err := s.action(2).run(ctx, items(4))
 	if done != 1 {
 		t.Errorf("done = %d, want 1", done)
 	}
@@ -289,7 +289,7 @@ func TestParallelErrorAfterCancel(t *testing.T) {
 		cancel()
 		return engine
 	}}
-	_, err := s.action(1).run(ctx, items(2))
+	_, _, err := s.action(1).run(ctx, items(2))
 	want := "0 stopped, 1 failed (c00), 1 not attempted: context canceled; c00: no such container"
 	if err == nil || err.Error() != want {
 		t.Errorf("err = %v\nwant %s", err, want)
@@ -318,5 +318,139 @@ func TestListNames(t *testing.T) {
 func TestProjectActionTimeout(t *testing.T) {
 	if projectActionTimeout != 10*time.Minute {
 		t.Errorf("projectActionTimeout = %v, want 10m", projectActionTimeout)
+	}
+}
+
+// TestParallelGone checks that an item whose act wraps the gone sentinel is
+// counted as already gone, not as failed, on success and in a failure
+// report alike.
+func TestParallelGone(t *testing.T) {
+	for _, tc := range []struct {
+		name      string
+		outcomes  map[string]error
+		gone      error
+		done, nGo int
+		wantErr   string
+	}{
+		{
+			name:     "gone counted, no error",
+			outcomes: map[string]error{"c01": fmt.Errorf("removing c01: %w", errStubGone)},
+			gone:     errStubGone,
+			done:     3, nGo: 1,
+		},
+		{
+			name: "gone and failed",
+			outcomes: map[string]error{
+				"c00": fmt.Errorf("wrapped: %w", errStubGone),
+				"c02": errors.New("in use"),
+			},
+			gone: errStubGone,
+			done: 2, nGo: 1,
+			wantErr: "2 removed, 1 already gone, 1 failed (c02): c02: in use",
+		},
+		{
+			name:     "no gone sentinel: a failure",
+			outcomes: map[string]error{"c01": errStubGone},
+			done:     3,
+			wantErr:  "3 removed, 1 failed (c01): c01: stub item gone",
+		},
+		{
+			name:     "every item gone",
+			outcomes: map[string]error{"c00": errStubGone, "c01": errStubGone, "c02": errStubGone, "c03": errStubGone},
+			gone:     errStubGone,
+			nGo:      4,
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			s := &stubParallel{outcomes: tc.outcomes}
+			a := s.action(0)
+			a.verb, a.gone = "removed", tc.gone
+			done, gone, err := a.run(context.Background(), items(4))
+			if done != tc.done || gone != tc.nGo {
+				t.Errorf("run = %d done, %d gone; want %d, %d", done, gone, tc.done, tc.nGo)
+			}
+			switch {
+			case tc.wantErr == "" && err != nil:
+				t.Errorf("err = %v, want nil", err)
+			case tc.wantErr != "" && (err == nil || err.Error() != tc.wantErr):
+				t.Errorf("err = %v\nwant %s", err, tc.wantErr)
+			}
+		})
+	}
+}
+
+// TestParallelGoneWhileCancelled checks that a gone item is counted as gone
+// in an interrupted run's report.
+func TestParallelGoneWhileCancelled(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := &stubParallel{block: func(context.Context, string) error {
+		cancel()
+		return errStubGone
+	}}
+	a := s.action(1)
+	a.verb, a.gone = "removed", errStubGone
+	done, gone, err := a.run(ctx, items(3))
+	if done != 0 || gone != 1 {
+		t.Errorf("run = %d done, %d gone; want 0, 1", done, gone)
+	}
+	want := "0 removed, 1 already gone, 2 not attempted: context canceled"
+	if err == nil || err.Error() != want {
+		t.Errorf("err = %v\nwant %s", err, want)
+	}
+}
+
+// TestParallelGoneBeatsInterrupted pins the precedence of the gone sentinel
+// over ctx's error: an item whose error wraps both is known to be gone, not
+// merely interrupted.
+func TestParallelGoneBeatsInterrupted(t *testing.T) {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	s := &stubParallel{block: func(ctx context.Context, _ string) error {
+		cancel()
+		return fmt.Errorf("removing: %w (%w)", errStubGone, ctx.Err())
+	}}
+	a := s.action(1)
+	a.verb, a.gone = "removed", errStubGone
+	done, gone, err := a.run(ctx, items(1))
+	if done != 0 || gone != 1 {
+		t.Errorf("run = %d done, %d gone; want 0, 1", done, gone)
+	}
+	if err != nil {
+		t.Errorf("err = %v, want nil: the only item is gone, none interrupted", err)
+	}
+}
+
+func TestBulkBody(t *testing.T) {
+	lines := func(n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("  c%02d", i)
+		}
+		return out
+	}
+	for _, tc := range []struct {
+		n, limit int
+		want     []string
+	}{
+		{0, 0, []string{}},
+		{9, 0, lines(9)},
+		{10, 0, lines(10)},
+		{11, 0, append(lines(10), "  … and 1 more")},
+		{25, 0, append(lines(10), "  … and 15 more")},
+		{5, 3, append(lines(3), "  … and 2 more")},
+	} {
+		in := lines(tc.n)
+		orig := slices.Clone(in)
+		got := bulkBody(in, tc.limit)
+		if !slices.Equal(got, tc.want) {
+			t.Errorf("bulkBody(%d lines, %d) = %q\nwant %q", tc.n, tc.limit, got, tc.want)
+		}
+		if !slices.Equal(in, orig) {
+			t.Errorf("bulkBody(%d lines, %d) modified its input", tc.n, tc.limit)
+		}
+		if tc.n > 0 && len(got) > 0 && &got[0] == &in[0] {
+			t.Errorf("bulkBody(%d lines, %d) shares its input's backing array", tc.n, tc.limit)
+		}
 	}
 }

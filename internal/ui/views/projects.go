@@ -372,7 +372,7 @@ func (v *projectsView) act(project, verb, gerund, past string, targets []contain
 	call func(docker.Service, context.Context, string) error) tea.Cmd {
 	return ui.Track(gerund+" "+project, v.st.ActionWith(verb+" "+project, projectActionTimeout,
 		func(ctx context.Context, svc docker.Service) (string, error) {
-			n, err := parallelAction[container.Summary]{
+			n, _, err := parallelAction[container.Summary]{
 				name: store.ContainerName,
 				act: func(ctx context.Context, c container.Summary) error {
 					return call(svc, ctx, c.ID)

@@ -19,8 +19,8 @@
 
 ## 4. Bulk dispatch and shared helpers
 
-- [ ] 4.1 Add a `gone error` option to `parallelAction` (counted as "already gone" in the summary, like `removal`) and a `bulkBody` helper listing at most 10 lines then `… and N more`; extend `parallel_test.go` with gone counting and add tests for `bulkBody` at 9, 10 and 25 items; verify `go test ./internal/ui/views/ -run 'Parallel|Bulk'` passes.
-- [ ] 4.2 Add a shared dispatch helper used by every marking view's `handleKey`: with listed marks, call the bulk method; with marks but none listed, return the "N marked rows are hidden; press esc to clear the filter or the marks" error; with no marks, fall through to the single-row code; tests for each branch, including "Every marked row hidden" never acting on the selected row and "Keys that ignore marks" (`l`, `i`, `x`, `Enter`, `P`) behaving the same with marks; verify the tests pass.
+- [x] 4.1 Add a `gone error` option to `parallelAction` (counted as "already gone" in the summary, like `removal`) and a `bulkBody` helper listing at most 10 lines then `… and N more`; extend `parallel_test.go` with gone counting and add tests for `bulkBody` at 9, 10 and 25 items; verify `go test ./internal/ui/views/ -run 'Parallel|Bulk'` passes.
+- [x] 4.2 Add a shared dispatch helper used by every marking view's `handleKey`: with listed marks, call the bulk method; with marks but none listed, return the "N marked rows are hidden; press esc to clear the filter or the marks" error; with no marks, fall through to the single-row code; tests for each branch, including "Every marked row hidden" never acting on the selected row and "Keys that ignore marks" (`l`, `i`, `x`, `Enter`, `P`) behaving the same with marks; verify the tests pass.
 
 ## 5. Container bulk actions
 

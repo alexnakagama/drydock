@@ -221,6 +221,9 @@ func (v *networksView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if key.Matches(msg, km.Prune) {
 		return v.confirmPrune()
 	}
+	if cmd, ok := bulkKey(&v.table, msg, bulkAction{km.Delete, v.confirmBulkDelete}); ok {
+		return cmd
+	}
 	n, ok := v.selected()
 	if !ok {
 		return nil
@@ -234,6 +237,11 @@ func (v *networksView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.inspect(n)
 	}
 	return nil
+}
+
+// confirmBulkDelete asks to delete the listed marked networks.
+func (v *networksView) confirmBulkDelete(marked []components.Row) tea.Cmd {
+	return bulkPending("delete", marked)
 }
 
 // selected returns the selected network as of the current snapshot.

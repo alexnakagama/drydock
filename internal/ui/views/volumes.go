@@ -159,6 +159,9 @@ func (v *volumesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(msg, km.Prune):
 		return v.confirmPrune()
 	}
+	if cmd, ok := bulkKey(&v.table, msg, bulkAction{km.Delete, v.confirmBulkDelete}); ok {
+		return cmd
+	}
 	vol, ok := v.selected()
 	if !ok {
 		return nil
@@ -172,6 +175,11 @@ func (v *volumesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.inspect(vol.Name)
 	}
 	return nil
+}
+
+// confirmBulkDelete asks to delete the listed marked volumes.
+func (v *volumesView) confirmBulkDelete(marked []components.Row) tea.Cmd {
+	return bulkPending("delete", marked)
 }
 
 // selected returns the selected volume as of the current snapshot.
