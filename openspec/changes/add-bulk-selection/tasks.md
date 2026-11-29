@@ -31,10 +31,10 @@
 
 ## 6. Image, volume and network bulk delete
 
-- [ ] 6.1 Images: group marked rows by image ID and plan each group (expected remaining references per step) as in design.md, describe each group in the dialog (untag only vs image removed, in-use warning), and plan references with `remainingRefs` rules, run groups in view order through `removal` inside one `ActionWith` with a new `imageBulkTimeout` (5 minutes), with per-step re-inspection; tests for "Untag and remove", "Every tag marked" (no spurious "references changed"), "Image moved meanwhile" (that group fails, others still removed), a dangling image removed by ID, and a parent pruned by an earlier group counting as already gone; verify the tests pass.
-- [ ] 6.2 Volumes: bulk `d` dialog naming mounted volumes, then `removal` over `removeVolume` with `volumePruneTimeout`; tests for "Volume in use" and an identity-check mismatch reported as failed; verify the tests pass.
-- [ ] 6.3 Networks: bulk `d` dialog naming networks with attached containers, then `removal` over `removeNetwork` with `networkPruneTimeout`; tests for "Network with running container" and a network already gone; verify the tests pass.
-- [ ] 6.4 Relabel `d` to `d delete N` in the images, volumes and networks footers while marks are listed; extend `keyhelp_test.go` so the help of each marking view lists `space` and `ctrl+a`, and the projects help does not; verify `go test ./internal/ui/views/` passes.
+- [x] 6.1 Images: group marked rows by image ID and plan each group (expected remaining references per step) as in design.md, describe each group in the dialog (untag only vs image removed, in-use warning), and plan references with `remainingRefs` rules, run groups in view order through `removal` inside one `ActionWith` with a new `imageBulkTimeout` (5 minutes), with per-step re-inspection; tests for "Untag and remove", "Every tag marked" (no spurious "references changed"), "Image moved meanwhile" (that group fails, others still removed), a dangling image removed by ID, and a parent pruned by an earlier group counting as already gone; verify the tests pass.
+- [x] 6.2 Volumes: bulk `d` dialog naming mounted volumes, then `removal` over `removeVolume` with `volumePruneTimeout`; tests for "Volume in use" and an identity-check mismatch reported as failed; verify the tests pass.
+- [x] 6.3 Networks: bulk `d` dialog naming networks with attached containers, then `removal` over `removeNetwork` with `networkPruneTimeout`; tests for "Network with running container" and a network already gone; verify the tests pass.
+- [x] 6.4 Relabel `d` to `d delete N` in the images, volumes and networks footers while marks are listed; extend `keyhelp_test.go` so the help of each marking view lists `space` and `ctrl+a`, and the projects help does not; verify `go test ./internal/ui/views/` passes.
 
 ## 7. Documentation
 

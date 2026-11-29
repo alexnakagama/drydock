@@ -361,7 +361,7 @@ func (v *containersView) KeyHelp() []key.Binding {
 		bulkHint(&startStop, startStopPlan(cs))
 		bulkHint(&pause, pausePlan(cs))
 		bulkHint(&restart, restartPlan(cs))
-		del.SetHelp(km.Delete.Help().Key, fmt.Sprintf("delete %d", len(cs)))
+		del = bulkDeleteHint(km.Delete, len(cs))
 	}
 	return []key.Binding{logs, startStop, pause, shell, inspect, restart, del, km.ToggleAll, keys.Table.Filter, km.Prune, stats, sortKey}
 }
@@ -696,7 +696,7 @@ func bulkDetail(past string, done, gone, skipped int) string {
 func (v *containersView) confirmBulkDelete(marked []components.Row) tea.Cmd {
 	targets := v.markedContainers(marked)
 	if len(targets) == 0 {
-		return nil
+		return ui.Error("delete: the marked containers are no longer listed")
 	}
 	lines := make([]string, len(targets))
 	var active []container.Summary
@@ -706,25 +706,26 @@ func (v *containersView) confirmBulkDelete(marked []components.Row) tea.Cmd {
 			active = append(active, c)
 		}
 	}
-	body := bulkBody(lines, 0)
+	var notes []string
 	switch len(active) {
 	case 0:
 	case 1:
-		body = append(body, fmt.Sprintf("%s is %s and will be force-removed (killed, then removed).",
+		notes = append(notes, fmt.Sprintf("%s is %s and will be force-removed (killed, then removed).",
 			store.ContainerName(active[0]), stateName(active[0].State)))
 	default:
 		names := make([]string, len(active))
 		for i, c := range active {
 			names[i] = store.ContainerName(c)
 		}
-		body = append(body, fmt.Sprintf("%d are running, paused or restarting and will be force-removed (killed, then removed): %s.",
+		notes = append(notes, fmt.Sprintf("%d are running, paused or restarting and will be force-removed (killed, then removed): %s.",
 			len(active), listNames(names)))
 	}
 	if len(targets) == 1 {
-		body = append(body, "Its volumes are kept.")
+		notes = append(notes, "Its volumes are kept.")
 	} else {
-		body = append(body, "Their volumes are kept.")
+		notes = append(notes, "Their volumes are kept.")
 	}
+	body := bulkDialogBody(notes, lines)
 	what := plural(len(targets), "container", "containers")
 	return ui.Confirm("Delete "+what+"?", body,
 		ui.Track("deleting "+what, v.st.ActionWith("delete "+what, projectActionTimeout,

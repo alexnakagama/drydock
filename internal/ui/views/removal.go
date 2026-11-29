@@ -23,13 +23,19 @@ type removal[T any] struct {
 	// gone is the sentinel remove wraps for an item that is already gone. If
 	// nil, no item is counted as already gone.
 	gone error
+	// skip is the sentinel remove wraps for an item it chose not to remove,
+	// for example because an earlier failure makes removing it unsafe. Such
+	// an item is counted as not attempted, and the run carries on. If nil,
+	// no item is skipped.
+	skip error
 	// noun is the item's noun, singular and plural, as in "volume", "volumes".
 	noun [2]string
 }
 
 // run removes items in order, carrying on past failures, and returns a
 // summary such as "2 things removed, 1 already gone". If any removal
-// failed, or ctx ended before all were done, it returns an error
+// failed or was skipped (see skip), or ctx ended before all were done, it
+// returns an error
 // summarizing the outcome instead, naming the failed items before the first
 // error, for example "2 removed, 1 failed (x): x: <the error>". An item
 // whose removal ctx cut off is reported as interrupted: the engine may or
@@ -38,6 +44,7 @@ type removal[T any] struct {
 func (r removal[T]) run(ctx context.Context, items []T) (string, error) {
 	var (
 		removed, gone, notAttempted int
+		skipped                     int // see skip; also reported as not attempted
 		failed                      []string
 		interrupted                 string
 		wasInterrupted              bool
@@ -56,6 +63,8 @@ loop:
 			removed++
 		case r.gone != nil && errors.Is(err, r.gone):
 			gone++
+		case r.skip != nil && errors.Is(err, r.skip):
+			skipped++
 		case ctx.Err() != nil && errors.Is(err, ctx.Err()):
 			stopped, wasInterrupted, interrupted, notAttempted = true, true, r.name(item), len(items)-i-1
 			break loop
@@ -82,8 +91,8 @@ loop:
 	if wasInterrupted {
 		parts = append(parts, "1 interrupted ("+interrupted+")")
 	}
-	if notAttempted > 0 {
-		parts = append(parts, fmt.Sprintf("%d not attempted", notAttempted))
+	if n := notAttempted + skipped; n > 0 {
+		parts = append(parts, fmt.Sprintf("%d not attempted", n))
 	}
 	summary := strings.Join(parts, ", ")
 
@@ -94,6 +103,8 @@ loop:
 		return "", fmt.Errorf("%s: %w", summary, context.Cause(ctx))
 	case firstErr != nil:
 		return "", fmt.Errorf("%s: %w", summary, firstErr)
+	case skipped > 0:
+		return "", errors.New(summary)
 	}
 	done := plural(removed, r.noun[0], r.noun[1]) + " removed"
 	if gone > 0 {

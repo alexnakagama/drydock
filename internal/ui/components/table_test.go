@@ -1968,3 +1968,25 @@ func TestTableMeterAfterReplacingColumnsAndRows(t *testing.T) {
 		t.Errorf("row %q has no bar", line)
 	}
 }
+
+func TestConfirmLines(t *testing.T) {
+	long := strings.Repeat("word ", 20) // 100 cells: two lines at 56
+	if got := ConfirmLines(nil); got != 0 {
+		t.Errorf("ConfirmLines(nil) = %d", got)
+	}
+	if got := ConfirmLines([]string{"short", long}); got != 3 {
+		t.Errorf("ConfirmLines = %d, want 3", got)
+	}
+	// It counts the lines the dialog renders at its widest.
+	body := []string{long, "short"}
+	v := ansi.Strip(NewConfirm("t", body...).View(200))
+	n := 0
+	for _, l := range strings.Split(v, "\n") {
+		if strings.Contains(l, "word") {
+			n++
+		}
+	}
+	if n != ConfirmLines(body[:1]) {
+		t.Errorf("dialog renders the long entry on %d lines, ConfirmLines says %d:\n%s", n, ConfirmLines(body[:1]), v)
+	}
+}

@@ -201,3 +201,39 @@ func TestRemovalNotAttemptedAfterCancellation(t *testing.T) {
 		t.Errorf("removed %v after cancellation", calls)
 	}
 }
+
+var errStubSkipped = errors.New("stub item skipped")
+
+// An item remove skips (see removal.skip) is counted as not attempted, the
+// run carries on, and the outcome is reported as incomplete.
+func TestRemovalSkipped(t *testing.T) {
+	for _, tc := range []struct {
+		name     string
+		outcomes map[string]error
+		want     string
+	}{
+		{"after a failure", map[string]error{"a": errors.New("boom"), "b": errStubSkipped},
+			"1 removed, 1 failed (a), 1 not attempted: a: boom"},
+		{"alone", map[string]error{"b": fmt.Errorf("wrapped: %w", errStubSkipped)},
+			"2 removed, 1 not attempted"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var calls []string
+			r := stubRemoval(nil, tc.outcomes, &calls)
+			r.skip = errStubSkipped
+			got, err := r.run(context.Background(), []string{"a", "b", "c"})
+			if got != "" || err == nil || err.Error() != tc.want {
+				t.Errorf("run = %q, %v; want error %q", got, err, tc.want)
+			}
+			if !slices.Equal(calls, []string{"a", "b", "c"}) {
+				t.Errorf("run called remove for %v, want every item", calls)
+			}
+		})
+	}
+	// Without skip set, the sentinel is an ordinary failure.
+	var calls []string
+	_, err := stubRemoval(nil, map[string]error{"a": errStubSkipped}, &calls).run(context.Background(), []string{"a"})
+	if err == nil || err.Error() != "0 removed, 1 failed (a): a: stub item skipped" {
+		t.Errorf("run without skip: %v", err)
+	}
+}

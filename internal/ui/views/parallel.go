@@ -9,6 +9,8 @@ import (
 	"strings"
 	"sync"
 	"time"
+
+	"github.com/alexnakagama/drydock/internal/ui/components"
 )
 
 // maxParallelActions bounds how many engine calls a project action runs at
@@ -192,4 +194,31 @@ func bulkBody(lines []string, limit int) []string {
 	out := make([]string, 0, limit+1)
 	out = append(out, lines[:limit]...)
 	return append(out, fmt.Sprintf("  … and %d more", len(lines)-limit))
+}
+
+// bulkDialogBody returns the body of a bulk confirmation dialog: notes
+// first (what the action does and its warnings, which must never be cut
+// off), then the target lines through bulkBody. The dialog shows at most
+// components.MaxConfirmLines body lines and drops the end past that, so
+// the list is shortened to the targets that fit below the notes, as
+// components.ConfirmLines counts wrapped lines, keeping a line for "… and
+// N more": at most maxBulkLines targets, and never fewer than one. On a
+// terminal narrower than the dialog, lines wrap more and the dialog may
+// still cut the end of the list, but never a note.
+func bulkDialogBody(notes, lines []string) []string {
+	room := components.MaxConfirmLines - components.ConfirmLines(notes)
+	n, used := 0, 0
+	for n < len(lines) && n < maxBulkLines {
+		h := components.ConfirmLines(lines[n : n+1])
+		if used+h > room {
+			break
+		}
+		used += h
+		n++
+	}
+	for n > 1 && n < len(lines) && used+1 > room {
+		n--
+		used -= components.ConfirmLines(lines[n : n+1])
+	}
+	return append(slices.Clone(notes), bulkBody(lines, max(n, 1))...)
 }

@@ -89,7 +89,8 @@ func (v *volumesView) Indicators() []string {
 // KeyHelp returns the view's bindings in priority order, as copies: the
 // row actions are disabled when no row is selected, and `enter` when no
 // container uses the selected volume. Key presses are still matched against
-// keys.Volumes, so a disabled hint never disables its key.
+// keys.Volumes, so a disabled hint never disables its key. While listed rows
+// are marked, `d` counts the marked volumes it would delete instead.
 func (v *volumesView) KeyHelp() []key.Binding {
 	km := keys.Volumes
 	ctrs, inspect, del := km.Containers, km.Inspect, km.Delete
@@ -99,6 +100,10 @@ func (v *volumesView) KeyHelp() []key.Binding {
 		disable(&ctrs, &inspect, &del)
 	case v.snap.VolumeUseCount(vol.Name) == 0:
 		disable(&ctrs)
+	}
+	if marked := v.table.Marked(); len(marked) > 0 {
+		targets, _ := v.bulkTargets(marked)
+		del = bulkDeleteHint(km.Delete, len(targets))
 	}
 	return []key.Binding{ctrs, inspect, km.Create, del, keys.Table.Filter, km.Prune}
 }
@@ -177,9 +182,69 @@ func (v *volumesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	return nil
 }
 
-// confirmBulkDelete asks to delete the listed marked volumes.
+// bulkTargets returns the volumes of marked, the listed marked rows, that a
+// bulk delete removes, as of the current snapshot and in the view's order,
+// and how many it leaves out because drydock cannot address their names
+// (see unsupportedName). A row missing from shown is left out rather than
+// acted on from stale data.
+func (v *volumesView) bulkTargets(marked []components.Row) (targets []volume.Volume, unsupported int) {
+	for _, r := range marked {
+		vol, ok := v.shown[r.Key]
+		switch {
+		case !ok:
+		case unsupportedName(vol.Name) != nil:
+			unsupported++
+		default:
+			targets = append(targets, vol)
+		}
+	}
+	return targets, unsupported
+}
+
+// confirmBulkDelete asks once before removing the listed marked volumes
+// (spec "Bulk delete volumes"). The dialog lists them (see bulkBody) and
+// names those a container mounts, which the engine will refuse to remove.
+// Confirmed, they are removed one by one without force, each checked
+// against the snapshot first (see removeVolume), under volumePruneTimeout.
 func (v *volumesView) confirmBulkDelete(marked []components.Row) tea.Cmd {
-	return bulkPending("delete", marked)
+	targets, unsupported := v.bulkTargets(marked)
+	if len(targets) == 0 {
+		if unsupported > 0 {
+			return ui.Error("delete: drydock cannot address the marked volumes: their names are not supported")
+		}
+		return ui.Error("delete: the marked volumes are no longer listed")
+	}
+	lines := make([]string, len(targets))
+	var inUse []string
+	for i, vol := range targets {
+		lines[i] = "  " + vol.Name + "  " + vol.Driver
+		if v.snap.VolumeUseCount(vol.Name) > 0 {
+			inUse = append(inUse, vol.Name)
+		}
+	}
+	var notes []string
+	switch len(inUse) {
+	case 0:
+	case 1:
+		notes = append(notes, inUse[0]+" is mounted by a container; the engine will refuse to remove it.")
+	default:
+		notes = append(notes, fmt.Sprintf("%d are mounted by containers; the engine will refuse to remove them: %s.", len(inUse), listNames(inUse)))
+	}
+	if len(targets) == 1 {
+		notes = append(notes, "The volume and all its data will be removed.")
+	} else {
+		notes = append(notes, "The volumes and all their data will be removed.")
+	}
+	if unsupported > 0 {
+		notes = append(notes, fmt.Sprintf("(%s with unsupported names skipped)", plural(unsupported, "volume", "volumes")))
+	}
+	body := bulkDialogBody(notes, lines)
+	what := plural(len(targets), "volume", "volumes")
+	return ui.Confirm("Delete "+what+"?", body,
+		ui.Track("deleting "+what, v.st.ActionWith("delete "+what, volumePruneTimeout,
+			func(ctx context.Context, svc docker.Service) (string, error) {
+				return removeVolumes(ctx, svc, targets)
+			})))
 }
 
 // selected returns the selected volume as of the current snapshot.
