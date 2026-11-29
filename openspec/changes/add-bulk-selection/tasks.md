@@ -8,8 +8,8 @@
 
 ## 2. Shell: Esc, position and help
 
-- [ ] 2.1 Add the optional `ui.Marker` interface (`Marks() (marked, hidden int)`) to `internal/ui/view.go`, and extend `positionView`/`formatPosition` in `render.go` to append ` · N marked` and `, H hidden`; unit-test `formatPosition` for the spec scenarios "Marked rows", "Hidden marked rows" and no marks; verify `go test ./internal/ui/` passes.
-- [ ] 2.2 Make `helpView` append `keys.Mark` and `keys.MarkAll` to the view section when the top view implements `ui.Marker`, never dimmed and never in the footer; add model tests with a test view implementing `Marker` (help lists both, footer unchanged) and one not implementing it (neither listed); verify `go test ./internal/ui/` passes.
+- [x] 2.1 Add the optional `ui.Marker` interface (`Marks() (marked, hidden int)`) to `internal/ui/view.go`, and extend `positionView`/`formatPosition` in `render.go` to append ` · N marked` and `, H hidden`; unit-test `formatPosition` for the spec scenarios "Marked rows", "Hidden marked rows" and no marks; verify `go test ./internal/ui/` passes.
+- [x] 2.2 Make `helpView` append `keys.Mark` and `keys.MarkAll` to the view section when the top view implements `ui.Marker`, never dimmed and never in the footer; add model tests with a test view implementing `Marker` (help lists both, footer unchanged) and one not implementing it (neither listed); verify `go test ./internal/ui/` passes.
 
 ## 3. Marking in the four views
 

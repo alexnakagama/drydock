@@ -72,6 +72,16 @@ type Positioner interface {
 	Position() (selected, listed, total int, filtered bool)
 }
 
+// Marker is implemented by list views whose rows can be marked. The root
+// detects it with a type assertion: it shows the mark count after the list
+// position and lists the marking keys in the help overlay (never in the
+// footer).
+type Marker interface {
+	// Marks returns how many rows of the view are marked, and how many of
+	// those are not listed (hidden by a filter or a toggle).
+	Marks() (marked, hidden int)
+}
+
 // Activatable is implemented by views that need to know whether they are on
 // screen, that is, the top of the view stack. The root detects it with a type
 // assertion and calls SetActive on the UI goroutine:

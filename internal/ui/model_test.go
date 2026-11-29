@@ -1964,16 +1964,27 @@ func TestPositionText(t *testing.T) {
 	for _, tc := range []struct {
 		sel, listed, total int
 		filtered           bool
+		marked, hidden     int
 		want               string
 	}{
-		{3, 12, 12, false, "3/12"},
-		{1, 5, 12, true, "1/5 of 12"},
-		{0, 0, 12, true, "0/0 of 12"},
-		{1, 12, 12, true, "1/12 of 12"},
-		{0, 0, 0, false, "0/0"},
+		{3, 12, 12, false, 0, 0, "3/12"},
+		{1, 5, 12, true, 0, 0, "1/5 of 12"},
+		{0, 0, 12, true, 0, 0, "0/0 of 12"},
+		{1, 12, 12, true, 0, 0, "1/12 of 12"},
+		{0, 0, 0, false, 0, 0, "0/0"},
+		// Spec "Marked rows" and "Hidden marked rows".
+		{3, 12, 12, false, 4, 0, "3/12 · 4 marked"},
+		{1, 5, 12, true, 4, 1, "1/5 of 12 · 4 marked, 1 hidden"},
+		{0, 0, 12, true, 2, 2, "0/0 of 12 · 2 marked, 2 hidden"},
+		// Inconsistent counts never show a hidden count without marks, or
+		// more hidden rows than marked ones.
+		{3, 12, 12, false, 0, 3, "3/12"},
+		{3, 12, 12, false, -1, 0, "3/12"},
+		{1, 5, 12, true, 2, 5, "1/5 of 12 · 2 marked, 2 hidden"},
 	} {
-		if got := formatPosition(tc.sel, tc.listed, tc.total, tc.filtered); got != tc.want {
-			t.Errorf("formatPosition(%d, %d, %d, %v) = %q, want %q", tc.sel, tc.listed, tc.total, tc.filtered, got, tc.want)
+		if got := formatPosition(tc.sel, tc.listed, tc.total, tc.filtered, tc.marked, tc.hidden); got != tc.want {
+			t.Errorf("formatPosition(%d, %d, %d, %v, %d, %d) = %q, want %q",
+				tc.sel, tc.listed, tc.total, tc.filtered, tc.marked, tc.hidden, got, tc.want)
 		}
 	}
 
@@ -2464,3 +2475,152 @@ func TestNoActivityAfterQuit(t *testing.T) {
 	h.press("esc")
 	checkLog(t, "quit", &log, "logs:close", "containers:close", "late:close")
 }
+
+// --- marking: position and help ---
+
+// markView is a list view whose rows can be marked with Space and Ctrl+A,
+// as the resource views do.
+type markView struct{ *listView }
+
+var _ Marker = markView{}
+
+func newMarkView(name string, rows ...components.Row) markView {
+	return markView{newListView(name, rows...)}
+}
+
+func (v markView) Update(msg tea.Msg) tea.Cmd {
+	if kp, ok := msg.(tea.KeyPressMsg); ok {
+		if handled, cmd := v.table.Update(kp); handled {
+			return cmd
+		}
+		switch {
+		case key.Matches(kp, keys.Mark):
+			v.table.ToggleMark(nil)
+			return nil
+		case key.Matches(kp, keys.MarkAll):
+			v.table.MarkAllListed(nil)
+			return nil
+		}
+	}
+	return v.listView.Update(msg)
+}
+
+func (v markView) Back() bool                  { return v.table.Back() || v.table.ClearMarks() }
+func (v markView) Marks() (marked, hidden int) { return v.table.MarkCounts() }
+
+// markModel returns a model whose only resource is a markView listing
+// three containers, at 100x30.
+func markModel(t *testing.T) (*Model, markView) {
+	t.Helper()
+	var v markView
+	m := New([]Resource{{Name: "containers", New: func(store.Snapshot) View {
+		v = newMarkView("containers",
+			row("c1", "db", "postgres:16", "Up 2 hours"),
+			row("c2", "web", "nginx:1.27", "Up 5 minutes"),
+			row("c3", "worker", "alpine", "Exited (0)"))
+		return v
+	}}}, "containers")
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	return m, v
+}
+
+func TestPositionShowsMarks(t *testing.T) {
+	m, _ := markModel(t)
+	pos := func() string { return strings.TrimSpace(ansi.Strip(m.positionView())) }
+	if got := pos(); got != "1/3" {
+		t.Fatalf("position %q, want 1/3", got)
+	}
+	m.Update(uitest.KeyPress("space")) // marks db, selects web
+	m.Update(uitest.KeyPress("space")) // marks web, selects worker
+	if got := pos(); got != "3/3 · 2 marked" {
+		t.Errorf("position %q, want 3/3 · 2 marked", got)
+	}
+	m.Update(uitest.KeyPress("/"))
+	for _, r := range "work" {
+		m.Update(uitest.KeyPress(string(r)))
+	}
+	m.Update(uitest.KeyPress("enter"))
+	if got := pos(); got != "1/1 of 3 · 2 marked, 2 hidden" {
+		t.Errorf("filtered position %q, want 1/1 of 3 · 2 marked, 2 hidden", got)
+	}
+	m.Update(uitest.KeyPress("esc")) // clears the filter, keeps the marks
+	if got := pos(); got != "3/3 · 2 marked" {
+		t.Errorf("after clearing the filter position %q, want 3/3 · 2 marked", got)
+	}
+	m.Update(uitest.KeyPress("esc")) // clears the marks (spec "Marks cleared")
+	if got := pos(); got != "3/3" {
+		t.Errorf("after clearing the marks position %q, want 3/3", got)
+	}
+}
+
+func TestHelpListsMarkingKeys(t *testing.T) {
+	st := components.Styles
+	m, _ := markModel(t)
+	footer := m.footerView()
+	m.Update(uitest.KeyPress("?"))
+	help := m.helpView()
+	for _, want := range []string{
+		st.HelpKey.Render(components.Fit("space", helpKeyWidth)) + " mark",
+		st.HelpKey.Render(components.Fit("ctrl+a", helpKeyWidth)) + " mark all",
+	} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help lacks %q, enabled:\n%q", ansi.Strip(want), help)
+		}
+	}
+	// They come after the view's own keys, in the view section.
+	plain := ansi.Strip(help)
+	if i, j := strings.Index(plain, "delete"), strings.Index(plain, "space"); i < 0 || j < i {
+		t.Errorf("marking keys not after the view keys:\n%s", plain)
+	}
+	if strings.Contains(footer, "space") || strings.Contains(footer, "ctrl+a") || strings.Contains(footer, "mark") {
+		t.Errorf("footer shows a marking key: %q", ansi.Strip(footer))
+	}
+	if want := " " + fitHints(hints([]key.Binding{keyLogs, keyDelete, keys.Table.Filter}), m.width-1); ansi.Strip(footer) != ansi.Strip(components.Fit(want, m.width)) {
+		t.Errorf("footer %q, want the view hints unchanged", ansi.Strip(footer))
+	}
+}
+
+func TestHelpMarkingKeysNeverDimmed(t *testing.T) {
+	st := components.Styles
+	orig := keys.Mark
+	t.Cleanup(func() { keys.Mark = orig })
+	keys.Mark.SetEnabled(false)
+	m, _ := markModel(t)
+	m.Update(uitest.KeyPress("?"))
+	if want := st.HelpKey.Render(components.Fit("space", helpKeyWidth)) + " mark"; !strings.Contains(m.helpView(), want) {
+		t.Errorf("help lists space dimmed:\n%q", m.helpView())
+	}
+	if keys.Mark.Enabled() {
+		t.Error("helpView changed the shared binding")
+	}
+}
+
+func TestHelpWithoutMarkerHasNoMarkingKeys(t *testing.T) {
+	h := newHarness(t) // listView does not implement Marker
+	h.press("?")
+	help := ansi.Strip(h.m.helpView())
+	for _, k := range []string{"space", "ctrl+a", "mark"} {
+		if strings.Contains(help, k) {
+			t.Errorf("help of a view without marking lists %q:\n%s", k, help)
+		}
+	}
+}
+
+func TestHelpMarkerWithoutKeyHelp(t *testing.T) {
+	m := New([]Resource{{Name: "volumes", New: func(store.Snapshot) View {
+		return bareMarkView{newMarkView("volumes")}
+	}}}, "volumes")
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.Update(uitest.KeyPress("?"))
+	help := ansi.Strip(m.helpView())
+	for _, want := range []string{"Volumes", "space      mark", "ctrl+a     mark all"} {
+		if !strings.Contains(help, want) {
+			t.Errorf("help lacks %q:\n%s", want, help)
+		}
+	}
+}
+
+// bareMarkView is a markView with no key bindings of its own.
+type bareMarkView struct{ markView }
+
+func (bareMarkView) KeyHelp() []key.Binding { return nil }

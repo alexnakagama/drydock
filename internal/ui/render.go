@@ -231,15 +231,27 @@ func (m *Model) positionView() string {
 	if !ok {
 		return ""
 	}
-	return components.Styles.Position.Render(formatPosition(p.Position()))
+	selected, listed, total, filtered := p.Position()
+	var marked, hidden int
+	if mk, ok := m.top().(Marker); ok {
+		marked, hidden = mk.Marks()
+	}
+	return components.Styles.Position.Render(formatPosition(selected, listed, total, filtered, marked, hidden))
 }
 
 // formatPosition formats a list position as "3/12", or "3/5 of 12" while a
-// filter is applied.
-func formatPosition(selected, listed, total int, filtered bool) string {
+// filter is applied, followed by " · 4 marked" while rows are marked and
+// ", 1 hidden" when some of them are not listed.
+func formatPosition(selected, listed, total int, filtered bool, marked, hidden int) string {
 	s := strconv.Itoa(selected) + "/" + strconv.Itoa(listed)
 	if filtered {
 		s += " of " + strconv.Itoa(total)
+	}
+	if marked > 0 {
+		s += " · " + strconv.Itoa(marked) + " marked"
+		if hidden = min(hidden, marked); hidden > 0 {
+			s += ", " + strconv.Itoa(hidden) + " hidden"
+		}
 	}
 	return s
 }
@@ -398,7 +410,16 @@ func (m *Model) helpView() string {
 	}
 	global := section("Global", keys.Global.Bindings())
 	var view []string
-	if vk := m.top().KeyHelp(); len(vk) > 0 {
+	vk := m.top().KeyHelp()
+	if _, ok := m.top().(Marker); ok {
+		// The marking keys always apply, so they are never dimmed. They are
+		// added here rather than in KeyHelp so the footer never shows them.
+		mark, markAll := keys.Mark, keys.MarkAll
+		mark.SetEnabled(true)
+		markAll.SetEnabled(true)
+		vk = slices.Concat(vk, []key.Binding{mark, markAll})
+	}
+	if len(vk) > 0 {
 		view = section(viewName, vk)
 	}
 	// No blank line before the hint, so the help stays as short as it can.
