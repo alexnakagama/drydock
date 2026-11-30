@@ -185,11 +185,30 @@ image, volume and network counts are engine totals: every container whatever
 the `a` toggle, every image object, dangling ones included, and every network,
 built-in ones included. The projects count is the number of distinct Compose
 project names among the containers' labels; the projects tab is shown even
-when it is `(0)`. On the right of the strip, list views show the selected row
-and how many rows are listed: `3/12`, or `3/5 of 12` while a filter is
-applied. The number after `of` counts the rows of the current view, so with
-`a` off it can be lower than the tab count. On terminals at least 12 lines
-tall, a thin rule separates the tab strip from the list.
+when it is `(0)`.
+
+On terminals at least 12 lines tall and 40 columns wide, the view below the
+tab strip is drawn inside a rounded frame, for example
+`╭─ containers ──────── 3/12 ─╮`. The frame's top edge shows the view's title
+at the left (`containers`, or `web > logs` for a container's logs) and its
+position at the right. List views show the selected row and how many rows are
+listed: `3/12`, or `3/5 of 12` while a filter is applied. The number after `of`
+counts the rows of the current view, so with `a` off it can be lower than the
+tab count. The logs and inspect views show which lines are on screen, how many
+there are, and how far down the last shown line is, as `13-24/40 · 60%`; while
+a logs search is applied they count matching lines only, and they show nothing
+while there are no lines yet. When the title and the position do not both fit,
+the position is shown in full and the title is shortened. On smaller terminals
+there is no frame and the position is shown at the right of the tab strip
+instead; on terminals at least 12 lines tall but narrower than 40 columns, a
+thin rule separates the tab strip from the list. The frame's glyphs stay
+visible without color.
+
+List columns are as wide as their content needs; spare width goes to the last
+column when it can grow (such as PORTS or MEM), and is otherwise left blank at
+the end of the row. Number columns are right-aligned so their values line up:
+CPU in the containers view, SIZE and IN USE in the images view, IN USE in the
+volumes and networks views, and RUNNING in the projects view.
 
 Rows are colored by state. Running containers are green. Paused and restarting
 containers are orange. Exited, created and dead containers, dangling images,
@@ -265,7 +284,9 @@ against the memory limit. A `-` cell, or a MEM cell whose limit the engine
 reports as zero, keeps its row's color. On terminals wide enough that the MEM
 column has spare room, each MEM cell with a value also shows a bar of usage
 against the limit after its text, for example `512.3MiB / 2GiB  ██▌░░░░░░░`,
-with the bars aligned across rows; at 100 columns there is no bar. The CPU
+with the bars aligned across rows. At 100 columns there is no bar inside the
+frame; on a 100-column terminal too short for the frame, only a short MEM
+text leaves room for one. The CPU
 and MEM text itself never changes, so with `NO_COLOR` set the values read the
 same, and the bars still show their level uncolored. The selected row shows
 its bar with the selection highlight alone.
@@ -352,8 +373,8 @@ closing a drill-down drops them. They are never saved. A mark follows its
 resource across refreshes, re-sorting, the stats toggle, the `a` toggle and
 filter changes, and is dropped when the resource is removed from the engine
 (a container recreated under the same name is not marked) or leaves a
-drill-down's scope. While rows are marked, the position next to the tabs
-adds the count, as `3/12 · 4 marked`, or `1/5 of 12 · 4 marked, 1 hidden`
+drill-down's scope. While rows are marked, the list position (in the frame's
+top edge, or next to the tabs without a frame) adds the count, as `3/12 · 4 marked`, or `1/5 of 12 · 4 marked, 1 hidden`
 when a filter or the `a` toggle hides some of them. `Esc` clears an applied
 filter first, then the marks, and only then goes back.
 
