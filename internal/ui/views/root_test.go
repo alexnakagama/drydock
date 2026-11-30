@@ -28,6 +28,18 @@ func (e *env) tabsLine() string {
 	return strings.TrimRight(ls[1], " ")
 }
 
+// positionLine returns the line the top view's position ends: the frame's
+// top edge up to its position, when the frame is drawn, and otherwise the
+// tab line, right-trimmed. A position shows as its suffix.
+func (e *env) positionLine() string {
+	e.t.Helper()
+	ls := e.lines()
+	if !framed(ls) {
+		return e.tabsLine()
+	}
+	return strings.TrimSuffix(strings.TrimSuffix(ls[2], "╮"), " ─")
+}
+
 func (e *env) footer() string {
 	ls := e.lines()
 	return strings.TrimRight(ls[len(ls)-1], " ")
@@ -53,13 +65,13 @@ func TestTabsCountIndependentOfRunningMode(t *testing.T) {
 	if e.root().all {
 		t.Fatal("setup: the containers view starts in all mode")
 	}
-	tabs := e.tabsLine()
-	if !strings.Contains(tabs, "1 containers (3)") || !strings.HasSuffix(tabs, " 1/1") {
-		t.Errorf("tabs %q, want containers (3) and position 1/1 (running only)", tabs)
+	tabs, pos := e.tabsLine(), e.positionLine()
+	if !strings.Contains(tabs, "1 containers (3)") || !strings.HasSuffix(pos, " 1/1") {
+		t.Errorf("tabs %q, position %q, want containers (3) and position 1/1 (running only)", tabs, pos)
 	}
 	e.press("a")
-	if tabs := e.tabsLine(); !strings.Contains(tabs, "1 containers (3)") || !strings.HasSuffix(tabs, "/3") {
-		t.Errorf("all mode: tabs %q, want containers (3) and 3 rows listed", tabs)
+	if tabs, pos := e.tabsLine(), e.positionLine(); !strings.Contains(tabs, "1 containers (3)") || !strings.HasSuffix(pos, "/3") {
+		t.Errorf("all mode: tabs %q, position %q, want containers (3) and 3 rows listed", tabs, pos)
 	}
 }
 

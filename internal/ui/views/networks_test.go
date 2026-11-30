@@ -318,7 +318,7 @@ func TestInspectNetwork(t *testing.T) {
 	e := networksEnv(t, f, 80, 14)
 	e.selectNetwork("myapp_default")
 	e.press("i")
-	e.until("inspect loaded", func() bool { return strings.Contains(e.screen(), `"IPAM"`) })
+	e.until("inspect loaded", func() bool { return strings.Contains(e.screen(), `"Driver": "bridge"`) })
 	if raw := e.m.View().Content; !strings.Contains(raw, components.Styles.JSONKey.Render(`"Name"`)) {
 		t.Errorf("network inspection not colored:\n%q", raw)
 	}

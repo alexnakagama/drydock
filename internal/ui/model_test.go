@@ -558,37 +558,292 @@ func checkOnBar(t *testing.T, line string, width int) {
 	}
 }
 
-// TestRuleBelowTabs checks that the rule under the tab strip is drawn only
-// on terminals of at least minRuleHeight lines, and takes its line from
-// the content area.
-func TestRuleBelowTabs(t *testing.T) {
+// TestFrameAndRule checks where the content frame and the rule below the
+// tab strip are drawn, and what they take from the content area: the frame
+// from minRuleHeight lines and minFrameWidth columns, the rule on tall
+// terminals narrower than that, and neither on short terminals.
+func TestFrameAndRule(t *testing.T) {
 	h := newHarness(t)
 	for _, tc := range []struct {
-		height        int
-		rule          bool
-		contentHeight int
+		width, height     int
+		frame, rule       bool
+		contentW, content int
 	}{
-		{30, true, 30 - 5},
-		{minRuleHeight, true, minRuleHeight - 5},
-		{minRuleHeight - 1, false, minRuleHeight - 1 - 4},
+		{100, 30, true, false, 98, 30 - 6},                      // spec "Tall terminal"
+		{80, minRuleHeight, true, false, 78, minRuleHeight - 6}, // the smallest framed height
+		{minFrameWidth, 30, true, false, minFrameWidth - 2, 30 - 6},
+		{80, minRuleHeight - 1, false, false, 80, minRuleHeight - 1 - 4}, // spec "Short terminal"
+		{minFrameWidth - 1, 30, false, true, minFrameWidth - 1, 30 - 5},  // spec "Narrow terminal"
+		{30, 30, false, true, 30, 30 - 5},                                // spec "Tall, narrow terminal"
 	} {
-		h.update(tea.WindowSizeMsg{Width: 80, Height: tc.height})
-		lines := strings.Split(h.m.render(), "\n")
-		if len(lines) != tc.height {
-			t.Fatalf("height %d: screen has %d lines", tc.height, len(lines))
+		name := fmt.Sprintf("%dx%d", tc.width, tc.height)
+		h.update(tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
+		raw := strings.Split(h.m.render(), "\n")
+		if len(raw) != tc.height {
+			t.Fatalf("%s: screen has %d lines", name, len(raw))
 		}
-		third := ansi.Strip(lines[2])
-		if isRule := third == strings.Repeat("─", 80); isRule != tc.rule {
-			t.Errorf("height %d: third line %q, want rule %v", tc.height, third, tc.rule)
+		lines := make([]string, len(raw))
+		for i, l := range raw {
+			lines[i] = ansi.Strip(l)
+			if w := ansi.StringWidth(l); w != tc.width {
+				t.Errorf("%s: line %d is %d cells wide", name, i+1, w)
+			}
 		}
-		if want := components.Styles.Rule.Render(strings.Repeat("─", 80)); tc.rule && lines[2] != want {
-			t.Errorf("height %d: rule %q, want it in the Rule style %q", tc.height, lines[2], want)
+		if cw, ch := h.m.contentSize(); cw != tc.contentW || ch != tc.content {
+			t.Errorf("%s: content %dx%d, want %dx%d", name, cw, ch, tc.contentW, tc.content)
 		}
-		if !tc.rule && !strings.HasPrefix(strings.TrimSpace(third), "NAME") {
-			t.Errorf("height %d: third line %q, want the table header right below the tabs", tc.height, third)
+		if h.m.showFrame() != tc.frame || h.m.showRule() != tc.rule {
+			t.Errorf("%s: frame %v rule %v, want %v and %v", name, h.m.showFrame(), h.m.showRule(), tc.frame, tc.rule)
 		}
-		if _, ch := h.m.contentSize(); ch != tc.contentHeight {
-			t.Errorf("height %d: content height %d, want %d", tc.height, ch, tc.contentHeight)
+		third := lines[2]
+		switch {
+		case tc.frame:
+			// The top edge on the third line, the bottom edge above the
+			// status line, and the sides on every line between: the content
+			// is 2 lines shorter than the frame.
+			bottom := len(lines) - 3
+			if !strings.HasPrefix(third, "╭─") || !strings.HasSuffix(third, "─╮") {
+				t.Errorf("%s: third line %q, want the frame's top edge", name, third)
+			}
+			if want := "╰" + strings.Repeat("─", tc.width-2) + "╯"; lines[bottom] != want {
+				t.Errorf("%s: line %d %q, want the frame's bottom edge", name, bottom+1, lines[bottom])
+			}
+			if got := bottom - 2 - 1; got != tc.content {
+				t.Errorf("%s: %d lines inside the frame, want the content height %d", name, got, tc.content)
+			}
+			for i := 3; i < bottom; i++ {
+				if !strings.HasPrefix(lines[i], "│") || !strings.HasSuffix(lines[i], "│") {
+					t.Errorf("%s: line %d %q lacks the frame's sides", name, i+1, lines[i])
+				}
+			}
+			if !strings.HasPrefix(strings.TrimPrefix(lines[3], "│"), "  NAME") {
+				t.Errorf("%s: line 4 %q, want the table header inside the frame", name, lines[3])
+			}
+			st := components.Styles
+			if want := st.FrameBorder.Render("╰" + strings.Repeat("─", tc.width-2) + "╯"); raw[bottom] != want {
+				t.Errorf("%s: bottom edge %q, want it in the FrameBorder style", name, raw[bottom])
+			}
+			if side := st.FrameBorder.Render("│"); !strings.HasPrefix(raw[3], side) || !strings.HasSuffix(raw[3], side) {
+				t.Errorf("%s: sides %q, want them in the FrameBorder style", name, raw[3])
+			}
+		case tc.rule:
+			if third != strings.Repeat("─", tc.width) {
+				t.Errorf("%s: third line %q, want the rule", name, third)
+			}
+			if want := components.Styles.Rule.Render(strings.Repeat("─", tc.width)); raw[2] != want {
+				t.Errorf("%s: rule %q, want it in the Rule style %q", name, raw[2], want)
+			}
+		default:
+			if !strings.HasPrefix(strings.TrimSpace(third), "NAME") {
+				t.Errorf("%s: third line %q, want the table header right below the tabs", name, third)
+			}
+		}
+		if strings.ContainsAny(strings.Join(lines, ""), "╭╮╰╯") != tc.frame {
+			t.Errorf("%s: frame corners shown %v, want %v", name, !tc.frame, tc.frame)
+		}
+		// The body is the content with the frame's edges or the rule.
+		body := tc.content
+		if tc.frame {
+			body += 2
+		}
+		if tc.rule {
+			body++
+		}
+		if got := h.m.bodyHeight(); got != body {
+			t.Errorf("%s: body height %d, want %d", name, got, body)
+		}
+	}
+}
+
+// Spec "Frame without color": with styling stripped the frame keeps its
+// glyphs, and the screen reads the same as the styled one.
+func TestFrameWithoutColor(t *testing.T) {
+	h := newHarness(t)
+	h.loaded()
+	plain := h.screen()
+	lines := strings.Split(plain, "\n")
+	for i, want := range map[int]string{2: "╭─ containers ", len(lines) - 3: "╰──"} {
+		if !strings.HasPrefix(lines[i], want) {
+			t.Errorf("line %d %q, want it to start with %q", i+1, lines[i], want)
+		}
+	}
+	if !strings.HasSuffix(lines[2], " 1/3 ─╮") || !strings.HasSuffix(lines[len(lines)-3], "─╯") {
+		t.Errorf("frame edges %q and %q lack their right corners", lines[2], lines[len(lines)-3])
+	}
+	for i := 3; i < len(lines)-3; i++ {
+		if !strings.HasPrefix(lines[i], "│") || !strings.HasSuffix(lines[i], "│") {
+			t.Errorf("line %d %q lacks the frame's sides", i+1, lines[i])
+		}
+	}
+}
+
+// frameTopPlain is frameTop with its styling stripped.
+func frameTopPlain(width int, title, pos string) string {
+	return ansi.Strip(frameTop(width, title, pos))
+}
+
+func TestFrameTop(t *testing.T) {
+	for _, tc := range []struct {
+		name       string
+		width      int
+		title, pos string
+		want       string
+	}{
+		{"title and position", 30, "containers", "3/12", "╭─ containers ──────── 3/12 ─╮"},
+		{"no position", 20, "web > logs", "", "╭─ web > logs ─────╮"},
+		{"no title", 20, "", "3/12", "╭─────────── 3/12 ─╮"},
+		{"neither", 10, "", "", "╭────────╮"},
+		// Spec "Position wins over the title": the title gets what is left
+		// after its spaces and one dash, and is shortened to fit.
+		{"title just fits", 23, "containers", "3/12", "╭─ containers ─ 3/12 ─╮"},
+		{"title one cell short", 22, "containers", "3/12", "╭─ containe… ─ 3/12 ─╮"},
+		{"title shortened", 22, "containers", "1/5 of 12", "╭─ con… ─ 1/5 of 12 ─╮"},
+		{"two cells for the title", 20, "containers", "1/5 of 12", "╭─ c… ─ 1/5 of 12 ─╮"},
+		// Fewer than 2 cells left for the title: it is left out with its
+		// spaces.
+		{"one cell for the title", 19, "containers", "1/5 of 12", "╭───── 1/5 of 12 ─╮"},
+		{"no room for the title", 15, "containers", "1/5 of 12", "╭─ 1/5 of 12 ─╮"},
+		// A position wider than the edge is shortened too.
+		{"position shortened", 12, "containers", "123/4567 of 99999", "╭─ 123/4… ─╮"},
+		{"tiny", 4, "containers", "3/12", "╭──╮"},
+		{"too narrow for corners", 3, "containers", "3/12", "───"},
+		{"zero", 0, "containers", "3/12", ""},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := frameTopPlain(tc.width, tc.title, tc.pos)
+			if got != tc.want {
+				t.Errorf("frameTop(%d, %q, %q) = %q, want %q", tc.width, tc.title, tc.pos, got, tc.want)
+			}
+			if w := ansi.StringWidth(got); w != max(tc.width, 0) {
+				t.Errorf("frameTop(%d, ...) is %d cells wide", tc.width, w)
+			}
+		})
+	}
+	// Every width from 0 to 60 gives an edge of exactly that width, and the
+	// position, when shown, is shown in full.
+	for w := range 61 {
+		got := frameTopPlain(w, "projects > myapp > containers", "12/345 of 6789")
+		if n := ansi.StringWidth(got); n != w {
+			t.Errorf("width %d: edge %q is %d cells", w, got, n)
+		}
+		if w >= len("12/345 of 6789")+6 && !strings.HasSuffix(got, " 12/345 of 6789 ─╮") {
+			t.Errorf("width %d: edge %q lacks the full position", w, got)
+		}
+	}
+}
+
+func TestFrameTopStyles(t *testing.T) {
+	st := components.Styles
+	got := frameTop(30, "containers", "3/12")
+	for _, want := range []string{
+		st.FrameBorder.Render("╭─ "),
+		st.FrameTitle.Render("containers"),
+		st.Position.Render("3/12"),
+		st.FrameBorder.Render(" ─╮"),
+	} {
+		if !strings.Contains(got, want) {
+			t.Errorf("top edge %q lacks %q", got, want)
+		}
+	}
+}
+
+// frameTopLine returns the plain third screen line, the frame's top edge
+// when the frame is drawn.
+func (h *harness) frameTopLine() string {
+	h.t.Helper()
+	lines := strings.Split(h.screen(), "\n")
+	if len(lines) < 3 {
+		h.t.Fatalf("screen has %d lines", len(lines))
+	}
+	return lines[2]
+}
+
+// Spec "List view" and "Position in the frame".
+func TestFrameTitleListView(t *testing.T) {
+	rows := make([]components.Row, 12)
+	for i := range rows {
+		rows[i] = row(fmt.Sprintf("c%d", i), fmt.Sprintf("app-%02d", i), "nginx", "Up")
+	}
+	m := New([]Resource{{Name: "containers", Count: constCount(12), New: func(store.Snapshot) View {
+		return newListView("containers", rows...)
+	}}}, "containers")
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	m.Update(uitest.KeyPress("j"))
+	m.Update(uitest.KeyPress("j"))
+	lines := strings.Split(ansi.Strip(m.render()), "\n")
+	top, tabs := lines[2], lines[1]
+	if !strings.HasPrefix(top, "╭─ containers ─") || !strings.HasSuffix(top, "─ 3/12 ─╮") {
+		t.Errorf("top edge %q, want containers at the left and 3/12 at the right", top)
+	}
+	if strings.Contains(tabs, "3/12") {
+		t.Errorf("tab line %q shows the position while the frame is drawn", tabs)
+	}
+	// The tabs get the full width: one leading space, then the pills.
+	if want := " " + components.Fit(ansi.Strip(m.tabLabels(false)), 99); tabs != want {
+		t.Errorf("tab line %q, want the full-width tabs %q", tabs, want)
+	}
+}
+
+// Spec "Detail view": the title is the top view's own crumbs.
+func TestFrameTitleDetailView(t *testing.T) {
+	h := newHarness(t)
+	h.press("j", "l") // web's logs
+	if top := h.frameTopLine(); !strings.HasPrefix(top, "╭─ web > logs ──") || !strings.HasSuffix(top, "───╮") {
+		t.Errorf("top edge %q, want the title web > logs and no position", top)
+	}
+}
+
+// The title is cleaned and each crumb shortened, as in the header.
+func TestFrameTitleCleansCrumbs(t *testing.T) {
+	h := newHarness(t)
+	h.send(Push(&detailView{crumbs: []string{"evil\x1b[31mred\nname" + strings.Repeat("x", 60), "logs"}}))
+	raw := strings.Split(h.m.render(), "\n")[2]
+	if strings.Contains(raw, "\x1b[31m") || strings.Contains(raw, "\n") {
+		t.Errorf("top edge %q carries the crumb's control sequences", raw)
+	}
+	top := h.frameTopLine()
+	title := strings.TrimPrefix(top, "╭─ ")
+	title = title[:strings.Index(title, " > logs")]
+	if w := ansi.StringWidth(title); w != 40 || !strings.HasSuffix(title, "…") {
+		t.Errorf("crumb %q is %d cells, want it shortened to 40", title, w)
+	}
+}
+
+// Spec "Position wins over the title".
+func TestFramePositionWinsOverTitle(t *testing.T) {
+	h := newHarness(t)
+	h.loaded()
+	h.send(Push(newListView("a-very-long-project-name-for-the-frame")))
+	h.update(tea.WindowSizeMsg{Width: minFrameWidth, Height: 30})
+	top := h.frameTopLine()
+	if !strings.HasSuffix(top, " 0/0 ─╮") {
+		t.Errorf("top edge %q lacks the full position", top)
+	}
+	if !strings.HasPrefix(top, "╭─ a-very-long-project-name-") || !strings.Contains(top, "… ─") {
+		t.Errorf("top edge %q, want the title shortened with an ellipsis", top)
+	}
+	if w := ansi.StringWidth(top); w != minFrameWidth {
+		t.Errorf("top edge is %d cells", w)
+	}
+}
+
+// A confirmation dialog at 80x24 stays centred over the body: the frame
+// and the content inside it.
+func TestConfirmCentredOverFrame(t *testing.T) {
+	h := newHarness(t)
+	h.update(tea.WindowSizeMsg{Width: 80, Height: 24})
+	h.press("d")
+	dialog := strings.Split(ansi.Strip(h.m.overlayView()), "\n")
+	dw, dh := ansi.StringWidth(dialog[0]), len(dialog)
+	if h.m.bodyHeight() != 24-4 {
+		t.Fatalf("body height %d, want 20", h.m.bodyHeight())
+	}
+	x, y := (80-dw)/2, 2+(20-dh)/2
+	lines := strings.Split(h.screen(), "\n")
+	for i, want := range dialog {
+		line := []rune(lines[y+i])
+		if got := string(line[x : x+len([]rune(want))]); got != want {
+			t.Errorf("line %d at column %d: %q, want the dialog line %q", y+i+1, x, got, want)
 		}
 	}
 }
@@ -648,8 +903,8 @@ func TestDrillIntoLogsAndBack(t *testing.T) {
 	if hd := h.header(); !strings.HasPrefix(hd, "drydock > containers > web > logs") {
 		t.Errorf("header %q, want drydock > containers > web > logs", hd)
 	}
-	if want := 30 - baseChromeLines - 2; d.w != 100 || d.h != want { // tabs and rule
-		t.Errorf("pushed view sized %dx%d, want 100x%d", d.w, d.h, want)
+	if want := 30 - baseChromeLines - 3; d.w != 98 || d.h != want { // tabs and the frame's edges and sides
+		t.Errorf("pushed view sized %dx%d, want 98x%d", d.w, d.h, want)
 	}
 	h.press("esc")
 	if h.top() != View(h.containers()) {
@@ -1906,9 +2161,9 @@ func TestTabsCountIgnoresViewRows(t *testing.T) {
 	// here the containers view lists 3 rows of the 12 the engine reports.
 	h := newHarness(t)
 	h.loaded()
-	plain := ansi.Strip(h.tabsLine())
-	if !strings.Contains(plain, "1 containers (12)") || !strings.HasSuffix(plain, " 1/3 ") {
-		t.Errorf("tabs %q, want containers 12 and position 1/3", plain)
+	plain, top := ansi.Strip(h.tabsLine()), h.frameTopLine()
+	if !strings.Contains(plain, "1 containers (12)") || !strings.HasSuffix(top, " 1/3 ─╮") {
+		t.Errorf("tabs %q, top edge %q, want containers 12 and position 1/3", plain, top)
 	}
 }
 
@@ -2030,8 +2285,9 @@ func TestPositionText(t *testing.T) {
 	}
 
 	h := newHarness(t)
+	// At 100x30 the position is in the frame's top edge.
 	pos := func() string {
-		f := strings.Fields(ansi.Strip(h.tabsLine()))
+		f := strings.Fields(strings.TrimSuffix(h.frameTopLine(), " ─╮"))
 		if i := slices.Index(f, "of"); i > 0 {
 			return strings.Join(f[i-1:], " ")
 		}

@@ -284,13 +284,13 @@ func TestRememberedKeysWithoutSaver(t *testing.T) {
 func TestImagesModeRemembered(t *testing.T) {
 	path := stateFile(t)
 	f := imageSample()
-	e, saver := startSaved(t, f, 100, 14, path)
+	e, saver := startSaved(t, f, 100, 15, path) // 15 lines: room for all 8 image rows inside the frame
 	e.command("images")
 	e.press("a")
 	e.waitSaved(path, settings.Settings{Sort: settings.SortName, ImagesAll: true})
 	e.quitSaved(saver)
 
-	e2, _ := startSaved(t, f, 100, 14, path)
+	e2, _ := startSaved(t, f, 100, 15, path)
 	if !strings.Contains(e2.header(), "[running]") {
 		t.Errorf("the images mode changed the containers mode: %q", e2.header())
 	}
@@ -304,7 +304,7 @@ func TestImagesModeRemembered(t *testing.T) {
 // volumes and back with 2.
 func TestImagesReopenKeepsMode(t *testing.T) {
 	path := stateFile(t)
-	e, _ := startSaved(t, imageSample(), 100, 14, path)
+	e, _ := startSaved(t, imageSample(), 100, 15, path) // 15 lines: room for all 8 image rows inside the frame
 	e.command("images")
 	e.press("a")
 	e.press("3")
@@ -323,7 +323,7 @@ func TestImagesReopenKeepsMode(t *testing.T) {
 func TestImagesStartInSavedMode(t *testing.T) {
 	path := stateFile(t)
 	writeStateFile(t, path, `{"version":1,"images":{"all":true}}`)
-	e, _ := startSaved(t, imageSample(), 100, 14, path)
+	e, _ := startSaved(t, imageSample(), 100, 15, path) // 15 lines: room for all 8 image rows inside the frame
 	e.command("images")
 	if n := strings.Count(e.screen(), "<none>:<none>"); n != 3 || !strings.Contains(e.header(), "[all]") {
 		t.Errorf("images view: %d dangling rows, header %q; want 3 and all", n, e.header())

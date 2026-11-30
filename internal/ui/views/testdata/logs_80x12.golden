@@ -1,12 +1,12 @@
  drydock > containers > web > logs [following]                      ● connected 
-  1 co (1)   2 im (0)   3 vol (0)   4 pr (0)   5 net (3)        14-20/20 · 100% 
-────────────────────────────────────────────────────────────────────────────────
-line 13                                                                         
-line 14                                                                         
-line 15                                                                         
-line 16                                                                         
-line 17                                                                         
-line 18                                                                         
-line 19                                                                         
+  1 co (1)   2 im (0)   3 vol (0)   4 pr (0)   5 net (3)                        
+╭─ web > logs ─────────────────────────────────────────────── 15-20/20 · 100% ─╮
+│line 14                                                                       │
+│line 15                                                                       │
+│line 16                                                                       │
+│line 17                                                                       │
+│line 18                                                                       │
+│line 19                                                                       │
+╰──────────────────────────────────────────────────────────────────────────────╯
                                                                                 
  G follow  / search  ↑/k up  ↓/j down  pgup page up  pgdn page down  ? more     

@@ -290,7 +290,9 @@ func TestProjectsHostileText(t *testing.T) {
 }
 
 func TestProjectDrillDown(t *testing.T) {
-	e := projectsEnv(t, projectSample(), 100, 20)
+	// At 100 columns the frame leaves NAME at its minimum width; 120 gives
+	// it room for the longest name.
+	e := projectsEnv(t, projectSample(), 120, 20)
 	e.selectProject("myapp")
 	e.press("enter")
 	e.settle()

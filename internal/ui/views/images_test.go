@@ -186,7 +186,8 @@ func TestImagesOneRowPerTag(t *testing.T) {
 }
 
 func TestImagesDanglingToggle(t *testing.T) {
-	e := imagesEnv(t, imageSample(), 100, 14)
+	// 15 lines: the content frame leaves room for all 8 rows.
+	e := imagesEnv(t, imageSample(), 100, 15)
 	if strings.Contains(e.screen(), "<none>:<none>") {
 		t.Fatalf("dangling images shown by default:\n%s", e.screen())
 	}
