@@ -38,11 +38,15 @@ The containers view SHALL list containers with the columns NAME, IMAGE, STATUS, 
 - **THEN** the root containers view's columns are NAME, PROJECT, IMAGE, STATUS and PORTS
 
 ### Requirement: Toggle stopped containers
-The containers view SHALL toggle between running-only and all containers when the user presses `a`, and indicate the current mode in the header.
+The containers view SHALL toggle between running-only and all containers when the user presses `a`, and indicate the current mode in the header. The root containers view SHALL start in the mode last chosen with `a` in a root containers view, as the saved-preferences capability specifies, and in running-only mode when none was saved.
 
 #### Scenario: Show all
 - **WHEN** the user presses `a` in the running-only mode
 - **THEN** stopped containers such as `old` are listed with their exited status, and the header indicates "all"
+
+#### Scenario: Root view starts in the saved mode
+- **WHEN** the user last chose all containers with `a` in the root containers view, in this run or an earlier one, and the root containers view is opened
+- **THEN** it lists stopped containers too and the header indicates "all"
 
 #### Scenario: Drill-down views start in all mode
 - **WHEN** a containers view is opened by drill-down from an image or a volume
@@ -135,7 +139,7 @@ The containers view SHALL, when the user presses `x` on a running container, sus
 - **THEN** no shell is started, the TUI is not suspended, and the status area reports that no shell could be started
 
 ### Requirement: Stats toggle
-The containers view SHALL switch between showing the PORTS column and showing the CPU and MEM stats columns when the user presses `t`. Stats SHALL be off when drydock starts. While stats are shown, the header SHALL indicate `stats`. The footer hint for `t` SHALL name what pressing it would show: `stats` while stats are off and `ports` while they are on. Turning stats off SHALL set the sort order back to name.
+The containers view SHALL switch between showing the PORTS column and showing the CPU and MEM stats columns when the user presses `t`. Stats SHALL be off when drydock starts, unless saved settings turn them on, as the saved-preferences capability specifies. While stats are shown, the header SHALL indicate `stats`. The footer hint for `t` SHALL name what pressing it would show: `stats` while stats are off and `ports` while they are on. Turning stats off SHALL set the sort order back to name.
 
 #### Scenario: Turn stats on
 - **WHEN** stats are off and the user presses `t` in a containers view
@@ -150,8 +154,12 @@ The containers view SHALL switch between showing the PORTS column and showing th
 - **THEN** stats are turned off, the rows are sorted by name, the header shows no sort indicator, and the footer hint reads `o sort cpu`
 
 #### Scenario: Off at startup
-- **WHEN** drydock starts
+- **WHEN** drydock starts with no saved settings
 - **THEN** the containers view shows the PORTS column and no stats are read from the engine
+
+#### Scenario: On at startup when saved
+- **WHEN** drydock starts and the saved settings have stats on
+- **THEN** the containers view shows CPU and MEM and stats are read from the engine
 
 #### Scenario: Help lists the toggle
 - **WHEN** the user opens help in a containers view
@@ -161,8 +169,8 @@ The containers view SHALL switch between showing the PORTS column and showing th
 - **WHEN** the footer is too narrow for every hint of the containers view
 - **THEN** the `o` hint is dropped first and the `t` hint next, before the other view hints, and help still lists both
 
-### Requirement: Stats setting applies to every containers view
-The stats setting SHALL apply to every containers view for the rest of the session, including the root containers view, a containers view reopened with the command bar, and containers views opened by drill-down from an image or a volume. It SHALL NOT be saved between runs.
+### Requirement: Stats setting shared and saved
+The stats setting SHALL apply to every containers view for the rest of the session, including the root containers view, a containers view reopened with the command bar, and containers views opened by drill-down from an image or a volume. It SHALL be saved between runs, as the saved-preferences capability specifies.
 
 #### Scenario: Drill-down keeps stats on
 - **WHEN** stats are on and the user opens the containers using an image with `Enter` in the images view
@@ -172,9 +180,9 @@ The stats setting SHALL apply to every containers view for the rest of the sessi
 - **WHEN** stats are on, the user switches to images, and then returns with `:containers`
 - **THEN** the containers view shows CPU and MEM
 
-#### Scenario: Not saved between runs
+#### Scenario: Saved between runs
 - **WHEN** the user quits with stats on and starts drydock again
-- **THEN** stats are off
+- **THEN** stats are on
 
 ### Requirement: CPU column
 The CPU cell SHALL show the container's CPU usage over the latest sampling interval as a percentage with one decimal, computed the way `docker stats` computes it: the change in the container's CPU time divided by the change in the host's CPU time, multiplied by the number of online CPUs and by 100. Usage across several cores SHALL add up, so values above `100.0%` are possible.
@@ -264,7 +272,7 @@ drydock SHALL read stats from the engine only while a containers view with stats
 - **THEN** drydock reads stats for those 2 containers only
 
 ### Requirement: Stats sort cycle
-The containers view SHALL change the sort order when the user presses `o`, cycling name → CPU → MEM → name. The sort order SHALL be name when drydock starts. Choosing CPU or MEM while stats are off SHALL turn stats on, as `t` would. Choosing name SHALL leave stats as they are. The footer hint for `o` SHALL name the order the next press would choose: `sort cpu`, `sort mem` or `sort name`.
+The containers view SHALL change the sort order when the user presses `o`, cycling name → CPU → MEM → name. The sort order SHALL be name when drydock starts, unless saved settings choose another, as the saved-preferences capability specifies. Choosing CPU or MEM while stats are off SHALL turn stats on, as `t` would. Choosing name SHALL leave stats as they are. The footer hint for `o` SHALL name the order the next press would choose: `sort cpu`, `sort mem` or `sort name`.
 
 #### Scenario: Sort by CPU from the default view
 - **WHEN** stats are off, the rows are sorted by name, and the user presses `o`
@@ -279,8 +287,12 @@ The containers view SHALL change the sort order when the user presses `o`, cycli
 - **THEN** the rows are sorted by name, stats stay on, and the footer hint reads `o sort cpu`
 
 #### Scenario: Name order at startup
-- **WHEN** drydock starts
+- **WHEN** drydock starts with no saved settings
 - **THEN** the containers view is sorted by name and the footer hint reads `o sort cpu`
+
+#### Scenario: Saved order at startup
+- **WHEN** drydock starts and the saved sort order is CPU
+- **THEN** the containers view shows stats, is sorted by CPU, and the footer hint reads `o sort mem`
 
 #### Scenario: Help lists the sort key
 - **WHEN** the user opens help in a containers view
@@ -335,8 +347,8 @@ While the rows are sorted by CPU or MEM, the containers view's header SHALL indi
 - **WHEN** stats are on and the rows are sorted by name
 - **THEN** the header indicates `stats` and no sort indicator
 
-### Requirement: Stats sort applies to every containers view
-The sort order SHALL apply to every containers view for the rest of the session, including the root containers view, a containers view reopened with the command bar, and containers views opened by drill-down from an image or a volume. It SHALL NOT be saved between runs.
+### Requirement: Sort order shared and saved
+The sort order SHALL apply to every containers view for the rest of the session, including the root containers view, a containers view reopened with the command bar, and containers views opened by drill-down from an image or a volume. It SHALL be saved between runs, as the saved-preferences capability specifies.
 
 #### Scenario: Drill-down keeps the sort
 - **WHEN** the rows are sorted by CPU and the user opens the containers using an image with `Enter` in the images view
@@ -346,9 +358,9 @@ The sort order SHALL apply to every containers view for the rest of the session,
 - **WHEN** the rows are sorted by MEM, the user switches to images, and then returns with `:containers`
 - **THEN** the containers view is sorted by MEM
 
-#### Scenario: Not saved between runs
+#### Scenario: Saved between runs
 - **WHEN** the user quits while sorted by CPU and starts drydock again
-- **THEN** the containers view is sorted by name and stats are off
+- **THEN** the containers view shows stats and is sorted by CPU
 
 ### Requirement: Pause and unpause
 The containers view SHALL, on `p`, pause the selected container when it is running and unpause it when it is paused, without asking for confirmation, and reflect the new state in the list when the action completes. For any other state it SHALL report that the action is unavailable without calling the engine.

@@ -18,11 +18,15 @@ The images view SHALL list images with the columns REPOSITORY:TAG, ID (short), S
 - **THEN** two rows are shown, one per tag, with the same ID
 
 ### Requirement: Toggle dangling images
-The images view SHALL hide dangling images (images with no tags) by default and show them when the user presses `a`, indicating the current mode in the header.
+The images view SHALL hide dangling images (images with no tags) by default and show them when the user presses `a`, indicating the current mode in the header. It SHALL start in the mode last chosen with `a` in the images view, as the saved-preferences capability specifies, and hide dangling images when none was saved.
 
 #### Scenario: Show dangling images
 - **WHEN** the user presses `a` in the images view
 - **THEN** dangling images appear as `<none>:<none>` rows and the header indicates "all"
+
+#### Scenario: Starts in the saved mode
+- **WHEN** the user last chose to show dangling images with `a`, in this run or an earlier one, and the images view is opened
+- **THEN** dangling images are listed and the header indicates "all"
 
 ### Requirement: Delete image
 The images view SHALL delete the selected image reference after confirmation when the user presses `d`. If the image is in use and the selected reference is its only tag, the confirmation SHALL name the containers using it and warn that removal will fail; if other tags remain, it SHALL state that only the tag is removed. Removal is never forced.
