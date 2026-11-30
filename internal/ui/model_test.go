@@ -2665,3 +2665,123 @@ func TestHelpMarkerWithoutKeyHelp(t *testing.T) {
 type bareMarkView struct{ markView }
 
 func (bareMarkView) KeyHelp() []key.Binding { return nil }
+
+// scrollView is a detail view reporting a fixed scroll position.
+type scrollView struct {
+	detailView
+	first, last, total int
+	ok                 bool
+}
+
+func (v *scrollView) ScrollPosition() (first, last, total int, ok bool) {
+	return v.first, v.last, v.total, v.ok
+}
+
+var _ Scroller = (*scrollView)(nil)
+
+// scrollPosShown pushes v on a harness of the given size and returns the
+// plain tab line.
+func scrollPosShown(t *testing.T, v *scrollView, width, height int) string {
+	t.Helper()
+	h := newHarness(t)
+	h.update(tea.WindowSizeMsg{Width: width, Height: height})
+	h.send(Push(v))
+	if h.m.top() != View(v) {
+		t.Fatal("scroll view not pushed")
+	}
+	return ansi.Strip(h.tabsLine())
+}
+
+func TestScrollPosition(t *testing.T) {
+	for _, tc := range []struct {
+		name               string
+		first, last, total int
+		want               string
+	}{
+		{"middle of an inspection", 13, 24, 40, "13-24/40 · 60%"},
+		{"everything fits", 1, 8, 8, "1-8/8 · 100%"},
+		{"percent rounds down", 1, 5, 40, "1-5/40 · 12%"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := formatScroll(tc.first, tc.last, tc.total); got != tc.want {
+				t.Errorf("formatScroll(%d, %d, %d) = %q, want %q", tc.first, tc.last, tc.total, got, tc.want)
+			}
+			v := &scrollView{detailView: detailView{crumbs: []string{"doc", "inspect"}}, first: tc.first, last: tc.last, total: tc.total, ok: true}
+			h := newHarness(t)
+			h.send(Push(v))
+			if got := strings.TrimSpace(ansi.Strip(h.m.positionView())); got != tc.want {
+				t.Errorf("positionView() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestScrollPositionWithoutFrame(t *testing.T) {
+	// 80x11 is too short for the content frame: the position is shown at
+	// the right of the tab strip.
+	v := &scrollView{detailView: detailView{crumbs: []string{"doc", "inspect"}}, first: 1, last: 5, total: 40, ok: true}
+	line := scrollPosShown(t, v, 80, 11)
+	if !strings.HasSuffix(line, " 1-5/40 · 12% ") {
+		t.Errorf("tab line %q does not end with the scroll position", line)
+	}
+	if !strings.Contains(line, "containers") {
+		t.Errorf("tab line %q lost the tabs", line)
+	}
+}
+
+func TestScrollPositionHiddenWithoutLines(t *testing.T) {
+	v := &scrollView{detailView: detailView{crumbs: []string{"web", "logs"}}, ok: false}
+	line := scrollPosShown(t, v, 80, 11)
+	if strings.ContainsAny(line, "%/") {
+		t.Errorf("tab line %q shows a position for a view with no lines", line)
+	}
+}
+
+func TestFormatScrollClampsOutOfRange(t *testing.T) {
+	for _, tc := range []struct {
+		first, last, total int
+		want               string
+	}{
+		{0, 50, 40, "1-40/40 · 100%"},
+		{9, 5, 10, "5-5/10 · 50%"},
+	} {
+		if got := formatScroll(tc.first, tc.last, tc.total); got != tc.want {
+			t.Errorf("formatScroll(%d, %d, %d) = %q, want %q", tc.first, tc.last, tc.total, got, tc.want)
+		}
+	}
+}
+
+// bothView is a list view that also reports a scroll position.
+type bothView struct{ markView }
+
+func (bothView) ScrollPosition() (first, last, total int, ok bool) { return 1, 5, 40, true }
+
+var (
+	_ Positioner = bothView{}
+	_ Scroller   = bothView{}
+)
+
+func TestListPositionWinsOverScrollPosition(t *testing.T) {
+	m := New([]Resource{{Name: "containers", New: func(store.Snapshot) View {
+		return bothView{newMarkView("containers", row("c1", "db", "postgres:16", "Up 2 hours"))}
+	}}}, "containers")
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if got := strings.TrimSpace(ansi.Strip(m.positionView())); got != "1/1" {
+		t.Errorf("positionView() = %q, want the list position 1/1", got)
+	}
+}
+
+func TestEmptyScrollWindowHidden(t *testing.T) {
+	for _, tc := range []struct{ first, last, total int }{
+		{1, 0, 0},    // no lines
+		{1, 0, 40},   // zero-height window
+		{-3, -1, 10}, // nonsense from a misbehaving view
+	} {
+		v := &scrollView{detailView: detailView{crumbs: []string{"doc", "inspect"}}, first: tc.first, last: tc.last, total: tc.total, ok: true}
+		h := newHarness(t)
+		h.send(Push(v))
+		if got := ansi.Strip(h.m.positionView()); got != "" {
+			t.Errorf("ScrollPosition %v with ok true: positionView() = %q, want none", tc, got)
+		}
+	}
+}

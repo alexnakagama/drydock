@@ -72,6 +72,15 @@ type Positioner interface {
 	Position() (selected, listed, total int, filtered bool)
 }
 
+// Scroller is implemented by detail views that show a window of lines. The
+// root detects it with a type assertion, when the view is not a Positioner,
+// and shows the scroll position where a list's position is shown.
+type Scroller interface {
+	// ScrollPosition returns the 1-based first and last shown lines and the
+	// number of lines, or ok false while no line is shown.
+	ScrollPosition() (first, last, total int, ok bool)
+}
+
 // Marker is implemented by list views whose rows can be marked. The root
 // detects it with a type assertion: it shows the mark count after the list
 // position and lists the marking keys in the help overlay (never in the

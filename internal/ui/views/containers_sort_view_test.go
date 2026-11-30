@@ -374,5 +374,11 @@ func TestContainersSortGolden(t *testing.T) {
 	f.SetStats(ids["web"], statsSample(1600, mibs(999.9), 15*gib+532*mib))
 	f.SetStats(ids["db"], statsSample(12.5, mibs(512.3), 2*gib))
 	e.waitOrder("CPU order", "web", "db", "frozen", "old")
+	// The order alone does not prove db's sample has arrived: without a
+	// value db still sorts second, by name, ahead of frozen and old. Wait
+	// for both samples to be shown (CPU and MEM come in the same sample).
+	e.until("both samples shown", func() bool {
+		return strings.Contains(e.rowOf("web"), "1600.0%") && strings.Contains(e.rowOf("db"), "12.5%")
+	})
 	checkGolden(t, "containers_stats_sort_cpu_100x10.golden", e.screen())
 }
