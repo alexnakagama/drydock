@@ -9,9 +9,9 @@
 
 ## 2. Scroll position for detail views
 
-- [ ] 2.1 Add `Pager.Visible() (first, last, total int)` (D4). Verify with `pager_test.go` cases: top of a long buffer, middle, bottom, and content shorter than the height.
-- [ ] 2.2 Add the `Scroller` interface to `internal/ui/view.go`, and implement `ScrollPosition` in the logs view (ok false when nothing is shown, matches counted during a search) and the inspect view (ok false while loading, failed or empty). Verify with `logs_test.go` and `inspect_test.go` cases covering the "Following logs", "Searching logs" and "No lines" scenarios.
-- [ ] 2.3 Add `formatScroll` and make `positionView()` fall back to `Scroller` when the top view is not a `Positioner` (D3). Verify with `model_test.go` cases: `13-24/40 · 60%`, `1-8/8 · 100%`, and `1-5/40 · 12%` on the tab line of a terminal too small for the frame.
+- [x] 2.1 Add `Pager.Visible() (first, last, total int)` (D4). Verify with `pager_test.go` cases: top of a long buffer, middle, bottom, and content shorter than the height.
+- [x] 2.2 Add the `Scroller` interface to `internal/ui/view.go`, and implement `ScrollPosition` in the logs view (ok false when nothing is shown, matches counted during a search) and the inspect view (ok false while loading, failed or empty). Verify with `logs_test.go` and `inspect_test.go` cases covering the "Following logs", "Searching logs" and "No lines" scenarios.
+- [x] 2.3 Add `formatScroll` and make `positionView()` fall back to `Scroller` when the top view is not a `Positioner` (D3). Verify with `model_test.go` cases: `13-24/40 · 60%`, `1-8/8 · 100%`, and `1-5/40 · 12%` on the tab line of a terminal too small for the frame.
 
 ## 3. Framed content area
 

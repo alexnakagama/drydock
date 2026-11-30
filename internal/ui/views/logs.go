@@ -715,6 +715,19 @@ func (v *logsView) SetSize(w, h int) {
 	v.layout()
 }
 
+var _ ui.Scroller = (*logsView)(nil)
+
+// ScrollPosition reports the shown window of lines (see ui.Scroller).
+// During a search it counts matching lines only, since those are the lines
+// the pager holds.
+func (v *logsView) ScrollPosition() (first, last, total int, ok bool) {
+	if v.width <= 0 || v.pager.Height() <= 0 || v.shownLen() == 0 {
+		return 0, 0, 0, false
+	}
+	first, last, total = v.pager.Visible()
+	return first, last, total, true
+}
+
 func (v *logsView) Crumbs() []string { return []string{v.name, "logs"} }
 
 func (v *logsView) Indicators() []string {

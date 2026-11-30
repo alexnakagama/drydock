@@ -13,6 +13,7 @@ import (
 	"github.com/alexnakagama/drydock/internal/docker"
 	"github.com/alexnakagama/drydock/internal/docker/dockerfake"
 	"github.com/alexnakagama/drydock/internal/ui/components"
+	"github.com/alexnakagama/drydock/internal/ui/uitest"
 )
 
 func TestLineRing(t *testing.T) {
@@ -622,4 +623,106 @@ func TestLogsHighlightsWhileTyping(t *testing.T) {
 	m := components.KindMatch
 	want := styled("ERR", m) + ": retry after " + styled("err", m)
 	e.until("both occurrences highlighted", func() bool { return strings.Contains(e.m.View().Content, want) })
+}
+
+// scrollPos formats a ScrollPosition result for comparison.
+func scrollPos(first, last, total int, ok bool) string {
+	if !ok {
+		return "none"
+	}
+	return fmt.Sprintf("%d-%d/%d", first, last, total)
+}
+
+func TestLogsScrollPositionFollowing(t *testing.T) {
+	t.Parallel()
+	lv := newLogsView(nil, "id", "web", logsConfig{})
+	t.Cleanup(lv.Close)
+	lv.SetSize(80, 20)
+	if got := scrollPos(lv.ScrollPosition()); got != "none" {
+		t.Errorf("waiting for output: position %s, want none", got)
+	}
+	lines := make([]string, 500)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("line %d", i)
+	}
+	lv.append(lines)
+	if got := scrollPos(lv.ScrollPosition()); got != "481-500/500" {
+		t.Errorf("following 500 lines: position %s, want 481-500/500", got)
+	}
+	lv.append([]string{"line 500"})
+	if got := scrollPos(lv.ScrollPosition()); got != "482-501/501" {
+		t.Errorf("after a new line: position %s, want 482-501/501", got)
+	}
+	// Scrolling to the top pauses following and moves the window.
+	lv.handleKey(uitest.KeyPress("g"))
+	if got := scrollPos(lv.ScrollPosition()); got != "1-20/501" {
+		t.Errorf("at the top: position %s, want 1-20/501", got)
+	}
+}
+
+func TestLogsScrollPositionCountsMatches(t *testing.T) {
+	t.Parallel()
+	lv := newLogsView(nil, "id", "web", logsConfig{})
+	t.Cleanup(lv.Close)
+	lv.SetSize(80, 20)
+	lines := make([]string, 500)
+	for i := range lines {
+		lines[i] = fmt.Sprintf("line %d", i)
+		if i%70 == 0 && i > 0 {
+			lines[i] += " needle"
+		}
+	}
+	lv.append(lines)
+	lv.setSearch("needle")
+	if got := scrollPos(lv.ScrollPosition()); got != "1-7/7" {
+		t.Errorf("search matching 7 lines: position %s, want 1-7/7", got)
+	}
+	lv.setSearch("nothing matches this")
+	if got := scrollPos(lv.ScrollPosition()); got != "none" {
+		t.Errorf("search matching no line: position %s, want none", got)
+	}
+}
+
+func TestLogsScrollPositionWithoutRoom(t *testing.T) {
+	t.Parallel()
+	lv := newLogsView(nil, "id", "web", logsConfig{})
+	t.Cleanup(lv.Close)
+	lv.append([]string{"a", "b"})
+	for _, size := range [][2]int{{0, 0}, {80, 0}, {0, 10}} {
+		lv.SetSize(size[0], size[1])
+		if got := scrollPos(lv.ScrollPosition()); got != "none" {
+			t.Errorf("size %v: position %s, want none", size, got)
+		}
+	}
+}
+
+func TestLogsScrollPositionWhenLinesAreDropped(t *testing.T) {
+	t.Parallel()
+	lv := newLogsView(nil, "id", "web", logsConfig{maxLines: 30})
+	t.Cleanup(lv.Close)
+	lv.SetSize(80, 10)
+	batch := func(from, n int) []string {
+		out := make([]string, n)
+		for i := range out {
+			out[i] = fmt.Sprintf("line %d", from+i)
+		}
+		return out
+	}
+	lv.append(batch(0, 50))
+	if got := scrollPos(lv.ScrollPosition()); got != "21-30/30" {
+		t.Errorf("following past the cap: position %s, want 21-30/30", got)
+	}
+	// Paused in the middle, dropped lines shift the window so the same
+	// lines stay shown.
+	lv.handleKey(uitest.KeyPress("g"))
+	lv.handleKey(uitest.KeyPress("j"))
+	lv.handleKey(uitest.KeyPress("j"))
+	lv.handleKey(uitest.KeyPress("j")) // shows lines 4-13 of 30: "line 23".."line 32"
+	lv.append(batch(50, 2))            // drops "line 20" and "line 21"
+	if got := scrollPos(lv.ScrollPosition()); got != "2-11/30" {
+		t.Errorf("paused while lines drop: position %s, want 2-11/30", got)
+	}
+	if got := lv.shown(lv.pager.Top()); got != "line 23" {
+		t.Errorf("first shown line %q, want line 23 to stay in place", got)
+	}
 }

@@ -3,7 +3,9 @@ package views
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"image/color"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -172,5 +174,100 @@ func TestInspectRecolorsOnPaletteChange(t *testing.T) {
 	}
 	if strings.Contains(raw, dark.JSONKey.Render(`"Status"`)) {
 		t.Errorf("after a light report, key still in the dark style:\n%q", raw)
+	}
+}
+
+// inspectLines returns a JSON array that json.Indent prints on n lines
+// (n >= 3): the brackets and n-2 elements.
+func inspectLines(n int) string {
+	elems := make([]string, n-2)
+	for i := range elems {
+		elems[i] = strconv.Itoa(i)
+	}
+	return "[" + strings.Join(elems, ",") + "]"
+}
+
+func TestInspectScrollPosition(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name     string
+		lines, h int
+		scroll   int
+		want     string
+	}{
+		{"middle of an inspection", 40, 12, 12, "13-24/40"},
+		{"everything fits", 8, 12, 0, "1-8/8"},
+		{"bottom", 40, 12, 100, "29-40/40"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			v := newInspectView(nil, "doc", rawInspect(inspectLines(tc.lines)))
+			t.Cleanup(v.Close)
+			v.SetSize(80, tc.h)
+			if got := scrollPos(v.ScrollPosition()); got != "none" {
+				t.Errorf("loading: position %s, want none", got)
+			}
+			lines, spans, err := prettyJSON(json.RawMessage(inspectLines(tc.lines)), false)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if len(lines) != tc.lines {
+				t.Fatalf("fixture has %d lines, want %d", len(lines), tc.lines)
+			}
+			v.Update(inspectLoadedMsg{view: v.id, lines: lines, spans: spans})
+			v.pager.ScrollBy(tc.scroll)
+			if got := scrollPos(v.ScrollPosition()); got != tc.want {
+				t.Errorf("position %s, want %s", got, tc.want)
+			}
+		})
+	}
+}
+
+func TestInspectScrollPositionWithoutLines(t *testing.T) {
+	t.Parallel()
+	failed := newInspectView(nil, "doc", rawInspect("{}"))
+	t.Cleanup(failed.Close)
+	failed.SetSize(80, 12)
+	failed.Update(inspectLoadedMsg{view: failed.id, err: errors.New("boom"), reason: "boom"})
+	if got := scrollPos(failed.ScrollPosition()); got != "none" {
+		t.Errorf("failed: position %s, want none", got)
+	}
+
+	empty := newInspectView(nil, "doc", rawInspect("{}"))
+	t.Cleanup(empty.Close)
+	empty.SetSize(80, 12)
+	empty.Update(inspectLoadedMsg{view: empty.id})
+	if got := scrollPos(empty.ScrollPosition()); got != "none" {
+		t.Errorf("no lines: position %s, want none", got)
+	}
+
+	// A result meant for another inspect view leaves this one loading.
+	other := newInspectView(nil, "doc", rawInspect("{}"))
+	t.Cleanup(other.Close)
+	other.SetSize(80, 12)
+	other.Update(inspectLoadedMsg{view: other.id + 1000, lines: []string{"{}"}, spans: [][]components.Span{nil}})
+	if got := scrollPos(other.ScrollPosition()); got != "none" {
+		t.Errorf("still loading: position %s, want none", got)
+	}
+}
+
+func TestInspectScrollPositionWithoutRoom(t *testing.T) {
+	t.Parallel()
+	v := newInspectView(nil, "doc", rawInspect("{}"))
+	t.Cleanup(v.Close)
+	lines, spans, err := prettyJSON(json.RawMessage(inspectLines(10)), false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	v.Update(inspectLoadedMsg{view: v.id, lines: lines, spans: spans})
+	for _, size := range [][2]int{{0, 0}, {80, 0}, {0, 10}} {
+		v.SetSize(size[0], size[1])
+		if got := scrollPos(v.ScrollPosition()); got != "none" {
+			t.Errorf("size %v: position %s, want none", size, got)
+		}
+	}
+	v.SetSize(80, 4)
+	if got := scrollPos(v.ScrollPosition()); got != "1-4/10" {
+		t.Errorf("after resizing back: position %s, want 1-4/10", got)
 	}
 }

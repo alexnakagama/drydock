@@ -73,6 +73,14 @@ func (p *Pager) GotoBottom() {
 	p.clamp()
 }
 
+// Visible returns the 1-based numbers of the first and last lines in the
+// window and the number of lines. The window can be empty (no lines, or a
+// window 0 lines tall): first is then still top+1 but last is less than
+// first, so callers must check last >= first before showing the range.
+func (p *Pager) Visible() (first, last, total int) {
+	return p.top + 1, min(p.top+p.height, p.total), p.total
+}
+
 // AtBottom reports whether the last line is visible.
 func (p *Pager) AtBottom() bool { return p.top >= p.maxTop() }
 

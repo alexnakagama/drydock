@@ -224,19 +224,42 @@ func (m *Model) tabLabels(short bool) string {
 	return strings.Join(parts, " ")
 }
 
-// positionView renders the top view's list position, or "" if the top view
-// does not report one.
+// positionView renders the top view's position: its list position if it is
+// a Positioner, else its scroll position if it is a Scroller showing lines,
+// else "".
 func (m *Model) positionView() string {
-	p, ok := m.top().(Positioner)
-	if !ok {
-		return ""
+	top := m.top()
+	if p, ok := top.(Positioner); ok {
+		selected, listed, total, filtered := p.Position()
+		var marked, hidden int
+		if mk, ok := top.(Marker); ok {
+			marked, hidden = mk.Marks()
+		}
+		return components.Styles.Position.Render(formatPosition(selected, listed, total, filtered, marked, hidden))
 	}
-	selected, listed, total, filtered := p.Position()
-	var marked, hidden int
-	if mk, ok := m.top().(Marker); ok {
-		marked, hidden = mk.Marks()
+	if s, ok := top.(Scroller); ok {
+		// An empty window (no lines, or last before first) shows nothing,
+		// whatever ok says.
+		if first, last, total, ok := s.ScrollPosition(); ok && total > 0 && last >= max(first, 1) {
+			return components.Styles.Position.Render(formatScroll(first, last, total))
+		}
 	}
-	return components.Styles.Position.Render(formatPosition(selected, listed, total, filtered, marked, hidden))
+	return ""
+}
+
+// formatScroll formats a scroll position as "13-24/40 · 60%": the 1-based
+// first and last shown lines, the number of lines, and the share of lines
+// up to the last shown one, rounded down. Values are clamped into range, so
+// a misbehaving Scroller cannot produce a negative or oversized percentage.
+func formatScroll(first, last, total int) string {
+	total = max(total, 0)
+	last = min(max(last, 0), total)
+	first = min(max(first, 1), max(last, 1))
+	pct := 100
+	if total > 0 {
+		pct = last * 100 / total
+	}
+	return strconv.Itoa(first) + "-" + strconv.Itoa(last) + "/" + strconv.Itoa(total) + " · " + strconv.Itoa(pct) + "%"
 }
 
 // formatPosition formats a list position as "3/12", or "3/5 of 12" while a

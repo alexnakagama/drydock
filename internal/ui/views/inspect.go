@@ -190,6 +190,19 @@ func (v *inspectView) SetSize(w, h int) {
 	v.pager.SetSize(v.width, v.height)
 }
 
+var _ ui.Scroller = (*inspectView)(nil)
+
+// ScrollPosition reports the shown window of lines (see ui.Scroller). No
+// position is reported while the inspection is loading, has failed or has
+// no lines.
+func (v *inspectView) ScrollPosition() (first, last, total int, ok bool) {
+	if v.loading || v.errText != "" || len(v.lines) == 0 || v.width <= 0 || v.pager.Height() <= 0 {
+		return 0, 0, 0, false
+	}
+	first, last, total = v.pager.Visible()
+	return first, last, total, true
+}
+
 func (v *inspectView) Crumbs() []string       { return []string{v.name, "inspect"} }
 func (v *inspectView) Indicators() []string   { return nil }
 func (v *inspectView) KeyHelp() []key.Binding { return keys.Pager.Bindings() }

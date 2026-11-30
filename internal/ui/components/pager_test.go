@@ -158,3 +158,30 @@ func leadingStyle(l string) string {
 	}
 	return last
 }
+
+func TestPagerVisible(t *testing.T) {
+	for _, tc := range []struct {
+		name                 string
+		height, total, top   int
+		first, last, wantTot int
+	}{
+		{"top of a long buffer", 12, 40, 0, 1, 12, 40},
+		{"middle", 12, 40, 12, 13, 24, 40},
+		{"bottom", 12, 40, 28, 29, 40, 40},
+		{"scrolled past the bottom is clamped", 12, 40, 99, 29, 40, 40},
+		{"shorter than the height", 12, 8, 0, 1, 8, 8},
+		{"empty", 12, 0, 0, 1, 0, 0},
+		{"zero height", 0, 40, 0, 1, 0, 40},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var p Pager
+			p.SetSize(20, tc.height)
+			p.SetTotal(tc.total)
+			p.ScrollBy(tc.top)
+			first, last, total := p.Visible()
+			if first != tc.first || last != tc.last || total != tc.wantTot {
+				t.Errorf("Visible() = %d, %d, %d; want %d, %d, %d", first, last, total, tc.first, tc.last, tc.wantTot)
+			}
+		})
+	}
+}
