@@ -117,12 +117,12 @@ func (m *Model) render() string {
 	switch {
 	case m.showFrame():
 		// Every content line is exactly cw cells (padLines), so the sides
-		// line up; each styled span ends with a full reset, so no style
-		// reaches the right side.
+		// line up. A full reset after each line keeps any style a view
+		// left open from reaching the right side.
 		side := st.FrameBorder.Render("│")
 		body = append(body, m.frameTop())
 		for _, l := range content {
-			body = append(body, side+l+side)
+			body = append(body, side+l+ansi.ResetStyle+side)
 		}
 		body = append(body, st.FrameBorder.Render("╰"+strings.Repeat("─", m.width-2)+"╯"))
 	case m.showRule():

@@ -677,6 +677,22 @@ func TestFrameWithoutColor(t *testing.T) {
 	}
 }
 
+// leakyView is a detail view whose line leaves a background style open.
+type leakyView struct{ detailView }
+
+func (*leakyView) View() string { return "\x1b[41mopen background" }
+
+// A style a view leaves open does not reach the frame's right side.
+func TestFrameSideNotStyledByContent(t *testing.T) {
+	h := newHarness(t)
+	h.send(Push(&leakyView{detailView{crumbs: []string{"leak"}}}))
+	line := strings.Split(h.m.render(), "\n")[3]
+	side := components.Styles.FrameBorder.Render("│")
+	if !strings.HasSuffix(line, ansi.ResetStyle+side) {
+		t.Errorf("content line %q does not reset its style before the right side", line)
+	}
+}
+
 // frameTopPlain is frameTop with its styling stripped.
 func frameTopPlain(width int, title, pos string) string {
 	return ansi.Strip(frameTop(width, title, pos))
