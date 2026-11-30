@@ -113,6 +113,9 @@ type Model struct {
 	after func(d time.Duration, fn func(time.Time) tea.Msg) tea.Cmd
 
 	quitting bool
+
+	// startupError is shown in the status line by Init, once; "" for none.
+	startupError string
 }
 
 // Option configures a Model built by New.
@@ -134,6 +137,14 @@ func WithContext(name string) Option {
 		}
 		m.contextLabel = "ctx:" + components.Truncate(components.Clean(name), maxContextWidth)
 	}
+}
+
+// WithStartupError makes Init show text as an error in the status line, once,
+// when the TUI starts (for example a warning about ignored saved settings).
+// The text is cleaned of control characters when rendered, like any status.
+// "" shows nothing.
+func WithStartupError(text string) Option {
+	return func(m *Model) { m.startupError = text }
 }
 
 // New returns the root model with the view stack holding the resource view
@@ -197,11 +208,17 @@ func (m *Model) newEntry(v View) entry {
 // Init implements tea.Model. Besides starting the top view, it asks the
 // terminal for its background color, so the palette can follow it (see
 // tea.BackgroundColorMsg in Update). Until the terminal answers, or if it
-// never does, the dark palette is used.
+// never does, the dark palette is used. A message set with WithStartupError
+// is shown in the status line.
 func (m *Model) Init() tea.Cmd {
 	t := m.stack[len(m.stack)-1]
 	initCmd := tagCmd(t.id, t.view.Init())
-	return tea.Batch(tea.RequestBackgroundColor, initCmd, setActive(t, true))
+	var startup tea.Cmd
+	if m.startupError != "" {
+		startup = Error(m.startupError)
+		m.startupError = "" // shown once, even if Init runs again
+	}
+	return tea.Batch(tea.RequestBackgroundColor, initCmd, setActive(t, true), startup)
 }
 
 // setActive tells e's view whether it is on screen, if it implements

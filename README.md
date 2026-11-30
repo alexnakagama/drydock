@@ -236,14 +236,18 @@ selected.
 Switching resources replaces the whole view stack, closing any drill-down
 (for example the containers using an image). `Tab`/`Shift+Tab` wrap around.
 Pressing a resource's number while already at its top level does nothing, so
-its filter and selection are kept; `:name` always reopens it fresh. The
-switching keys are ignored while typing in a filter, a prompt or the command
-bar.
+its filter and selection are kept; `:name` always reopens it fresh. A view
+reopened this way, or with a number or `Tab`, starts with no filter and the
+first row selected, but the containers and images views start in the `a`
+mode you last chose in them (see [Remembered settings](#remembered-settings)).
+The switching keys are ignored while typing in a filter, a prompt or the
+command bar.
 
 In a containers view, `t` replaces the PORTS column with live CPU and MEM
-columns, and pressing it again brings PORTS back. Stats are off when drydock
-starts, and the setting then applies to every containers view, drill-downs
-included, until you quit; it is not saved. The values match `docker stats`:
+columns, and pressing it again brings PORTS back. The setting applies to
+every containers view, drill-downs included, and is remembered for the next
+run (see [Remembered settings](#remembered-settings)); the first time you run
+drydock, stats are off. The values match `docker stats`:
 CPU is summed across cores, so a container using two full cores shows
 `200.0%`, and MEM is usage and limit with the inactive page cache excluded,
 for example `512.3MiB / 2GiB`. Values refresh about once a second. A `-`
@@ -273,8 +277,8 @@ in name order. Choosing CPU or MEM turns stats on if they are off, and
 cycling back to name leaves them on. While sorted by CPU or MEM, the header
 shows `sort cpu` or `sort mem`, the rows re-sort each time the values
 refresh, and the selected container stays selected as its row moves. Like
-stats, the order applies to every containers view until you quit and is not
-saved. Turning stats off with `t` brings back the name order. On narrow
+stats, the order applies to every containers view and is remembered for the
+next run; a remembered CPU or MEM order starts with stats on. Turning stats off with `t` brings back the name order. On narrow
 terminals, the `o` hint is the first footer hint dropped and `t` the next;
 `?` still lists both.
 
@@ -428,6 +432,53 @@ Flags:
 | `-context <name>` | Use the named Docker context (see [Docker contexts](#docker-contexts)). |
 | `-version`        | Print version information and exit.                      |
 | `-h`              | Show usage and exit.                                     |
+
+### Remembered settings
+
+drydock remembers a few display choices across runs, saving them each time
+you change one, with no command and no file to edit:
+
+- `t`: stats on or off in the containers views;
+- `o`: the containers sort order (name, CPU or MEM);
+- `a` in the root containers view: running containers only, or all;
+- `a` in the images view: dangling images hidden or shown.
+
+Nothing else is saved: not filters, marks, the selection or the current
+view, and not the `a` mode of a containers drill-down (the containers using
+an image, volume, network or project), which always starts showing all
+containers. The first time you run drydock it starts with stats off, sorted
+by name, running containers only and dangling images hidden. A remembered
+CPU or MEM sort always starts with stats on. The root
+containers view and the images view start in the remembered `a` mode
+whenever they are opened, including with `:containers`, `:images`, a number
+or `Tab`, and pressing `a` there updates it.
+
+The settings live in `$XDG_STATE_HOME/drydock/state.json`, or
+`~/.local/state/drydock/state.json` when `XDG_STATE_HOME` is unset or not an
+absolute path, on Linux and macOS alike. When `HOME` is unset, the home
+directory comes from the user database; when no home directory can be found
+either, nothing is saved, without a warning. drydock creates the directory
+with mode 0700 and the file with mode 0600, and replaces the file as a whole
+on each save, so an interrupted save leaves the previous settings. Delete the
+file to reset every setting. If `state.json` is a symbolic link, the next save
+replaces the link with a regular file; to keep the settings in another place,
+such as a dotfiles repository, link the `drydock` directory instead.
+
+The file is read once, when the terminal UI starts: `-version`, `-h` and
+startup errors never touch it. Several drydock instances do not see each
+other's changes; the file holds the settings of whichever saved last. On
+quit, drydock waits up to 2 seconds for a save still in progress.
+
+Problems with the file never stop drydock. When it is not a regular file,
+cannot be read, is larger than 64 KiB, is not valid, or was written by a newer
+drydock, drydock starts with the defaults and shows `saved settings ignored`
+with the file's path in the status line. An ignored file is replaced by the
+next change, except one written by a newer drydock, which is never
+overwritten: changes then last only until you quit. A setting with a value
+this version does not know takes its default, without a warning. When a save
+fails, for example because the directory is read-only, the status line shows
+`settings not saved` and the reason once per session; the setting still
+applies until you quit, and later changes are still saved when possible.
 
 ## Development
 

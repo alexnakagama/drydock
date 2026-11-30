@@ -21,7 +21,9 @@ import (
 	"github.com/alexnakagama/drydock/internal/docker"
 	"github.com/alexnakagama/drydock/internal/docker/dockerctx"
 	"github.com/alexnakagama/drydock/internal/docker/dockerfake"
+	"github.com/alexnakagama/drydock/internal/prefs"
 	"github.com/alexnakagama/drydock/internal/store"
+	"github.com/alexnakagama/drydock/internal/ui/uitest"
 )
 
 // fakeDeps returns deps backed by f, resolving every run to the default
@@ -41,6 +43,28 @@ func fakeDeps(t *testing.T, f docker.Service) deps {
 		pingTimeout: 200 * time.Millisecond,
 		// The TUI reads a single "q" (quit) instead of the terminal.
 		programOptions: tuiOptions(strings.NewReader("q")),
+		// Saved settings live in a fresh temporary directory, never the
+		// real home directory.
+		prefsEnv: stateEnv(t, t.TempDir()),
+	}
+}
+
+// stateEnv is a prefs.Env with XDG_STATE_HOME set to dir and nothing else,
+// whose user-database lookup fails the test, so the settings file is always
+// dir/drydock/state.json.
+func stateEnv(t *testing.T, dir string) prefs.Env {
+	t.Helper()
+	return prefs.Env{
+		Getenv: func(k string) string {
+			if k == "XDG_STATE_HOME" {
+				return dir
+			}
+			return ""
+		},
+		LookupHome: func() string {
+			t.Error("user database read")
+			return ""
+		},
 	}
 }
 
@@ -496,7 +520,7 @@ func TestNewModelShowsContext(t *testing.T) {
 		svc := dockerfake.New()
 		svc.SetEndpoint(tc.ep)
 		st := store.New(svc, func(tea.Msg) {})
-		m := newModel(st, svc)
+		m := newModel(st, svc, startup{})
 		m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 		header := strings.SplitN(ansi.Strip(m.View().Content), "\n", 2)[0]
 		m.Close()
@@ -506,5 +530,296 @@ func TestNewModelShowsContext(t *testing.T) {
 		if !tc.want && strings.Contains(header, "ctx:") {
 			t.Errorf("context %q: header %q shows a context indicator", tc.ep.Context, header)
 		}
+	}
+}
+
+// --- saved settings ---
+
+// writeStateFile writes data as the settings file under the XDG state
+// directory dir and returns its path.
+func writeStateFile(t *testing.T, dir, data string) string {
+	t.Helper()
+	path := filepath.Join(dir, "drydock", "state.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func readFile(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(data)
+}
+
+// startModel builds the TUI model from start against an empty fake engine,
+// sized and, when init is true, initialized, and returns its rendered screen
+// without styling. The store is not run, so no engine data arrives; init
+// must be false when stats are on, since their command waits for the store.
+func startModel(t *testing.T, start startup, init bool) string {
+	t.Helper()
+	svc := dockerfake.New()
+	st := store.New(svc, func(tea.Msg) {})
+	m := newModel(st, svc, start)
+	t.Cleanup(m.Close)
+	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+	if init {
+		for _, msg := range uitest.Run(t, m.Init()) {
+			m.Update(msg)
+		}
+	}
+	return ansi.Strip(m.View().Content)
+}
+
+// TestRunSettingsNotReadBeforeUI covers spec "Settings read only when the UI
+// starts": every early exit leaves the settings file alone.
+func TestRunSettingsNotReadBeforeUI(t *testing.T) {
+	t.Parallel()
+	unreachable := func() docker.Service {
+		f := dockerfake.New()
+		f.SetError(dockerfake.MethodPing, syscall.ECONNREFUSED)
+		return f
+	}
+	for _, tc := range []struct {
+		name       string
+		args       []string
+		svc        func() docker.Service
+		resolveErr error
+		wantCode   int
+	}{
+		{name: "version", args: []string{"-version"}, wantCode: exitOK},
+		{name: "help", args: []string{"-h"}, wantCode: exitOK},
+		{name: "invalid flag", args: []string{"-nope"}, wantCode: exitUsage},
+		{name: "context error", resolveErr: &dockerctx.FileError{Path: "/broken/config.json", Err: errors.New("bad")}, wantCode: exitError},
+		{name: "unreachable engine", svc: unreachable, wantCode: exitError},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			var svc docker.Service
+			if tc.svc != nil {
+				svc = tc.svc()
+			}
+			d := fakeDeps(t, svc)
+			if tc.resolveErr != nil {
+				d.resolve = func(string) (dockerctx.Endpoint, error) { return dockerctx.Endpoint{}, tc.resolveErr }
+			}
+			d.prefsEnv = prefs.Env{
+				Getenv: func(k string) string {
+					t.Errorf("environment read for the settings file (%s)", k)
+					return ""
+				},
+				LookupHome: func() string {
+					t.Error("user database read for the settings file")
+					return ""
+				},
+			}
+			var stdout, stderr bytes.Buffer
+			if code := run(t.Context(), tc.args, &stdout, &stderr, d); code != tc.wantCode {
+				t.Errorf("exit code = %d, want %d (stderr %q)", code, tc.wantCode, stderr.String())
+			}
+		})
+	}
+}
+
+// TestRunVersionWithBrokenSettings covers spec "Version with a broken
+// settings file": -version succeeds and says nothing about the file.
+func TestRunVersionWithBrokenSettings(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := writeStateFile(t, dir, "not json")
+	d := fakeDeps(t, nil)
+	d.prefsEnv = stateEnv(t, dir)
+	var stdout, stderr bytes.Buffer
+	if code := run(t.Context(), []string{"-version"}, &stdout, &stderr, d); code != exitOK {
+		t.Errorf("exit code = %d, want %d", code, exitOK)
+	}
+	checkOutput(t, "stderr", stderr.String(), "")
+	if got := readFile(t, path); got != "not json" {
+		t.Errorf("settings file changed to %q", got)
+	}
+}
+
+func TestLoadStartup(t *testing.T) {
+	t.Parallel()
+	t.Run("no location", func(t *testing.T) {
+		t.Parallel()
+		st := loadStartup(prefs.Env{
+			Getenv:     func(string) string { return "" },
+			LookupHome: func() string { return "" },
+		})
+		if st.settings != prefs.Defaults() || st.warning != "" {
+			t.Errorf("startup = %+v, want defaults and no warning", st)
+		}
+		if st.saver.Prepare(prefs.Settings{Stats: true}) != nil {
+			t.Error("a saver with no location would save")
+		}
+	})
+	t.Run("missing file", func(t *testing.T) {
+		t.Parallel()
+		st := loadStartup(stateEnv(t, t.TempDir()))
+		if st.settings != prefs.Defaults() || st.warning != "" || st.saver == nil {
+			t.Errorf("startup = %+v, want defaults, a saver and no warning", st)
+		}
+	})
+	t.Run("saved settings", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeStateFile(t, dir, `{"version":1,"containers":{"stats":true,"sort":"mem","all":true},"images":{"all":true}}`)
+		st := loadStartup(stateEnv(t, dir))
+		want := prefs.Settings{Stats: true, Sort: prefs.SortMEM, ContainersAll: true, ImagesAll: true}
+		if st.settings != want || st.warning != "" {
+			t.Errorf("startup = %+v, want %+v and no warning", st, want)
+		}
+	})
+	t.Run("malformed file", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		path := writeStateFile(t, dir, `{"version":1,`)
+		st := loadStartup(stateEnv(t, dir))
+		want := "saved settings ignored (" + path + "): invalid JSON"
+		if st.settings != prefs.Defaults() || !strings.HasPrefix(st.warning, want) {
+			t.Errorf("startup = %+v, want defaults and a warning starting %q", st, want)
+		}
+	})
+	t.Run("newer file", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		path := writeStateFile(t, dir, `{"version":2}`)
+		st := loadStartup(stateEnv(t, dir))
+		want := "saved settings ignored (" + path + "): written by a newer drydock"
+		if st.settings != prefs.Defaults() || st.warning != want {
+			t.Errorf("startup = %+v, want defaults and warning %q", st, want)
+		}
+		if st.saver.Prepare(prefs.Settings{Stats: true}) != nil {
+			t.Error("a saver for a newer file would save")
+		}
+	})
+	t.Run("warning sanitized", func(t *testing.T) {
+		t.Parallel()
+		dir := filepath.Join(t.TempDir(), "evil\x1b]0;pwned\x07")
+		writeStateFile(t, dir, "nope")
+		st := loadStartup(stateEnv(t, dir))
+		if st.warning == "" || strings.ContainsAny(st.warning, "\x1b\x07") {
+			t.Errorf("warning %q is missing or holds control characters", st.warning)
+		}
+	})
+}
+
+// TestStartWithSavedStats covers container-management "On at startup when
+// saved" and "Saved order at startup" from the command's side.
+func TestStartWithSavedStats(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	writeStateFile(t, dir, `{"version":1,"containers":{"stats":false,"sort":"cpu"}}`)
+	screen := startModel(t, loadStartup(stateEnv(t, dir)), false)
+	header := strings.SplitN(screen, "\n", 2)[0]
+	for _, want := range []string{"stats", "sort cpu"} {
+		if !strings.Contains(header, want) {
+			t.Errorf("header %q does not indicate %q", header, want)
+		}
+	}
+	if strings.Contains(screen, "saved settings ignored") {
+		t.Error("warning shown for a usable file")
+	}
+}
+
+// TestStartWithMalformedSettings covers spec "Malformed file": defaults and
+// a warning naming the file in the status line.
+func TestStartWithMalformedSettings(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := writeStateFile(t, dir, "stats=on")
+	screen := startModel(t, loadStartup(stateEnv(t, dir)), true)
+	header := strings.SplitN(screen, "\n", 2)[0]
+	if strings.Contains(header, "stats") || !strings.Contains(header, "running") {
+		t.Errorf("header %q, want the defaults (running, no stats)", header)
+	}
+	if want := "saved settings ignored (" + path + ")"; !strings.Contains(screen, want) {
+		t.Errorf("screen does not show %q:\n%s", want, screen)
+	}
+}
+
+// TestRunMalformedSettingsReplacedOnChange covers spec "Malformed file
+// replaced" through run: drydock starts, the change is saved over the bad file.
+func TestRunMalformedSettingsReplacedOnChange(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	path := writeStateFile(t, dir, "stats=on")
+	d := fakeDeps(t, dockerfake.New())
+	d.prefsEnv = stateEnv(t, dir)
+	d.programOptions = tuiOptions(strings.NewReader("tq"))
+	var stdout, stderr bytes.Buffer
+	if code := run(t.Context(), nil, &stdout, &stderr, d); code != exitOK {
+		t.Fatalf("exit code = %d, want %d (stderr %q)", code, exitOK, stderr.String())
+	}
+	if s, res := prefs.Load(path); res.Status != prefs.LoadOK || !s.Stats {
+		t.Errorf("settings file = %+v (%+v), want stats on", s, res)
+	}
+}
+
+// TestRunNewerFileKept covers spec "Newer file kept": a toggle does not
+// touch a file written by a newer drydock.
+func TestRunNewerFileKept(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	const data = `{"version":2,"containers":{"stats":false},"future":true}`
+	path := writeStateFile(t, dir, data)
+	d := fakeDeps(t, dockerfake.New())
+	d.prefsEnv = stateEnv(t, dir)
+	d.programOptions = tuiOptions(strings.NewReader("tq"))
+	var stdout, stderr bytes.Buffer
+	if code := run(t.Context(), nil, &stdout, &stderr, d); code != exitOK {
+		t.Fatalf("exit code = %d, want %d (stderr %q)", code, exitOK, stderr.String())
+	}
+	if got := readFile(t, path); got != data {
+		t.Errorf("settings file changed to %q", got)
+	}
+}
+
+// TestRunQuitRightAfterChange covers spec "Quit right after a change": the
+// change made by the key before q is saved by the time run returns.
+func TestRunQuitRightAfterChange(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := fakeDeps(t, dockerfake.New())
+	d.prefsEnv = stateEnv(t, dir)
+	d.programOptions = tuiOptions(strings.NewReader("oq"))
+	var stdout, stderr bytes.Buffer
+	if code := run(t.Context(), nil, &stdout, &stderr, d); code != exitOK {
+		t.Fatalf("exit code = %d, want %d (stderr %q)", code, exitOK, stderr.String())
+	}
+	path := filepath.Join(dir, "drydock", "state.json")
+	s, res := prefs.Load(path)
+	if res.Status != prefs.LoadOK || s.Sort != prefs.SortCPU || !s.Stats {
+		t.Errorf("settings file = %+v (%+v), want sorted by CPU with stats on", s, res)
+	}
+	fi, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if mode := fi.Mode().Perm(); mode != 0o600 {
+		t.Errorf("settings file mode %o, want 600", mode)
+	}
+}
+
+// TestRunNoChangeWritesNothing checks that quitting without changing a
+// remembered setting creates no settings file.
+func TestRunNoChangeWritesNothing(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	d := fakeDeps(t, dockerfake.New())
+	d.prefsEnv = stateEnv(t, dir)
+	var stdout, stderr bytes.Buffer
+	if code := run(t.Context(), nil, &stdout, &stderr, d); code != exitOK {
+		t.Fatalf("exit code = %d, want %d (stderr %q)", code, exitOK, stderr.String())
+	}
+	if _, err := os.Stat(filepath.Join(dir, "drydock")); !errors.Is(err, os.ErrNotExist) {
+		t.Errorf("settings directory exists after a run with no change (err %v)", err)
 	}
 }
