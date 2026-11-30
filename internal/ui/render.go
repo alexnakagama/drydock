@@ -20,13 +20,16 @@ import (
 
 // baseChromeLines is the number of lines around the content area that are
 // always drawn: the header, the status line and the footer. The resource
-// tab strip adds one more on terminals of at least minTabsHeight lines,
-// and the rule below it another on terminals of at least minRuleHeight
-// lines.
+// tab strip adds one more on terminals of at least minTabsHeight lines.
+// On terminals of at least minRuleHeight lines, the content is framed if
+// the terminal is at least minFrameWidth columns wide, which takes two
+// more lines (the frame's top and bottom edges) and two columns (its
+// sides); on narrower ones a rule below the tab strip takes one line.
 const (
 	baseChromeLines = 3
 	minTabsHeight   = 5
 	minRuleHeight   = 12
+	minFrameWidth   = 40
 )
 
 // showTabs reports whether the resource tab strip is drawn. It is left out
@@ -34,9 +37,18 @@ const (
 // their lines.
 func (m *Model) showTabs() bool { return m.height >= minTabsHeight }
 
-// showRule reports whether the rule below the tab strip is drawn. Short
-// terminals keep that line for the content instead.
-func (m *Model) showRule() bool { return m.showTabs() && m.height >= minRuleHeight }
+// showFrame reports whether the content area is drawn inside a frame.
+// Small terminals keep the frame's lines and columns for the content.
+func (m *Model) showFrame() bool {
+	return m.showTabs() && m.height >= minRuleHeight && m.width >= minFrameWidth
+}
+
+// showRule reports whether the rule below the tab strip is drawn: on tall
+// terminals too narrow for the frame. Short terminals keep that line for
+// the content instead.
+func (m *Model) showRule() bool {
+	return m.showTabs() && m.height >= minRuleHeight && !m.showFrame()
+}
 
 // chromeLines returns the number of lines around the content area.
 func (m *Model) chromeLines() int {
@@ -44,7 +56,10 @@ func (m *Model) chromeLines() int {
 	if m.showTabs() {
 		n++
 	}
-	if m.showRule() {
+	switch {
+	case m.showFrame():
+		n += 2
+	case m.showRule():
 		n++
 	}
 	return n
@@ -52,7 +67,25 @@ func (m *Model) chromeLines() int {
 
 // contentSize returns the size of the area views render into.
 func (m *Model) contentSize() (int, int) {
-	return m.width, max(m.height-m.chromeLines(), 0)
+	w := m.width
+	if m.showFrame() {
+		w -= 2
+	}
+	return max(w, 0), max(m.height-m.chromeLines(), 0)
+}
+
+// bodyHeight returns the number of lines of the body: the content area
+// with the frame's edges or the rule above it, whichever is drawn. Overlays
+// are centred over the body.
+func (m *Model) bodyHeight() int {
+	_, ch := m.contentSize()
+	switch {
+	case m.showFrame():
+		return ch + 2
+	case m.showRule():
+		return ch + 1
+	}
+	return ch
 }
 
 // View implements tea.Model.
@@ -63,23 +96,40 @@ func (m *Model) View() tea.View {
 	return v
 }
 
-// render draws the full screen: header, resource tabs, the rule below
-// them, content (with any overlay on top), status line and footer, each
-// fitted to the terminal width.
+// render draws the full screen: header, resource tabs, the content in its
+// frame or below a rule (with any overlay on top), status line and footer,
+// each fitted to the terminal width.
 func (m *Model) render() string {
 	if m.quitting || len(m.stack) == 0 || m.width <= 0 || m.height <= 0 {
 		return ""
 	}
-	_, ch := m.contentSize()
-	// The body is the content area and the rule above it. An overlay is
-	// centred over the whole body: the rule is decoration only, so a tall
-	// dialog (the help overlay at 80x24) may cover it rather than be cut.
-	var body []string
-	if m.showRule() {
-		body = append(body, components.Styles.Rule.Render(strings.Repeat("─", m.width)))
-	}
+	cw, ch := m.contentSize()
+	var content []string
 	if ch > 0 {
-		body = append(body, padLines(m.top().View(), m.width, ch)...)
+		content = padLines(m.top().View(), cw, ch)
+	}
+	// The body is the content area with the frame around it or the rule
+	// above it. An overlay is centred over the whole body: the frame and
+	// the rule are decoration only, so a tall dialog (the help overlay at
+	// 80x24) may cover them rather than be cut.
+	body := make([]string, 0, m.bodyHeight())
+	st := components.Styles
+	switch {
+	case m.showFrame():
+		// Every content line is exactly cw cells (padLines), so the sides
+		// line up. A full reset after each line keeps any style a view
+		// left open from reaching the right side.
+		side := st.FrameBorder.Render("│")
+		body = append(body, m.frameTop())
+		for _, l := range content {
+			body = append(body, side+l+ansi.ResetStyle+side)
+		}
+		body = append(body, st.FrameBorder.Render("╰"+strings.Repeat("─", m.width-2)+"╯"))
+	case m.showRule():
+		body = append(body, st.Rule.Render(strings.Repeat("─", m.width)))
+		body = append(body, content...)
+	default:
+		body = append(body, content...)
 	}
 	if dialog := m.overlayView(); dialog != "" && len(body) > 0 {
 		body = padLines(place(strings.Join(body, "\n"), dialog, m.width, len(body)), m.width, len(body))
@@ -162,12 +212,87 @@ func fitBar(s string, width int) string {
 	return s
 }
 
-// tabsView renders the resource tab strip, with the top view's list
-// position right-aligned on the same line. The position always wins: the
-// tabs get what is left, with each label shortened to its first alias if
-// the full labels do not fit, and are clipped if even those do not.
+// frameTop renders the frame's top edge for the top view: its title (the
+// view's own breadcrumb segments) at the left and its position at the
+// right.
+func (m *Model) frameTop() string {
+	crumbs := m.top().Crumbs()
+	parts := make([]string, 0, len(crumbs))
+	for _, c := range crumbs {
+		parts = append(parts, components.Truncate(components.Clean(c), 40))
+	}
+	return frameTop(m.width, strings.Join(parts, " > "), m.positionText())
+}
+
+// frameTopMinTitle is the narrowest title frameTop shows; with less room
+// the title and the spaces around it are left out.
+const frameTopMinTitle = 2
+
+// frameTop lays out a frame's top edge, exactly width cells wide, as
+// `╭─ title ──── pos ─╮`. title and pos are plain text; either may be
+// empty, and then it is left out with the spaces around it. The position
+// wins: it is shown in full and the title gets what is left, shortened
+// with an ellipsis, or is left out with less than frameTopMinTitle cells.
+// A position too wide for the edge itself is shortened too. Below 4 cells
+// (no room for the corners and a dash each) the edge is only dashes.
+func frameTop(width int, title, pos string) string {
+	st := components.Styles
+	if width < 4 {
+		return st.FrameBorder.Render(strings.Repeat("─", max(width, 0)))
+	}
+	// The corners with one dash each take 4 cells, and pos the spaces
+	// around it.
+	// Truncate returns "" when not even one cell is left.
+	pos = components.Truncate(pos, width-4-2)
+	right := "─╮"
+	if pos != "" {
+		right = " " + pos + " ─╮"
+	}
+	// The title needs its 2 spaces and at least one dash before the
+	// position or the corner.
+	avail := width - 2 - ansi.StringWidth(right) - 2 - 1
+	if title != "" && avail >= frameTopMinTitle {
+		title = components.Truncate(title, avail)
+	} else {
+		title = ""
+	}
+	left := "╭─"
+	if title != "" {
+		left += " "
+	}
+	fill := width - ansi.StringWidth(left) - ansi.StringWidth(title) - ansi.StringWidth(right)
+	if title != "" {
+		fill-- // the space after the title
+	}
+	var b strings.Builder
+	b.WriteString(st.FrameBorder.Render(left))
+	if title != "" {
+		b.WriteString(st.FrameTitle.Render(title))
+		b.WriteString(st.FrameBorder.Render(" " + strings.Repeat("─", max(fill, 0))))
+	} else {
+		b.WriteString(st.FrameBorder.Render(strings.Repeat("─", max(fill, 0))))
+	}
+	if pos != "" {
+		b.WriteString(st.FrameBorder.Render(" "))
+		b.WriteString(st.Position.Render(pos))
+		b.WriteString(st.FrameBorder.Render(" ─╮"))
+	} else {
+		b.WriteString(st.FrameBorder.Render("─╮"))
+	}
+	return b.String()
+}
+
+// tabsView renders the resource tab strip. While no frame is drawn, the
+// top view's position is right-aligned on the same line; the frame shows
+// it in its top edge instead, and the tabs get the full width. The
+// position always wins: the tabs get what is left, with each label
+// shortened to its first alias if the full labels do not fit, and are
+// clipped if even those do not.
 func (m *Model) tabsView() string {
-	right := m.positionView()
+	var right string
+	if !m.showFrame() {
+		right = m.positionView()
+	}
 	if right != "" {
 		right += " "
 	}
@@ -224,10 +349,19 @@ func (m *Model) tabLabels(short bool) string {
 	return strings.Join(parts, " ")
 }
 
-// positionView renders the top view's position: its list position if it is
-// a Positioner, else its scroll position if it is a Scroller showing lines,
-// else "".
+// positionView renders the top view's position (see positionText) in the
+// Position style, or returns "" if there is none.
 func (m *Model) positionView() string {
+	if pos := m.positionText(); pos != "" {
+		return components.Styles.Position.Render(pos)
+	}
+	return ""
+}
+
+// positionText returns the top view's position as plain text: its list
+// position if it is a Positioner, else its scroll position if it is a
+// Scroller showing lines, else "".
+func (m *Model) positionText() string {
 	top := m.top()
 	if p, ok := top.(Positioner); ok {
 		selected, listed, total, filtered := p.Position()
@@ -235,13 +369,13 @@ func (m *Model) positionView() string {
 		if mk, ok := top.(Marker); ok {
 			marked, hidden = mk.Marks()
 		}
-		return components.Styles.Position.Render(formatPosition(selected, listed, total, filtered, marked, hidden))
+		return formatPosition(selected, listed, total, filtered, marked, hidden)
 	}
 	if s, ok := top.(Scroller); ok {
 		// An empty window (no lines, or last before first) shows nothing,
 		// whatever ok says.
 		if first, last, total, ok := s.ScrollPosition(); ok && total > 0 && last >= max(first, 1) {
-			return components.Styles.Position.Render(formatScroll(first, last, total))
+			return formatScroll(first, last, total)
 		}
 	}
 	return ""
@@ -452,12 +586,9 @@ func (m *Model) helpView() string {
 	if len(view) > 0 {
 		lines = slices.Concat(global, []string{""}, view)
 		// The sections are stacked when they fit the body (the content
-		// area and the rule above it) and side by side when only that
+		// area with the frame or the rule) and side by side when only that
 		// fits, so a long view section is not cut at 80x24.
-		_, ch := m.contentSize()
-		if m.showRule() {
-			ch++
-		}
+		ch := m.bodyHeight()
 		fw, fh := st.Dialog.GetHorizontalFrameSize(), st.Dialog.GetVerticalFrameSize()
 		left := lipgloss.NewStyle().PaddingRight(helpColumnGap).Render(strings.Join(global, "\n"))
 		side := lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Join(view, "\n"))

@@ -94,10 +94,11 @@ func shownAs(name string, width int) string {
 	return name[:width-1] + "…"
 }
 
-// anonShown is anonVolume as the NAME column shows it at width 100: the 98
-// cells right of the gutter leave 6 spare cells over the minimum widths,
-// and NAME and MOUNTPOINT both want more than half of them, so each gets 3.
-var anonShown = shownAs(anonVolume, 33)
+// anonShown is anonVolume as the NAME column shows it at width 100 inside
+// the content frame: the 96 cells right of the gutter leave 4 spare cells
+// over the minimum widths, and NAME and MOUNTPOINT both want more than half
+// of them, so each gets 2.
+var anonShown = shownAs(anonVolume, 32)
 
 func volumeRemoveCalls(f *dockerfake.Service) []dockerfake.Call {
 	return f.CallsTo(dockerfake.MethodVolumeRemove)
@@ -743,7 +744,7 @@ func TestVolumeActionsRefusedWhileDisconnected(t *testing.T) {
 // dialog returns the text inside the open dialog's border.
 func (e *env) dialog() string {
 	var out []string
-	for _, l := range e.lines() {
+	for _, l := range unframed(e.lines()) {
 		if _, in, ok := strings.Cut(l, "│"); ok {
 			in, _, _ = strings.Cut(in, "│")
 			out = append(out, strings.TrimSpace(in))

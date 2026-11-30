@@ -298,23 +298,57 @@ func (e *env) statusLine() string {
 	return strings.TrimSpace(ls[len(ls)-2])
 }
 
-// content returns the lines of the content area (between the header, or
-// the resource tab strip or the rule below it, and the status line),
-// right-trimmed.
+// Frame and rule thresholds, as the root model applies them: the rule
+// below the tabs from 12 lines, which becomes the frame's top edge on
+// terminals at least 40 columns wide; the tab strip from 5 lines.
+const (
+	envMinTabsHeight = 5
+	envMinRuleHeight = 12
+	envMinFrameWidth = 40
+)
+
+// framed reports whether a screen of these lines has the content frame.
+func framed(ls []string) bool {
+	return len(ls) >= envMinRuleHeight && ansi.StringWidth(ls[0]) >= envMinFrameWidth
+}
+
+// unframed returns the screen lines with the content frame's sides cut
+// from the lines between its edges; the edges themselves are kept. A
+// screen without the frame is returned as is.
+func unframed(ls []string) []string {
+	if !framed(ls) {
+		return ls
+	}
+	out := slices.Clone(ls)
+	for i := 3; i < len(out)-3; i++ {
+		r := []rune(out[i])
+		if len(r) >= 2 {
+			out[i] = string(r[1 : len(r)-1])
+		}
+	}
+	return out
+}
+
+// content returns the lines of the content area (between the header, the
+// resource tab strip, the rule below it or the frame's top edge, and the
+// status line or the frame's bottom edge), right-trimmed and without the
+// frame's sides.
 func (e *env) content() []string {
-	ls := e.lines()
-	first := 1
+	ls := unframed(e.lines())
+	first, last := 1, len(ls)-2
 	switch {
-	case len(ls) >= 12: // the rule below the tabs is drawn from 12 lines
+	case framed(ls):
+		first, last = 3, len(ls)-3
+	case len(ls) >= envMinRuleHeight:
 		first = 3
-	case len(ls) >= 5: // the tab strip is shown from 5 lines
+	case len(ls) >= envMinTabsHeight:
 		first = 2
 	}
-	if len(ls) < first+2 {
+	if last <= first {
 		return nil
 	}
-	out := make([]string, 0, len(ls)-first-2)
-	for _, l := range ls[first : len(ls)-2] {
+	out := make([]string, 0, last-first)
+	for _, l := range ls[first:last] {
 		out = append(out, strings.TrimRight(l, " "))
 	}
 	return out

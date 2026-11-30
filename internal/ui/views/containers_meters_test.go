@@ -142,9 +142,14 @@ func styleOpen(t *testing.T, st lipgloss.Style) string {
 // rawRowOf returns the unstripped screen line listing name as its first
 // cell, or "".
 func (e *env) rawRowOf(name string) string {
-	for _, l := range strings.Split(e.m.View().Content, "\n") {
-		if f := rowFields(ansi.Strip(l)); len(f) > 0 && f[0] == name {
-			return l
+	raw := strings.Split(e.m.View().Content, "\n")
+	plain := make([]string, len(raw))
+	for i, l := range raw {
+		plain[i] = ansi.Strip(l)
+	}
+	for i, l := range unframed(plain) {
+		if f := rowFields(l); len(f) > 0 && f[0] == name {
+			return raw[i]
 		}
 	}
 	return ""

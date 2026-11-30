@@ -73,10 +73,12 @@ type StyleSet struct {
 	FooterKey    lipgloss.Style
 	FooterDesc   lipgloss.Style
 
-	// Resource tab strip, the rule below it, and list position.
+	// Resource tab strip, the rule or frame below it, and list position.
 	TabPillActive lipgloss.Style // the active tab, as a filled pill
 	TabPill       lipgloss.Style // an inactive tab, padded like TabPillActive
 	Rule          lipgloss.Style
+	FrameBorder   lipgloss.Style // the content frame's edges and sides
+	FrameTitle    lipgloss.Style // the top view's title in the frame's top edge
 	Position      lipgloss.Style
 
 	// Status line.
@@ -148,6 +150,8 @@ func NewStyles(dark bool) StyleSet {
 		TabPillActive: lipgloss.NewStyle().Bold(true).Foreground(p.onAccent).Background(p.accent).Padding(0, 1),
 		TabPill:       lipgloss.NewStyle().Foreground(p.muted).Padding(0, 1),
 		Rule:          lipgloss.NewStyle().Foreground(p.muted),
+		FrameBorder:   lipgloss.NewStyle().Foreground(p.muted),
+		FrameTitle:    lipgloss.NewStyle().Bold(true).Foreground(p.accent),
 		Position:      lipgloss.NewStyle().Foreground(p.muted),
 
 		StatusSuccess:  lipgloss.NewStyle().Foreground(p.success),

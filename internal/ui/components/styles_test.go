@@ -4,6 +4,7 @@ import (
 	"testing"
 
 	"charm.land/lipgloss/v2"
+	"github.com/charmbracelet/x/ansi"
 )
 
 func TestContentStylesRenderStyled(t *testing.T) {
@@ -91,6 +92,47 @@ func TestMarkStyle(t *testing.T) {
 		}
 		if s.Mark.GetForeground() == s.TableSelected.GetBackground() {
 			t.Errorf("dark=%v: Mark is invisible on the selection bar", tc.dark)
+		}
+	}
+}
+
+// The frame styles are defined on both palettes, follow the palette's
+// colors, and only color the text: switching palettes changes no text.
+func TestFrameStyles(t *testing.T) {
+	for _, tc := range []struct {
+		dark bool
+		p    palette
+	}{{true, darkPalette}, {false, lightPalette}} {
+		s := NewStyles(tc.dark)
+		if got := s.FrameBorder.GetForeground(); got != tc.p.muted {
+			t.Errorf("dark=%v: FrameBorder foreground %v, want the muted color %v", tc.dark, got, tc.p.muted)
+		}
+		if got := s.FrameTitle.GetForeground(); got != tc.p.accent {
+			t.Errorf("dark=%v: FrameTitle foreground %v, want the accent color %v", tc.dark, got, tc.p.accent)
+		}
+		if !s.FrameTitle.GetBold() {
+			t.Errorf("dark=%v: FrameTitle is not bold", tc.dark)
+		}
+		for name, st := range map[string]lipgloss.Style{"FrameBorder": s.FrameBorder, "FrameTitle": s.FrameTitle} {
+			if st.Render("x") == "x" {
+				t.Errorf("dark=%v: %s renders plain text", tc.dark, name)
+			}
+			if st.GetHorizontalFrameSize() != 0 || st.GetVerticalFrameSize() != 0 {
+				t.Errorf("dark=%v: %s adds padding, margin or border", tc.dark, name)
+			}
+		}
+	}
+	dark, light := NewStyles(true), NewStyles(false)
+	for name, pair := range map[string][2]lipgloss.Style{
+		"FrameBorder": {dark.FrameBorder, light.FrameBorder},
+		"FrameTitle":  {dark.FrameTitle, light.FrameTitle},
+	} {
+		d, l := pair[0].Render("╭─ title ─╮"), pair[1].Render("╭─ title ─╮")
+		if d == l {
+			t.Errorf("%s is the same on both palettes", name)
+		}
+		if ansi.Strip(d) != ansi.Strip(l) {
+			t.Errorf("%s text differs between palettes: %q vs %q", name, ansi.Strip(d), ansi.Strip(l))
 		}
 	}
 }

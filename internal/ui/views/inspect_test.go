@@ -58,7 +58,7 @@ func TestInspectColorsTokens(t *testing.T) {
 		"true":                        s.JSONNumber.Render("true") + s.JSONPunct.Render(","),
 		"null":                        s.JSONNumber.Render("null") + s.JSONPunct.Render(","),
 		"empty block":                 s.JSONPunct.Render("{}"),
-		"root":                        "\n" + s.JSONPunct.Render("{") + " ", // alone on its line
+		"root":                        s.FrameBorder.Render("│") + s.JSONPunct.Render("{") + " ", // alone on its line, inside the frame
 	} {
 		if !strings.Contains(raw, want) {
 			t.Errorf("%s: %q not in\n%q", name, want, raw)
@@ -142,8 +142,8 @@ func TestInspectHorizontalScrollKeepsColor(t *testing.T) {
 	e.press("right", "right")
 	raw := e.m.View().Content
 	// `  "Key": "` is 10 cells; at 24 cells in, the window starts 14 bytes
-	// into the string body.
-	visible := long[14 : 14+60]
+	// into the string body. The frame leaves 58 of the 60 columns.
+	visible := long[14 : 14+58]
 	if want := components.Styles.JSONString.Render(visible); !strings.Contains(raw, want) {
 		t.Errorf("scrolled string not in the string style %q:\n%q", want, raw)
 	}

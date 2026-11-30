@@ -76,8 +76,8 @@ func TestContainersMarkRoot(t *testing.T) {
 	if got := e.selectedName(); got != "frozen" {
 		t.Errorf("selected %q after space, want frozen", got)
 	}
-	if tabs := e.tabsLine(); !strings.HasSuffix(tabs, "2/3 · 1 marked") {
-		t.Errorf("position: tabs %q", tabs)
+	if pos := e.positionLine(); !strings.HasSuffix(pos, "2/3 · 1 marked") {
+		t.Errorf("position: %q", pos)
 	}
 
 	e.press("space", "space")
@@ -94,8 +94,8 @@ func TestContainersMarkRoot(t *testing.T) {
 	e.press("ctrl+a")
 	e.wantMarked("ctrl+a all marked")
 	wantMarks(t, "after unmark all", e.root(), 0, 0)
-	if tabs := e.tabsLine(); strings.Contains(tabs, "marked") {
-		t.Errorf("tabs %q still show a marked count", tabs)
+	if pos := e.positionLine(); strings.Contains(pos, "marked") {
+		t.Errorf("position %q still shows a marked count", pos)
 	}
 }
 
@@ -136,8 +136,8 @@ func TestContainersMarkDrillDownAndEsc(t *testing.T) {
 	e.wantMarked("drill-down ctrl+a", "web", "web-old")
 	e.applyFilter("old")
 	wantMarks(t, "filtered", dd, 2, 1)
-	if tabs := e.tabsLine(); !strings.HasSuffix(tabs, "1/1 of 2 · 2 marked, 1 hidden") {
-		t.Errorf("position: tabs %q", tabs)
+	if pos := e.positionLine(); !strings.HasSuffix(pos, "1/1 of 2 · 2 marked, 1 hidden") {
+		t.Errorf("position: %q", pos)
 	}
 
 	e.press("esc")
@@ -183,8 +183,8 @@ func TestContainersMarksFollowContainer(t *testing.T) {
 	f.AddContainer(ctr(web, "web", "nginx", container.StateExited, "Exited (0)"))
 	e.until("web hidden", func() bool { return e.rowOf("web") == "" })
 	wantMarks(t, "web stopped and hidden", e.root(), 1, 1)
-	if tabs := e.tabsLine(); !strings.HasSuffix(tabs, "· 1 marked, 1 hidden") {
-		t.Errorf("position: tabs %q", tabs)
+	if pos := e.positionLine(); !strings.HasSuffix(pos, "· 1 marked, 1 hidden") {
+		t.Errorf("position: %q", pos)
 	}
 
 	e.press("a")
@@ -330,8 +330,8 @@ func TestVolumesMarking(t *testing.T) {
 	wantMarks(t, "ctrl+a", v, 5, 0)
 	e.applyFilter("tmp")
 	wantMarks(t, "filtered", v, 5, 4)
-	if tabs := e.tabsLine(); !strings.HasSuffix(tabs, "1/1 of 5 · 5 marked, 4 hidden") {
-		t.Errorf("position: tabs %q", tabs)
+	if pos := e.positionLine(); !strings.HasSuffix(pos, "1/1 of 5 · 5 marked, 4 hidden") {
+		t.Errorf("position: %q", pos)
 	}
 	e.press("esc")
 	wantMarks(t, "filter cleared", v, 5, 0)
