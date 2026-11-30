@@ -8,13 +8,14 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/alexnakagama/drydock/internal/docker/dockerfake"
+	settings "github.com/alexnakagama/drydock/internal/prefs"
 	"github.com/alexnakagama/drydock/internal/store"
 	"github.com/alexnakagama/drydock/internal/ui/keys"
 )
 
 // Every resource needs a number key, and the tab strip a count.
 func TestResourcesFitTabKeys(t *testing.T) {
-	rs := Resources(nil)
+	rs := Resources(nil, settings.Settings{}, nil)
 	if n, max := len(rs), len(keys.Global.TabKeys()); n > max {
 		t.Errorf("%d resources but only %d number keys", n, max)
 	}
@@ -29,7 +30,7 @@ func TestResourcesFitTabKeys(t *testing.T) {
 // command bar accepts.
 func TestResourcesOrder(t *testing.T) {
 	var got []string
-	for _, r := range Resources(nil) {
+	for _, r := range Resources(nil, settings.Settings{}, nil) {
 		got = append(got, r.Name+"/"+strings.Join(r.Aliases, ","))
 	}
 	want := []string{"containers/co", "images/im", "volumes/vol", "projects/pr", "networks/net"}
@@ -45,7 +46,7 @@ func TestResourcesShareSessionPrefsStartingOff(t *testing.T) {
 		t.Fatal("the zero Prefs has stats on or a stats sort")
 	}
 	st := store.New(dockerfake.New(), func(tea.Msg) {})
-	rs := Resources(st)
+	rs := Resources(st, settings.Settings{}, nil)
 	cv := rs[0].New(store.Snapshot{}).(*containersView)
 	iv := rs[1].New(store.Snapshot{}).(*imagesView)
 	vv := rs[2].New(store.Snapshot{}).(*volumesView)
@@ -63,12 +64,112 @@ func TestResourcesShareSessionPrefsStartingOff(t *testing.T) {
 	}
 	// Settings chosen in one session do not carry into the next.
 	cv.prefs.Stats, cv.prefs.Sort = true, sortCPU
-	again := Resources(st)[0].New(store.Snapshot{}).(*containersView)
+	again := Resources(st, settings.Settings{}, nil)[0].New(store.Snapshot{}).(*containersView)
 	t.Cleanup(again.Close)
 	if again.prefs == cv.prefs {
 		t.Error("a new Resources reuses the previous session's Prefs")
 	}
 	if again.prefs.Stats || again.prefs.Sort != sortName || again.statsCols || again.sortApplied != sortName {
 		t.Error("a new Resources does not start in name order with stats off")
+	}
+}
+
+// The saved settings map onto Prefs and back: every field round-trips, an
+// unknown sort reads as name, and a CPU or MEM sort saved with stats off
+// starts with stats on (spec "Inconsistent saved settings").
+func TestPrefsFromSettings(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		in   settings.Settings
+		want Prefs
+		back settings.Settings
+	}{
+		{
+			name: "zero settings",
+			in:   settings.Settings{},
+			want: Prefs{},
+			back: settings.Defaults(),
+		},
+		{
+			name: "defaults",
+			in:   settings.Defaults(),
+			want: Prefs{},
+			back: settings.Defaults(),
+		},
+		{
+			name: "every field",
+			in:   settings.Settings{Stats: true, Sort: settings.SortMEM, ContainersAll: true, ImagesAll: true},
+			want: Prefs{Stats: true, Sort: sortMem, ContainersAll: true, ImagesAll: true},
+			back: settings.Settings{Stats: true, Sort: settings.SortMEM, ContainersAll: true, ImagesAll: true},
+		},
+		{
+			name: "stats on, name order",
+			in:   settings.Settings{Stats: true, Sort: settings.SortName},
+			want: Prefs{Stats: true},
+			back: settings.Settings{Stats: true, Sort: settings.SortName},
+		},
+		{
+			name: "inconsistent: cpu sort with stats off",
+			in:   settings.Settings{Sort: settings.SortCPU},
+			want: Prefs{Stats: true, Sort: sortCPU},
+			back: settings.Settings{Stats: true, Sort: settings.SortCPU},
+		},
+		{
+			name: "inconsistent: mem sort with stats off",
+			in:   settings.Settings{Sort: settings.SortMEM, ImagesAll: true},
+			want: Prefs{Stats: true, Sort: sortMem, ImagesAll: true},
+			back: settings.Settings{Stats: true, Sort: settings.SortMEM, ImagesAll: true},
+		},
+		{
+			name: "unknown sort reads as name",
+			in:   settings.Settings{Stats: true, Sort: "disk", ContainersAll: true},
+			want: Prefs{Stats: true, ContainersAll: true},
+			back: settings.Settings{Stats: true, Sort: settings.SortName, ContainersAll: true},
+		},
+		{
+			name: "sort names are case sensitive",
+			in:   settings.Settings{Sort: "CPU"},
+			want: Prefs{},
+			back: settings.Defaults(),
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			p := prefsFrom(tc.in, nil)
+			if *p != tc.want {
+				t.Errorf("prefsFrom(%+v) = %+v, want %+v", tc.in, *p, tc.want)
+			}
+			if got := p.toSettings(); got != tc.back {
+				t.Errorf("toSettings() = %+v, want %+v", got, tc.back)
+			}
+		})
+	}
+}
+
+// Every sort order has a name in the settings file that maps back to it.
+func TestSortOrderSettingRoundTrip(t *testing.T) {
+	t.Parallel()
+	for _, o := range []sortOrder{sortName, sortCPU, sortMem} {
+		if got := sortFromSetting(o.setting()); got != o {
+			t.Errorf("sortFromSetting(%q) = %v, want %v", o.setting(), got, o)
+		}
+		if o.setting() != o.label() {
+			t.Errorf("order %v is saved as %q but labelled %q", o, o.setting(), o.label())
+		}
+	}
+	if got := sortOrder(99).setting(); got != settings.SortName {
+		t.Errorf("unknown order saved as %q, want %q", got, settings.SortName)
+	}
+}
+
+// Without a saver, a change to a remembered setting returns no command.
+func TestPrefsSaveWithoutSaver(t *testing.T) {
+	t.Parallel()
+	if cmd := prefsFrom(settings.Settings{Stats: true}, nil).save(); cmd != nil {
+		t.Error("save with no saver returned a command")
+	}
+	if cmd := (&Prefs{}).save(); cmd != nil {
+		t.Error("save on the zero Prefs returned a command")
 	}
 }

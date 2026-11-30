@@ -19,6 +19,7 @@ import (
 
 	"github.com/alexnakagama/drydock/internal/docker"
 	"github.com/alexnakagama/drydock/internal/docker/dockerctx"
+	"github.com/alexnakagama/drydock/internal/prefs"
 	"github.com/alexnakagama/drydock/internal/store"
 	"github.com/alexnakagama/drydock/internal/ui"
 	"github.com/alexnakagama/drydock/internal/ui/views"
@@ -211,7 +212,7 @@ func runTUI(ctx context.Context, svc docker.Service, opts []tea.ProgramOption) e
 // newModel returns the root model on the initial resource, with views
 // backed by st and the header naming the context svc was built for.
 func newModel(st *store.Store, svc docker.Service) *ui.Model {
-	return ui.New(views.Resources(st), initialResource, ui.WithContext(svc.Endpoint().Context))
+	return ui.New(views.Resources(st, prefs.Defaults(), nil), initialResource, ui.WithContext(svc.Endpoint().Context))
 }
 
 // checkConnection pings the engine before the TUI takes over the terminal,

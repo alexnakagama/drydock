@@ -178,7 +178,8 @@ type statsMsg struct {
 
 // containersView lists containers and acts on the selected one.
 //
-// The root containers view lists every container, running-only by default.
+// The root containers view lists every container, running-only unless the
+// session's ContainersAll says otherwise.
 // A drill-down view (see NewFilteredContainers) lists only the containers
 // matching a fixed predicate and starts in "all" mode.
 type containersView struct {
@@ -235,10 +236,11 @@ type containersView struct {
 }
 
 // NewContainers returns the root containers view, listing running
-// containers until `a` is pressed. prefs are the session's settings, shared
-// with every other containers view; nil gives the view settings of its own.
+// containers, or every container when prefs.ContainersAll is set, until `a`
+// is pressed. prefs are the session's settings, shared with every other
+// containers view; nil gives the view settings of its own.
 func NewContainers(st *store.Store, snap store.Snapshot, prefs *Prefs) ui.View {
-	return newContainersView(st, snap, prefs, []string{"containers"}, "No containers.", nil, false, defaultExecEnv())
+	return newContainersView(st, snap, prefs, []string{"containers"}, "No containers.", nil, defaultExecEnv())
 }
 
 // NewFilteredContainers returns a drill-down containers view that lists
@@ -253,11 +255,14 @@ func NewFilteredContainers(st *store.Store, snap store.Snapshot, prefs *Prefs, c
 	if match == nil {
 		panic("views: nil container predicate")
 	}
-	return newContainersView(st, snap, prefs, slices.Clone(crumbs), emptyText, match, true, defaultExecEnv(), opts...)
+	return newContainersView(st, snap, prefs, slices.Clone(crumbs), emptyText, match, defaultExecEnv(), opts...)
 }
 
+// newContainersView builds a containers view: the root view when match is
+// nil, starting in the session's ContainersAll mode, and otherwise a
+// drill-down, starting in all mode.
 func newContainersView(st *store.Store, snap store.Snapshot, prefs *Prefs, crumbs []string, emptyText string,
-	match func(container.Summary) bool, all bool, env execEnv, opts ...ContainersOption) *containersView {
+	match func(container.Summary) bool, env execEnv, opts ...ContainersOption) *containersView {
 	if st == nil {
 		panic("views: nil store")
 	}
@@ -276,7 +281,7 @@ func newContainersView(st *store.Store, snap store.Snapshot, prefs *Prefs, crumb
 		crumbs:      crumbs,
 		match:       match,
 		emptyText:   emptyText,
-		all:         all,
+		all:         match != nil || prefs.ContainersAll,
 		table:       components.NewTable(columnsFor(prefs.Stats, composeCols, o.compose)),
 		prefs:       prefs,
 		statsCols:   prefs.Stats,
@@ -466,9 +471,7 @@ func (v *containersView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	km := keys.Containers
 	if key.Matches(msg, km.ToggleAll) {
-		v.all = !v.all
-		v.refresh()
-		return nil
+		return v.toggleAll()
 	}
 	if key.Matches(msg, km.Stats) {
 		return v.toggleStats()
@@ -759,24 +762,38 @@ func (v *containersView) selected() (container.Summary, bool) {
 	return c, ok
 }
 
+// toggleAll flips the view between running-only and all containers. In the
+// root view (match == nil) the mode is a remembered setting: it becomes the
+// session's ContainersAll and is saved. A drill-down's mode is its own.
+func (v *containersView) toggleAll() tea.Cmd {
+	v.all = !v.all
+	v.refresh()
+	if v.match != nil {
+		return nil
+	}
+	v.prefs.ContainersAll = v.all
+	return v.prefs.save()
+}
+
 // toggleStats flips the session's stats setting and applies it to this
 // view: other containers views take it when they are next shown. Turning
 // stats off also sets the sort order back to name, since the CPU and MEM
-// orders sort on the stats columns (see Prefs.Sort).
+// orders sort on the stats columns (see Prefs.Sort). The new settings are
+// saved.
 func (v *containersView) toggleStats() tea.Cmd {
 	v.prefs.Stats = !v.prefs.Stats
 	if !v.prefs.Stats {
 		v.prefs.Sort = sortName
 	}
 	v.applyLayout()
-	return v.syncStats()
+	return tea.Batch(v.syncStats(), v.prefs.save())
 }
 
 // cycleSort moves the session's sort order to the next one (name, CPU,
 // MEM, then name) and applies it to this view: other containers views take
 // it when they are next shown. Choosing CPU or MEM with stats off turns
 // stats on, as `t` would, starting the stats subscription; choosing name
-// leaves stats as they are.
+// leaves stats as they are. The new settings are saved.
 //
 // The next order follows the one this view shows, which is what its `o`
 // hint names.
@@ -790,7 +807,7 @@ func (v *containersView) cycleSort() tea.Cmd {
 	} else {
 		v.setRows()
 	}
-	return v.syncStats()
+	return tea.Batch(v.syncStats(), v.prefs.save())
 }
 
 // effectiveSort returns the order the rows are sorted in: the session's

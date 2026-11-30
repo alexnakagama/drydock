@@ -1,13 +1,19 @@
 package views
 
 import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/alexnakagama/drydock/internal/docker"
+	settings "github.com/alexnakagama/drydock/internal/prefs"
 	"github.com/alexnakagama/drydock/internal/store"
 	"github.com/alexnakagama/drydock/internal/ui"
 )
 
-// Prefs holds display settings shared by every view of a session. Its zero
-// value is the startup setting, and it is never saved, so every run starts
-// from it. It is read and written only on the UI goroutine.
+// Prefs holds display settings shared by every view of a session. Resources
+// builds it from the settings saved by an earlier run; its zero value is
+// the startup setting when nothing was saved. Views that change a
+// remembered setting call save, which writes the settings off the UI
+// goroutine. It is read and written only on the UI goroutine.
 type Prefs struct {
 	// Stats shows the live CPU and MEM columns instead of PORTS in every
 	// containers view.
@@ -17,6 +23,62 @@ type Prefs struct {
 	// on the stats columns. Choosing such an order turns Stats on, and
 	// turning Stats off resets Sort to sortName.
 	Sort sortOrder
+	// ContainersAll is the `a` mode of the root containers view: true lists
+	// stopped containers too. Drill-down containers views neither read nor
+	// change it; they always start in all mode.
+	ContainersAll bool
+	// ImagesAll is the `a` mode of the images view: true lists dangling
+	// images too.
+	ImagesAll bool
+
+	// saver writes the remembered settings; nil never saves.
+	saver *settings.Saver
+}
+
+// prefsFrom returns the session settings that start from s, saved through
+// saver (nil never saves). A CPU or MEM sort turns stats on, since those
+// orders sort on the stats columns, and an unknown sort reads as name.
+func prefsFrom(s settings.Settings, saver *settings.Saver) *Prefs {
+	p := &Prefs{
+		Stats:         s.Stats,
+		Sort:          sortFromSetting(s.Sort),
+		ContainersAll: s.ContainersAll,
+		ImagesAll:     s.ImagesAll,
+		saver:         saver,
+	}
+	if p.Sort != sortName {
+		p.Stats = true
+	}
+	return p
+}
+
+// toSettings returns the remembered part of p, as it is saved.
+func (p *Prefs) toSettings() settings.Settings {
+	return settings.Settings{
+		Stats:         p.Stats,
+		Sort:          p.Sort.setting(),
+		ContainersAll: p.ContainersAll,
+		ImagesAll:     p.ImagesAll,
+	}
+}
+
+// save returns the command that writes the current settings, or nil when
+// they are not saved (no saver, no location, or a file from a newer
+// drydock). The command reports a failed save as an error status, at most
+// once per session (see settings.Saver.Prepare), and nothing on success.
+// It must be called on the UI goroutine, right after the change, so saves
+// are ordered as the changes were made.
+func (p *Prefs) save() tea.Cmd {
+	write := p.saver.Prepare(p.toSettings())
+	if write == nil {
+		return nil
+	}
+	return func() tea.Msg {
+		if err := write(); err != nil {
+			return ui.Error("settings not saved: " + docker.SanitizeText(err.Error()))()
+		}
+		return nil
+	}
 }
 
 // sortOrder is a containers-view row order. The zero value, sortName, is the
@@ -60,12 +122,40 @@ func (o sortOrder) label() string {
 	}
 }
 
+// setting returns o as the settings file names it. An unknown order is
+// saved as name, which is how it sorts.
+func (o sortOrder) setting() string {
+	switch o {
+	case sortCPU:
+		return settings.SortCPU
+	case sortMem:
+		return settings.SortMEM
+	default:
+		return settings.SortName
+	}
+}
+
+// sortFromSetting returns the order the settings file names s; an unknown
+// or empty name reads as sortName.
+func sortFromSetting(s string) sortOrder {
+	switch s {
+	case settings.SortCPU:
+		return sortCPU
+	case settings.SortMEM:
+		return sortMem
+	default:
+		return sortName
+	}
+}
+
 // Resources returns the root views the command bar and the resource tabs
-// can switch to, in tab order, backed by st. The views share one Prefs, so
-// a setting changed in one applies to all of them, drill-downs included,
-// for the rest of the session.
-func Resources(st *store.Store) []ui.Resource {
-	prefs := &Prefs{}
+// can switch to, in tab order, backed by st. The views share one Prefs,
+// starting from initial, so a setting changed in one applies to all of
+// them, drill-downs included, for the rest of the session; a reopened root
+// view starts from the session's settings. Changes to remembered settings
+// are saved through saver; nil never saves.
+func Resources(st *store.Store, initial settings.Settings, saver *settings.Saver) []ui.Resource {
+	prefs := prefsFrom(initial, saver)
 	return []ui.Resource{
 		{
 			Name: "containers", Aliases: []string{"co"},
