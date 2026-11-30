@@ -23,9 +23,9 @@
 
 ## 4. Integration checks
 
-- [ ] 4.1 Run `go vet ./...`, `go vet -tags integration ./...`, `go test -race ./...` and `go test -count=1 -tags integration ./...` (the CI's integration step, which needs a reachable engine); verify all pass and `git status` shows no golden file changed.
-- [ ] 4.2 Manual check against a real engine with `XDG_STATE_HOME` pointing at a temp directory: press `o` twice and `a`, quit, restart and see MEM sort and all containers; corrupt the file and see the startup warning with defaults; `chmod 0500` the directory and see one save warning; inspect the file contents and modes; verify each observation matches the spec scenarios.
-- [ ] 4.3 Run `openspec validate add-saved-preferences --strict` and verify it reports the change as valid.
+- [x] 4.1 Run `go vet ./...`, `go vet -tags integration ./...`, `go test -race ./...` and `go test -count=1 -tags integration ./...` (the CI's integration step, which needs a reachable engine); verify all pass and `git status` shows no golden file changed.
+- [x] 4.2 Manual check against a real engine with `XDG_STATE_HOME` pointing at a temp directory: press `o` twice and `a`, quit, restart and see MEM sort and all containers; corrupt the file and see the startup warning with defaults; `chmod 0500` the directory and see one save warning; inspect the file contents and modes; verify each observation matches the spec scenarios.
+- [x] 4.3 Run `openspec validate add-saved-preferences --strict` and verify it reports the change as valid.
 
 ## Workflow follow-up
 
