@@ -1,0 +1,287 @@
+package prefs
+
+import (
+	"errors"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+)
+
+func writeState(t *testing.T, data string) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "drydock", "state.json")
+	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(path, []byte(data), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+func TestLoadMissing(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "drydock", "state.json")
+	s, res := Load(path)
+	if s != Defaults() || res.Status != LoadOK || res.Err != nil {
+		t.Errorf("Load(missing) = %+v, %+v; want defaults, LoadOK", s, res)
+	}
+}
+
+func TestLoadDecoding(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		data string
+		want Settings
+	}{
+		{
+			name: "every field",
+			data: `{"version":1,"containers":{"stats":true,"sort":"mem","all":true},"images":{"all":true}}`,
+			want: Settings{Stats: true, Sort: SortMEM, ContainersAll: true, ImagesAll: true},
+		},
+		{
+			name: "cpu sort",
+			data: `{"version":1,"containers":{"stats":true,"sort":"cpu"}}`,
+			want: Settings{Stats: true, Sort: SortCPU},
+		},
+		{
+			name: "only version",
+			data: `{"version":1}`,
+			want: Defaults(),
+		},
+		{
+			name: "partial: stats on, no images group",
+			data: `{"version":1,"containers":{"stats":true}}`,
+			want: Settings{Stats: true, Sort: SortName},
+		},
+		{
+			name: "sort without stats is kept as saved",
+			data: `{"version":1,"containers":{"stats":false,"sort":"cpu"}}`,
+			want: Settings{Sort: SortCPU},
+		},
+		{
+			name: "wrong JSON types take defaults",
+			data: `{"version":1,"containers":{"stats":"yes","sort":3,"all":1},"images":{"all":"true"}}`,
+			want: Defaults(),
+		},
+		{
+			name: "wrong type does not discard siblings",
+			data: `{"version":1,"containers":{"stats":"yes","sort":"mem","all":true},"images":{"all":true}}`,
+			want: Settings{Sort: SortMEM, ContainersAll: true, ImagesAll: true},
+		},
+		{
+			name: "group of the wrong type",
+			data: `{"version":1,"containers":5,"images":{"all":true}}`,
+			want: Settings{Sort: SortName, ImagesAll: true},
+		},
+		{
+			name: "groups null",
+			data: `{"version":1,"containers":null,"images":null}`,
+			want: Defaults(),
+		},
+		{
+			name: "fields null",
+			data: `{"version":1,"containers":{"stats":null,"sort":null,"all":null},"images":{"all":null}}`,
+			want: Defaults(),
+		},
+		{
+			name: "unknown sort value",
+			data: `{"version":1,"containers":{"stats":true,"sort":"disk"}}`,
+			want: Settings{Stats: true, Sort: SortName},
+		},
+		{
+			name: "sort case matters",
+			data: `{"version":1,"containers":{"sort":"CPU"}}`,
+			want: Defaults(),
+		},
+		{
+			name: "unknown keys ignored",
+			data: `{"version":1,"theme":"dark","containers":{"stats":true,"width":3},"volumes":{"all":true}}`,
+			want: Settings{Stats: true, Sort: SortName},
+		},
+		{
+			name: "whitespace and trailing newline",
+			data: "\n {\n  \"version\" : 1 ,\n  \"images\" : { \"all\" : true }\n}\n",
+			want: Settings{Sort: SortName, ImagesAll: true},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, res := Load(writeState(t, tc.data))
+			if res.Status != LoadOK || res.Err != nil {
+				t.Fatalf("result = %+v, want LoadOK", res)
+			}
+			if s != tc.want {
+				t.Errorf("settings = %+v, want %+v", s, tc.want)
+			}
+		})
+	}
+}
+
+func TestLoadIgnored(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name    string
+		data    string
+		wantErr string
+	}{
+		{name: "invalid JSON", data: `{"version":1,`, wantErr: "invalid JSON"},
+		{name: "not JSON", data: `stats=on`, wantErr: "invalid JSON"},
+		{name: "empty file", data: ``, wantErr: "invalid JSON"},
+		{name: "trailing garbage", data: `{"version":1} x`, wantErr: "invalid JSON"},
+		{name: "array", data: `[{"version":1}]`, wantErr: "not a JSON object"},
+		{name: "string", data: `"version"`, wantErr: "not a JSON object"},
+		{name: "null", data: `null`, wantErr: "not a JSON object"},
+		{name: "number", data: `1`, wantErr: "not a JSON object"},
+		{name: "version missing", data: `{"containers":{"stats":true}}`, wantErr: "no format version"},
+		{name: "version 0", data: `{"version":0,"containers":{"stats":true}}`, wantErr: "invalid format version"},
+		{name: "version -1", data: `{"version":-1}`, wantErr: "invalid format version"},
+		{name: "version 1.5", data: `{"version":1.5}`, wantErr: "invalid format version"},
+		{name: "version 1.0", data: `{"version":1.0}`, wantErr: "invalid format version"},
+		{name: "version 1e0", data: `{"version":1e0}`, wantErr: "invalid format version"},
+		{name: "version string", data: `{"version":"1"}`, wantErr: "invalid format version"},
+		{name: "version null", data: `{"version":null}`, wantErr: "invalid format version"},
+		{name: "version bool", data: `{"version":true}`, wantErr: "invalid format version"},
+		{name: "version huge negative", data: `{"version":-99999999999999999999}`, wantErr: "invalid format version"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			s, res := Load(writeState(t, tc.data))
+			if res.Status != LoadIgnored {
+				t.Fatalf("status = %v, want LoadIgnored", res.Status)
+			}
+			if res.Err == nil || !strings.Contains(res.Err.Error(), tc.wantErr) {
+				t.Errorf("err = %v, want it to mention %q", res.Err, tc.wantErr)
+			}
+			if s != Defaults() {
+				t.Errorf("settings = %+v, want defaults", s)
+			}
+		})
+	}
+}
+
+func TestLoadInvalidJSONDoesNotEchoContent(t *testing.T) {
+	t.Parallel()
+	_, res := Load(writeState(t, "\x1b[31msecret"))
+	if res.Status != LoadIgnored || res.Err == nil {
+		t.Fatalf("result = %+v, want LoadIgnored", res)
+	}
+	if msg := res.Err.Error(); strings.Contains(msg, "secret") || strings.Contains(msg, "\x1b") {
+		t.Errorf("err = %q echoes the file content", msg)
+	}
+}
+
+func TestLoadNewer(t *testing.T) {
+	t.Parallel()
+	for _, data := range []string{
+		`{"version":2,"containers":{"stats":true}}`,
+		`{"version":99999999999999999999}`,
+	} {
+		s, res := Load(writeState(t, data))
+		if res.Status != LoadNewer || !errors.Is(res.Err, ErrNewer) {
+			t.Errorf("%s: result = %+v, want LoadNewer with ErrNewer", data, res)
+		}
+		if s != Defaults() {
+			t.Errorf("%s: settings = %+v, want defaults", data, s)
+		}
+	}
+}
+
+func TestLoadSizeLimit(t *testing.T) {
+	t.Parallel()
+	pad := func(n int) string {
+		// A valid object of exactly n bytes: {"version":1,"x":"...."}.
+		head := `{"version":1,"x":"`
+		tail := `"}`
+		return head + strings.Repeat("a", n-len(head)-len(tail)) + tail
+	}
+
+	s, res := Load(writeState(t, pad(maxFileSize)))
+	if res.Status != LoadOK || s != Defaults() {
+		t.Errorf("64 KiB file: %+v, %+v; want defaults, LoadOK", s, res)
+	}
+
+	s, res = Load(writeState(t, pad(maxFileSize+1)))
+	if res.Status != LoadIgnored || !errors.Is(res.Err, errTooLarge) {
+		t.Errorf("64 KiB + 1 file: result = %+v, want LoadIgnored too large", res)
+	}
+	if s != Defaults() {
+		t.Errorf("64 KiB + 1 file: settings = %+v, want defaults", s)
+	}
+}
+
+func TestLoadDirectory(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := os.Mkdir(path, 0o700); err != nil {
+		t.Fatal(err)
+	}
+	s, res := Load(path)
+	if res.Status != LoadIgnored || !errors.Is(res.Err, errNotRegular) {
+		t.Errorf("result = %+v, want LoadIgnored not a regular file", res)
+	}
+	if s != Defaults() {
+		t.Errorf("settings = %+v, want defaults", s)
+	}
+}
+
+func TestLoadSymlinkToRegularFile(t *testing.T) {
+	t.Parallel()
+	target := writeState(t, `{"version":1,"containers":{"stats":true}}`)
+	link := filepath.Join(t.TempDir(), "state.json")
+	if err := os.Symlink(target, link); err != nil {
+		t.Fatal(err)
+	}
+	s, res := Load(link)
+	if res.Status != LoadOK || !s.Stats {
+		t.Errorf("Load(symlink) = %+v, %+v; want stats on, LoadOK", s, res)
+	}
+}
+
+func TestLoadDanglingSymlink(t *testing.T) {
+	t.Parallel()
+	link := filepath.Join(t.TempDir(), "state.json")
+	if err := os.Symlink(filepath.Join(t.TempDir(), "gone"), link); err != nil {
+		t.Fatal(err)
+	}
+	// A link to nothing reads like a missing file: defaults, no warning.
+	s, res := Load(link)
+	if res.Status != LoadOK || s != Defaults() {
+		t.Errorf("Load(dangling) = %+v, %+v; want defaults, LoadOK", s, res)
+	}
+}
+
+func TestLoadParentNotDirectory(t *testing.T) {
+	t.Parallel()
+	parent := writeState(t, "x")
+	s, res := Load(filepath.Join(parent, "state.json"))
+	if res.Status != LoadIgnored || res.Err == nil {
+		t.Errorf("result = %+v, want LoadIgnored", res)
+	}
+	if s != Defaults() {
+		t.Errorf("settings = %+v, want defaults", s)
+	}
+}
+
+func TestLoadUnreadable(t *testing.T) {
+	t.Parallel()
+	if os.Geteuid() == 0 {
+		t.Skip("root reads files regardless of mode")
+	}
+	path := writeState(t, `{"version":1,"containers":{"stats":true}}`)
+	if err := os.Chmod(path, 0); err != nil {
+		t.Fatal(err)
+	}
+	s, res := Load(path)
+	if res.Status != LoadIgnored || !errors.Is(res.Err, os.ErrPermission) {
+		t.Errorf("result = %+v, want LoadIgnored permission denied", res)
+	}
+	if strings.Contains(res.Err.Error(), path) {
+		t.Errorf("err = %q repeats the path", res.Err)
+	}
+	if s != Defaults() {
+		t.Errorf("settings = %+v, want defaults", s)
+	}
+}

@@ -1,0 +1,69 @@
+package prefs
+
+import "path/filepath"
+
+// Sort orders accepted in Settings.Sort and in the file.
+const (
+	SortName = "name"
+	SortCPU  = "cpu"
+	SortMEM  = "mem"
+)
+
+// Settings are the remembered values. Sort is one of SortName, SortCPU or
+// SortMEM; any other value is treated as SortName when written. Load does
+// not apply the views' sort-implies-stats rule: the caller does.
+type Settings struct {
+	Stats         bool
+	Sort          string
+	ContainersAll bool
+	ImagesAll     bool
+}
+
+// Defaults returns the settings used when nothing has been saved: stats off,
+// sorted by name, running containers only, dangling images hidden.
+func Defaults() Settings {
+	return Settings{Sort: SortName}
+}
+
+// validSort reports whether s is a sort order this version knows.
+func validSort(s string) bool {
+	switch s {
+	case SortName, SortCPU, SortMEM:
+		return true
+	}
+	return false
+}
+
+// Env is the part of the process environment Path depends on. Both functions
+// are injected so tests never read the real environment or user database; a
+// nil function behaves as one returning "".
+type Env struct {
+	// Getenv returns an environment variable, "" when unset.
+	Getenv func(string) string
+	// LookupHome returns the current user's home directory from the user
+	// database, "" when unknown. It is called only when HOME is unset.
+	LookupHome func() string
+}
+
+// Path returns the settings file location: $XDG_STATE_HOME/drydock/state.json
+// when XDG_STATE_HOME is an absolute path, otherwise
+// <home>/.local/state/drydock/state.json, where home is $HOME when set and
+// LookupHome() otherwise. It returns false when no absolute location can be
+// determined (an empty or relative home), in which case nothing is saved.
+func Path(env Env) (string, bool) {
+	getenv := env.Getenv
+	if getenv == nil {
+		getenv = func(string) string { return "" }
+	}
+	if dir := getenv("XDG_STATE_HOME"); filepath.IsAbs(dir) {
+		return filepath.Join(dir, "drydock", "state.json"), true
+	}
+	home := getenv("HOME")
+	if home == "" && env.LookupHome != nil {
+		home = env.LookupHome()
+	}
+	if !filepath.IsAbs(home) {
+		return "", false
+	}
+	return filepath.Join(home, ".local", "state", "drydock", "state.json"), true
+}
