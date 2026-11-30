@@ -1990,3 +1990,159 @@ func TestConfirmLines(t *testing.T) {
 		t.Errorf("dialog renders the long entry on %d lines, ConfirmLines says %d:\n%s", n, ConfirmLines(body[:1]), v)
 	}
 }
+
+func TestTableRightAlign(t *testing.T) {
+	cols := []Column{
+		{Title: "NAME", Width: 8, Filter: true},
+		{Title: "SIZE", Width: 8, Align: AlignRight, Filter: true},
+		{Title: "TAG", Width: 6},
+	}
+	rows := []Row{
+		{Key: "a", Cells: []string{"alpha", "7.8MB", "x"}},
+		{Key: "b", Cells: []string{"bravo", "52.3MB", "y"}, CellTones: []Tone{ToneDefault, ToneBad}},
+		{Key: "c", Cells: []string{"charlie", "187MB", "z"}},
+		{Key: "d", Cells: []string{"delta", "123456789MB", "w"}},
+	}
+	tb := NewTable(cols)
+	tb.SetSize(40, 10)
+	tb.SetRows(rows)
+	ws := tb.widths()
+	sizeEnd := colStarts(&tb)[1] + ws[1] // first cell after the SIZE column
+	lines := strings.Split(ansi.Strip(tb.View()), "\n")
+
+	t.Run("cells and header end at the right edge", func(t *testing.T) {
+		for i, want := range []string{"SIZE", "7.8MB", "52.3MB", "187MB"} {
+			l := lines[i]
+			if got := ansi.Cut(l, sizeEnd-len(want), sizeEnd); got != want {
+				t.Errorf("line %d: cells [%d,%d) = %q, want %q (line %q)", i, sizeEnd-len(want), sizeEnd, got, want, l)
+			}
+			if c := ansi.Cut(l, sizeEnd-len(want)-1, sizeEnd-len(want)); c != " " {
+				t.Errorf("line %d: %q not padded on its left (line %q)", i, want, l)
+			}
+		}
+	})
+
+	t.Run("left-aligned columns unchanged", func(t *testing.T) {
+		start := colStarts(&tb)[2]
+		if got := ansi.Cut(lines[0], start, start+3); got != "TAG" {
+			t.Errorf("TAG header at %d reads %q", start, got)
+		}
+		if got := ansi.Cut(lines[1], colStarts(&tb)[0], colStarts(&tb)[0]+5); got != "alpha" {
+			t.Errorf("NAME cell reads %q", got)
+		}
+	})
+
+	t.Run("too wide is cut at its end", func(t *testing.T) {
+		got := ansi.Cut(lines[4], colStarts(&tb)[1], sizeEnd)
+		if want := "1234567…"; got != want {
+			t.Errorf("wide SIZE cell = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("cell tone covers the padded cell", func(t *testing.T) {
+		line, s, e := cellRangeOf(&tb, rows[1].Cells, 1)
+		if got, want := line[s:e], "  52.3MB"; got != want {
+			t.Fatalf("SIZE cell range %q, want %q", got, want)
+		}
+		v := strings.Split(tb.View(), "\n")[2] // row b, unselected
+		if want := Styles.RowBad.Render("  52.3MB"); !strings.Contains(v, want) {
+			t.Errorf("row %q does not tone the whole padded cell %q", v, want)
+		}
+	})
+
+	t.Run("filter does not match the padding", func(t *testing.T) {
+		// The filter reads the cleaned cells, never the padded ones.
+		for i, r := range rows {
+			if got, want := tb.lowered[i][1], strings.ToLower(r.Cells[1]); got != want {
+				t.Errorf("row %q filter cell %q, want %q", r.Key, got, want)
+			}
+		}
+		tb := tb
+		press(t, &tb, "/")
+		typeText(&tb, "a 7")
+		if n := tb.Len(); n != 0 {
+			t.Errorf("filter %q matched %d rows across a cell boundary", "a 7", n)
+		}
+		press(t, &tb, "esc", "/")
+		typeText(&tb, "7.8")
+		if n := tb.Len(); n != 1 {
+			t.Errorf("filter %q matched %d rows, want 1", "7.8", n)
+		}
+	})
+
+	for i, l := range strings.Split(tb.View(), "\n") {
+		if w := ansi.StringWidth(l); w != 40 {
+			t.Errorf("line %d is %d cells wide, want 40", i, w)
+		}
+	}
+}
+
+func TestTableLeftoverWidth(t *testing.T) {
+	r := Row{Key: "1", Cells: []string{"nginx:1.27", "aaaa", "187MB", "0"}}
+
+	t.Run("fixed last column leaves trailing blanks", func(t *testing.T) {
+		tb := NewTable([]Column{
+			{Title: "REPOSITORY:TAG", Width: 20, Flex: true, Filter: true},
+			{Title: "ID", Width: 12},
+			{Title: "SIZE", Width: 9, Align: AlignRight},
+			{Title: "IN USE", Width: 6, Align: AlignRight},
+		})
+		tb.SetSize(120, 5)
+		tb.SetRows([]Row{r})
+		ws := tb.widths()
+		if want := []int{20, 12, 9, 6}; !slices.Equal(ws, want) {
+			t.Fatalf("widths %v, want the minimums %v with no leftover", ws, want)
+		}
+		lines := strings.Split(ansi.Strip(tb.View()), "\n")
+		used := gutterWidth + 20 + 12 + 9 + 6 + 3*columnGap
+		for i, l := range lines[:2] {
+			if w := ansi.StringWidth(l); w != 120 {
+				t.Errorf("line %d is %d cells wide, want 120", i, w)
+			}
+			if tail := ansi.Cut(l, used, 120); strings.TrimSpace(tail) != "" {
+				t.Errorf("line %d: %q after the last column, want blanks", i, tail)
+			}
+		}
+		if !strings.HasSuffix(ansi.Cut(lines[0], 0, used), "IN USE") {
+			t.Errorf("header %q: IN USE does not end the columns", lines[0])
+		}
+		// The selection bar still spans the whole width.
+		sel := strings.Split(tb.View(), "\n")[1]
+		if w := ansi.StringWidth(sel); w != 120 {
+			t.Errorf("selected line is %d cells wide, want 120", w)
+		}
+	})
+
+	t.Run("flex last column takes the leftover", func(t *testing.T) {
+		tb := NewTable([]Column{
+			{Title: "NAME", Width: 20, Flex: true},
+			{Title: "STATUS", Width: 12},
+			{Title: "PORTS", Width: 10, Flex: true},
+		})
+		tb.SetSize(120, 5)
+		tb.SetRows([]Row{{Key: "1", Cells: []string{"web", "up", "80/tcp"}}})
+		ws := tb.widths()
+		if want := 120 - gutterWidth - 20 - 12 - 2*columnGap; ws[2] != want || ws[0] != 20 {
+			t.Errorf("widths %v, want NAME 20 and PORTS the remainder %d", ws, want)
+		}
+	})
+
+	t.Run("right-aligned cells keep their place in trailing spare width", func(t *testing.T) {
+		tb := NewTable([]Column{{Title: "A", Width: 4}, {Title: "N", Width: 4, Align: AlignRight}})
+		tb.SetSize(30, 3)
+		tb.SetRows([]Row{{Key: "1", Cells: []string{"x", "7"}}})
+		lines := strings.Split(ansi.Strip(tb.View()), "\n")
+		if want := "▌ x        7" + strings.Repeat(" ", 30-12); lines[1] != want { // the only row is selected
+			t.Errorf("row %q, want %q", lines[1], want)
+		}
+	})
+
+	t.Run("no flex column", func(t *testing.T) {
+		tb := NewTable([]Column{{Title: "A", Width: 4}, {Title: "B", Width: 4}})
+		tb.SetSize(30, 3)
+		tb.SetRows([]Row{{Key: "1", Cells: []string{"x", "y"}}})
+		if ws := tb.widths(); !slices.Equal(ws, []int{4, 4}) {
+			t.Errorf("widths %v, want [4 4]", ws)
+		}
+	})
+}

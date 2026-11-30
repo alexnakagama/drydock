@@ -45,8 +45,8 @@ func (e *env) cellOf(name string, i int) string {
 }
 
 // Each of the four column sets, with either Compose title, takes exactly
-// the 100 cells of a 100-column terminal: the gutter, every minimum width
-// and the gaps between columns.
+// the 98 cells left inside the content frame of a 100-column terminal: the
+// gutter, every minimum width and the gaps between columns.
 func TestContainerColumnSetsFit100(t *testing.T) {
 	const gutter, gap = 2, 2
 	for _, stats := range []bool{false, true} {
@@ -62,8 +62,8 @@ func TestContainerColumnSetsFit100(t *testing.T) {
 						t.Errorf("stats=%v compose=%v: %s is narrower (%d) than its title", stats, compose, c.Title, c.Width)
 					}
 				}
-				if total != 100 {
-					t.Errorf("stats=%v compose=%v mode=%v %v: %d cells, want 100", stats, compose, mode, titles, total)
+				if total != 98 {
+					t.Errorf("stats=%v compose=%v mode=%v %v: %d cells, want 98", stats, compose, mode, titles, total)
 				}
 				hasCompose := slices.Contains(titles, "PROJECT") || slices.Contains(titles, "SERVICE")
 				if hasCompose != compose || (compose && titles[1] != mode.title()) {
@@ -318,8 +318,9 @@ func TestComposeColumnGolden(t *testing.T) {
 	e.press("t")
 	e.waitStreams(3)
 	f.SetStats(cid(0), statsSample(12.5, mibs(512.3), 2*gib))
-	// MEM is 15 cells wide at 100 columns with the Compose column (see
-	// design.md), so a longer value such as "999.9MiB / 15.52GiB" is cut.
+	// MEM is 15 cells wide inside the frame of a 100-column terminal with
+	// the Compose column, and 17 without the frame (see design.md D5), so a
+	// longer value such as "999.9MiB / 15.52GiB" is cut.
 	f.SetStats(cid(1), statsSample(1600, mibs(999.9), 2*gib))
 	f.SetStats(cid(3), statsSample(0.4, mibs(8.1), gib))
 	e.until("values", func() bool {

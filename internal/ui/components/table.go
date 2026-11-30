@@ -34,6 +34,15 @@ const (
 	maxMeterWidth = 10
 )
 
+// Align is the horizontal alignment of a column's cells and header.
+type Align uint8
+
+// Column alignments. The zero value is AlignLeft.
+const (
+	AlignLeft  Align = iota // cells start at the column's left edge
+	AlignRight              // cells end at the column's right edge
+)
+
 // Column describes a table column.
 type Column struct {
 	Title string
@@ -42,7 +51,8 @@ type Column struct {
 	Width int
 	// Flex columns grow from Width toward their natural width: the widest
 	// of their title and the cells of the listed rows. Width left over once
-	// every flex column fits goes to the last flex column.
+	// every flex column fits goes to the last column if it is a flex
+	// column, and is otherwise left blank after the last column.
 	Flex bool
 	// Filter marks the column as searched by the list filter.
 	Filter bool
@@ -53,6 +63,12 @@ type Column struct {
 	// minMeterWidth cells are left for it, so it never changes a column's
 	// width, and neither the widths nor the filter see it.
 	Meter bool
+	// Align places cells narrower than the column. A cell wider than the
+	// column is cut at its end with an ellipsis whatever the alignment.
+	// AlignRight is meant for fixed columns without a meter: in a flex
+	// column the padding would also take the column's leftover width, and
+	// a meter is drawn after the widest text as if it were left-aligned.
+	Align Align
 }
 
 // Tone colors an unselected row by its resource's state. The selected row
@@ -583,8 +599,10 @@ func (t *Table) clampOffset() {
 // widths computes the rendered column widths for the current table width,
 // less the gutter. Every column gets its minimum width (Column.Width). Any
 // spare width grows the flex columns toward their natural width, one cell
-// at a time in turn, and what is left after that goes to the last flex
-// column. When even the minimums do not fit, the line is cut (renderLine
+// at a time in turn. What is left after that goes to the last column if it
+// is a flex column, and is otherwise left out, so renderLine pads the line
+// with it after the last column instead of opening a gap between columns.
+// When even the minimums do not fit, the line is cut (renderLine
 // fits it to the width).
 func (t *Table) widths() []int {
 	ws := make([]int, len(t.cols))
@@ -602,7 +620,9 @@ func (t *Table) widths() []int {
 		return ws
 	}
 	extra = t.growToNatural(ws, flex, extra)
-	ws[flex[len(flex)-1]] += extra
+	if last := len(t.cols) - 1; t.cols[last].Flex {
+		ws[last] += extra
+	}
 	return ws
 }
 
@@ -665,7 +685,15 @@ func (t *Table) renderLine(cells []string, ws []int) (string, []cellRange) {
 			v = Clean(cells[i])
 		}
 		start := b.Len()
-		b.WriteString(Fit(v, w))
+		// ws comes from widths, so it has one entry per column.
+		if pad := w - ansi.StringWidth(v); pad > 0 && t.cols[i].Align == AlignRight {
+			// The padding is part of the cell's range, so a cell tone
+			// covers the whole column, as it does for a left-aligned cell.
+			b.WriteString(strings.Repeat(" ", pad))
+			b.WriteString(v)
+		} else {
+			b.WriteString(Fit(v, w))
+		}
 		ranges[i] = cellRange{start, b.Len()}
 	}
 	return Fit(b.String(), t.width-gutterWidth), ranges

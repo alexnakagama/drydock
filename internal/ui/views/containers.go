@@ -39,21 +39,23 @@ func nextViewID() uint64 { return viewIDs.Add(1) }
 // the engine belongs to a Compose project. NAME and IMAGE are searched by the
 // filter.
 var containerColumns = []components.Column{
-	{Title: "NAME", Width: 20, Flex: true, Filter: true},
+	{Title: "NAME", Width: 18, Flex: true, Filter: true},
 	{Title: "IMAGE", Width: 24, Flex: true, Filter: true},
 	{Title: "STATUS", Width: 24}, // a state glyph, a space, then the status
 	{Title: "PORTS", Width: 24, Flex: true},
 }
 
 // statsColumns replace PORTS with the live CPU and MEM columns while stats
-// are shown. They take as many cells as containerColumns (98 with the
-// gaps), so both layouts fit a 100-column terminal; MEM, the last flex
-// column, gets any width left over.
+// are shown. They take as many cells as containerColumns (96 with the
+// gaps, 98 with the table's gutter), so both layouts fit the 98 columns a
+// 100-column terminal leaves inside the content frame; MEM, the last flex
+// column, gets any width left over. CPU is right-aligned so that its values
+// line up.
 var statsColumns = []components.Column{
-	{Title: "NAME", Width: 20, Flex: true, Filter: true},
+	{Title: "NAME", Width: 18, Flex: true, Filter: true},
 	{Title: "IMAGE", Width: 20, Flex: true, Filter: true},
 	{Title: "STATUS", Width: 24},
-	{Title: "CPU", Width: 7},
+	{Title: "CPU", Width: 7, Align: components.AlignRight},
 	{Title: "MEM", Width: 19, Flex: true, Meter: true},
 }
 
@@ -64,22 +66,22 @@ const composeColumnWidth = 12
 // composeContainerColumns and composeStatsColumns are containerColumns and
 // statsColumns with the Compose column after NAME, shown while any
 // container in the engine belongs to a Compose project. The other minimum
-// widths are narrowed so that both still take 98 cells with the gaps. The
+// widths are narrowed so that both still take 96 cells with the gaps. The
 // Compose column's title is set by composeColumns.
 var (
 	composeContainerColumns = []components.Column{
-		{Title: "NAME", Width: 18, Flex: true, Filter: true},
+		{Title: "NAME", Width: 16, Flex: true, Filter: true},
 		{Width: composeColumnWidth, Flex: true, Filter: true},
 		{Title: "IMAGE", Width: 18, Flex: true, Filter: true},
 		{Title: "STATUS", Width: 24},
 		{Title: "PORTS", Width: 18, Flex: true},
 	}
 	composeStatsColumns = []components.Column{
-		{Title: "NAME", Width: 18, Flex: true, Filter: true},
+		{Title: "NAME", Width: 16, Flex: true, Filter: true},
 		{Width: composeColumnWidth, Flex: true, Filter: true},
 		{Title: "IMAGE", Width: 12, Flex: true, Filter: true},
 		{Title: "STATUS", Width: 24},
-		{Title: "CPU", Width: 7},
+		{Title: "CPU", Width: 7, Align: components.AlignRight},
 		{Title: "MEM", Width: 15, Flex: true, Meter: true},
 	}
 )

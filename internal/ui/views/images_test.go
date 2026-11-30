@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/charmbracelet/x/ansi"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/image"
 	"github.com/moby/moby/api/types/jsonstream"
@@ -101,6 +102,61 @@ func TestImagesGolden(t *testing.T) {
 
 	e.press("a")
 	checkGolden(t, "images_all_100x12.golden", e.screen())
+}
+
+// TestImagesSizesLineUp checks that SIZE and IN USE are right-aligned, and
+// that REPOSITORY:TAG, ID and CREATED stay left-aligned.
+func TestImagesSizesLineUp(t *testing.T) {
+	e := imagesEnv(t, imageSample(), 100, 12)
+	content := e.content()
+	header := content[0]
+	cellStart := func(line, s string) int {
+		i := strings.Index(line, s)
+		if i < 0 {
+			return -1
+		}
+		return ansi.StringWidth(line[:i])
+	}
+	cellEnd := func(line, s string) int {
+		i := cellStart(line, s)
+		if i < 0 {
+			t.Fatalf("%q not found in %q", s, line)
+		}
+		return i + ansi.StringWidth(s)
+	}
+	rows := map[string][]string{ // label: ID, SIZE, CREATED, IN USE
+		"alpine:3.20": {"cccccccccccc", "7.8MB", "2 months ago", "0"},
+		"app:1.0":     {"bbbbbbbbbbbb", "52.3MB", "3 days ago", "0"},
+		"nginx:1.27":  {"aaaaaaaaaaaa", "187MB", "2 weeks ago", "2"},
+	}
+	for label, cells := range rows {
+		var row string
+		for _, l := range content[1:] {
+			if f := rowFields(l); len(f) > 0 && f[0] == label {
+				row = l
+			}
+		}
+		if row == "" {
+			t.Fatalf("no row %s; screen:\n%s", label, e.screen())
+		}
+		// " 7.8MB " is not found inside another cell, such as an ID.
+		if got, want := cellEnd(row, " "+cells[1]+" ")-1, cellEnd(header, "SIZE"); got != want {
+			t.Errorf("%s: SIZE %q ends at %d, want %d (the end of the SIZE header): %q", label, cells[1], got, want, row)
+		}
+		// IN USE is the last column, and screen lines are trimmed.
+		trimmed := strings.TrimRight(row, " ")
+		if got, want := ansi.StringWidth(trimmed), cellEnd(header, "IN USE"); !strings.HasSuffix(trimmed, " "+cells[3]) || got != want {
+			t.Errorf("%s: IN USE %q ends at %d, want %d (the end of the IN USE header): %q", label, cells[3], got, want, row)
+		}
+		for title, cell := range map[string]string{"ID": cells[0], "CREATED": cells[2]} {
+			if got, want := cellStart(row, cell), cellStart(header, title); got != want {
+				t.Errorf("%s: %s %q starts at %d, want %d (left-aligned under its header)", label, title, cell, got, want)
+			}
+		}
+		if got, want := cellStart(row, label), cellStart(header, "REPOSITORY:TAG"); got != want {
+			t.Errorf("%s: label starts at %d, want %d", label, got, want)
+		}
+	}
 }
 
 func TestImagesOneRowPerTag(t *testing.T) {
