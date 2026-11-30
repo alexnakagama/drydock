@@ -406,9 +406,9 @@ func TestFailedSaveWarnsOnce(t *testing.T) {
 	if !e.root().statsCols || !strings.Contains(e.header(), "[stats]") {
 		t.Errorf("stats did not toggle; screen:\n%s", e.screen())
 	}
-	if s := e.statusLine(); !strings.Contains(s, "not a directory") {
-		t.Errorf("status %q, want the reason", s)
-	}
+	// The reason is checked on the full message in
+	// TestFailedSaveWarningSanitized: here the status line may truncate it
+	// behind a long temporary path (macOS's are).
 
 	// Replace the warning, so a second one would be visible.
 	e.run(ui.Success("marker"))
@@ -493,6 +493,9 @@ func TestFailedSaveWarningSanitized(t *testing.T) {
 	msg := fmt.Sprintf("%+v", cmd())
 	if !strings.Contains(msg, "settings not saved: ") {
 		t.Fatalf("message %q, want the save warning", msg)
+	}
+	if !strings.Contains(msg, "not a directory") {
+		t.Errorf("message %q, want the reason", msg)
 	}
 	if strings.Contains(msg, "\x1b") || !strings.Contains(msg, "evil�[31m") {
 		t.Errorf("message %q, want the escape replaced", msg)
