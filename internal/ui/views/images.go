@@ -104,19 +104,22 @@ type imagesView struct {
 	shown map[string]imageRow
 }
 
-// NewImages returns the images view, listing tagged images until `a` is
-// pressed. prefs are the session's settings, passed on to the containers
-// views it opens; nil gives the view settings of its own.
+// NewImages returns the images view, listing tagged images, or dangling
+// images too when prefs.ImagesAll is set, until `a` is pressed. prefs are
+// the session's settings, passed on to the containers views it opens; nil
+// gives the view settings of its own.
 func NewImages(st *store.Store, snap store.Snapshot, prefs *Prefs) ui.View {
 	return newImagesView(st, snap, prefs, defaultImagesConfig())
 }
 
 func newImagesView(st *store.Store, snap store.Snapshot, prefs *Prefs, cfg imagesConfig) *imagesView {
+	prefs = orNewPrefs(prefs)
 	v := &imagesView{
 		st:    st,
 		snap:  snap,
 		cfg:   cfg,
-		prefs: orNewPrefs(prefs),
+		all:   prefs.ImagesAll,
+		prefs: prefs,
 		table: components.NewTable(imageColumns),
 	}
 	v.refresh()
@@ -215,9 +218,12 @@ func (v *imagesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	km := keys.Images
 	switch {
 	case key.Matches(msg, km.ToggleAll):
+		// The mode is a remembered setting: it applies when the images view
+		// is next opened, in this session and later ones.
 		v.all = !v.all
 		v.refresh()
-		return nil
+		v.prefs.ImagesAll = v.all
+		return v.prefs.save()
 	case key.Matches(msg, km.Pull):
 		return ui.Prompt("Pull image (anonymous)", "e.g. redis:7", v.pull)
 	case key.Matches(msg, km.Prune):

@@ -270,7 +270,7 @@ func TestContainerPruneNothingToPrune(t *testing.T) {
 
 func TestContainerPruneBeforeLoad(t *testing.T) {
 	v := newContainersView(store.New(dockerfake.New(), func(tea.Msg) {}), store.Snapshot{}, nil,
-		[]string{"containers"}, "No containers.", nil, false, defaultExecEnv())
+		[]string{"containers"}, "No containers.", nil, defaultExecEnv())
 	if msg := fmt.Sprintf("%+v", v.confirmPrune()()); !strings.Contains(msg, "prune: containers are still loading") {
 		t.Errorf("prune before load: %s", msg)
 	}

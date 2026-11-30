@@ -78,8 +78,15 @@ func newEnv(t *testing.T, f *dockerfake.Service, width, height int) *env {
 // a fake). Integration tests pass the real engine and no fake.
 func newEnvOn(t *testing.T, svc docker.Service, f *dockerfake.Service, width, height int) *env {
 	t.Helper()
+	return newEnvPrefs(t, svc, f, width, height, &Prefs{})
+}
+
+// newEnvPrefs is newEnvOn with p as the session settings the views share,
+// as Resources builds them from the saved settings at startup.
+func newEnvPrefs(t *testing.T, svc docker.Service, f *dockerfake.Service, width, height int, p *Prefs) *env {
+	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
-	e := &env{t: t, f: f, in: make(chan tea.Msg, 256), ctx: ctx, prefs: &Prefs{}, projectsCfg: projectsConfig{home: testHome}}
+	e := &env{t: t, f: f, in: make(chan tea.Msg, 256), ctx: ctx, prefs: p, projectsCfg: projectsConfig{home: testHome}}
 	e.logsCfg = defaultLogsConfig()
 	e.execEnv = execEnv{
 		lookPath: func(string) (string, error) { return "/usr/bin/docker", nil },
@@ -107,7 +114,7 @@ func newEnvOn(t *testing.T, svc docker.Service, f *dockerfake.Service, width, he
 
 	e.m = ui.New([]ui.Resource{
 		{Name: "containers", Aliases: []string{"co"}, New: func(snap store.Snapshot) ui.View {
-			v := newContainersView(e.st, snap, e.prefs, []string{"containers"}, "No containers.", nil, false, e.execEnv)
+			v := newContainersView(e.st, snap, e.prefs, []string{"containers"}, "No containers.", nil, e.execEnv)
 			e.wrapLogs(v)
 			e.containers = append(e.containers, v)
 			return v

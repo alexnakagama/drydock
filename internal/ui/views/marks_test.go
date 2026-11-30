@@ -125,7 +125,7 @@ func TestContainersMarkDrillDownAndEsc(t *testing.T) {
 	e.press("space")
 	e.wantMarked("root", "web")
 
-	dd := newContainersView(e.st, e.root().snap, e.prefs, []string{"nginx:1.27", "containers"}, "none", usesNginx, true, e.execEnv)
+	dd := newContainersView(e.st, e.root().snap, e.prefs, []string{"nginx:1.27", "containers"}, "none", usesNginx, e.execEnv)
 	e.pushed = append(e.pushed, dd)
 	e.push(dd)
 	e.wantMarked("drill-down opened")
@@ -240,7 +240,7 @@ func TestContainersMarkDroppedOutOfScope(t *testing.T) {
 	web := f.AddContainer(ctr(cid(0), "web", "nginx", container.StateRunning, "Up"))
 	f.AddContainer(ctr(cid(1), "proxy", "nginx", container.StateRunning, "Up"))
 	e := newEnv(t, f, 100, 12)
-	dd := newContainersView(e.st, e.root().snap, e.prefs, []string{"nginx", "containers"}, "none", usesNginx, true, e.execEnv)
+	dd := newContainersView(e.st, e.root().snap, e.prefs, []string{"nginx", "containers"}, "none", usesNginx, e.execEnv)
 	e.pushed = append(e.pushed, dd)
 	e.push(dd)
 	e.press("ctrl+a")

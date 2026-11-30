@@ -66,7 +66,7 @@ func TestIntegrationStats(t *testing.T) {
 	}
 
 	v := newContainersView(st, snap, &Prefs{Stats: true}, []string{"containers"}, "No containers.",
-		nil, false, defaultExecEnv())
+		nil, defaultExecEnv())
 	t.Cleanup(v.Close) // runs before the store is stopped
 	// run runs a view command as the root model would, delivering its
 	// message to the test goroutine.
