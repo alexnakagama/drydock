@@ -740,7 +740,11 @@ func TestStartWithMalformedSettings(t *testing.T) {
 	if strings.Contains(header, "stats") || !strings.Contains(header, "running") {
 		t.Errorf("header %q, want the defaults (running, no stats)", header)
 	}
-	if want := "saved settings ignored (" + path + ")"; !strings.Contains(screen, want) {
+	// The status line is cut to the terminal width, and temporary paths can
+	// be long (macOS), so only the start of the path is checked here;
+	// TestLoadStartup checks the full warning text.
+	want := "✗ saved settings ignored (" + path[:min(len(path), 20)]
+	if !strings.Contains(screen, want) {
 		t.Errorf("screen does not show %q:\n%s", want, screen)
 	}
 }
