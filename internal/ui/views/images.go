@@ -44,9 +44,9 @@ var (
 var imageColumns = []components.Column{
 	{Title: "REPOSITORY:TAG", Width: 30, Flex: true, Filter: true},
 	{Title: "ID", Width: 12},
-	{Title: "SIZE", Width: 9},
+	{Title: "SIZE", Width: 9, Align: components.AlignRight},
 	{Title: "CREATED", Width: 16},
-	{Title: "IN USE", Width: 6},
+	{Title: "IN USE", Width: 6, Align: components.AlignRight},
 }
 
 // imagesConfig holds what the images view takes from its environment.

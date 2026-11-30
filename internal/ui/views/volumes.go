@@ -34,7 +34,7 @@ var volumeColumns = []components.Column{
 	{Title: "NAME", Width: 30, Flex: true, Filter: true},
 	{Title: "DRIVER", Width: 10},
 	{Title: "MOUNTPOINT", Width: 40, Flex: true},
-	{Title: "IN USE", Width: 6},
+	{Title: "IN USE", Width: 6, Align: components.AlignRight},
 }
 
 var (

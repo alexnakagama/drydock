@@ -32,7 +32,7 @@ var networkColumns = []components.Column{
 	{Title: "DRIVER", Width: 10},
 	{Title: "SCOPE", Width: 6},
 	{Title: "SUBNET", Width: 18, Flex: true},
-	{Title: "IN USE", Width: 6},
+	{Title: "IN USE", Width: 6, Align: components.AlignRight},
 }
 
 // builtinNetworks are the names of the engine's predefined networks, which

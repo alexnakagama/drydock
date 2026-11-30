@@ -220,7 +220,7 @@ func TestContainersStatsUsageTones(t *testing.T) {
 	if raw := e.rawRowOf("web"); !strings.Contains(raw, warn+"750MiB / 1GiB") || !strings.Contains(raw, good+"web") {
 		t.Errorf("web line lacks a warn MEM cell in a good row: %q", raw)
 	}
-	if raw := e.rawRowOf("db"); !strings.Contains(raw, bad+"380.0%") || strings.Contains(raw, warn) {
+	if raw := e.rawRowOf("db"); !strings.Contains(raw, bad+" 380.0%") || strings.Contains(raw, warn) {
 		t.Errorf("db line lacks a bad CPU cell, or has a warn one: %q", raw)
 	}
 
@@ -286,7 +286,7 @@ func TestContainersStatsUsageTonesLightPalette(t *testing.T) {
 	if raw := e.rawRowOf("web"); !strings.Contains(raw, lightWarn+"820MiB / 1GiB") {
 		t.Errorf("web MEM not in the light warning color: %q", raw)
 	}
-	if raw := e.rawRowOf("db"); !strings.Contains(raw, lightBad+"380.0%") {
+	if raw := e.rawRowOf("db"); !strings.Contains(raw, lightBad+" 380.0%") {
 		t.Errorf("db CPU not in the light error color: %q", raw)
 	}
 	raw := e.m.View().Content
@@ -334,6 +334,55 @@ func (e *env) checkAlignedBars(names, none []string) {
 		if row := e.rowOf(n); barStart(row) >= 0 {
 			e.t.Errorf("%s shows a bar: %q", n, row)
 		}
+	}
+}
+
+// TestContainersStatsMetersFramelessHundred checks a 100-column terminal too
+// short for the content frame: the 2 cells the smaller NAME minimum frees go
+// to MEM, but with "999.9MiB / 2GiB" as the widest MEM text only 4 cells are
+// left after it and the gap, fewer than a bar needs.
+func TestContainersStatsMetersFramelessHundred(t *testing.T) {
+	f, ids := sample()
+	e := newEnv(t, f, 100, 10)
+	e.press("t")
+	e.waitStreams(2)
+	f.SetStats(ids["web"], statsSample(12.5, 8*mib, gib))
+	f.SetStats(ids["db"], statsSample(1, mibs(999.9), 2*gib))
+	e.until("values", func() bool {
+		_, web := e.statsCellsOf("web")
+		_, db := e.statsCellsOf("db")
+		return web == "8MiB / 1GiB" && db == "999.9MiB / 2GiB"
+	})
+	// The frameless width is the content frame's 2 columns more than the 98
+	// every layout's minimums take, and sample()'s names and images fit
+	// NAME and IMAGE at their minimums, so MEM, the last flex column, gets
+	// those 2 cells. MEM runs from its header to the right edge (screen
+	// lines are trimmed, so the width is not read from the line).
+	const gutter, gap, frameCols = 2, 2, 2
+	memStart := gutter
+	for _, c := range statsColumns[:len(statsColumns)-1] {
+		memStart += c.Width + gap
+	}
+	var header string
+	for _, l := range e.content() {
+		if strings.Contains(l, "NAME") && strings.Contains(l, "MEM") {
+			header = l
+			break
+		}
+	}
+	start := strings.Index(header, "MEM")
+	if start < 0 {
+		t.Fatalf("no MEM header; screen:\n%s", e.screen())
+	}
+	if got := ansi.StringWidth(header[:start]); got != memStart {
+		t.Fatalf("MEM starts at %d, want %d: a column before it grew past its minimum\n%s", got, memStart, e.screen())
+	}
+	if mem, min := 100-memStart, statsColumns[len(statsColumns)-1].Width; mem != min+frameCols {
+		t.Errorf("MEM is %d cells wide, want its minimum %d plus the %d cells the missing frame leaves", mem, min, frameCols)
+	}
+	e.checkAlignedBars(nil, []string{"web", "db"})
+	if s := e.screen(); !strings.Contains(s, "999.9MiB / 2GiB") {
+		t.Errorf("screen lacks the widest MEM text:\n%s", s)
 	}
 }
 
@@ -409,18 +458,20 @@ func TestContainersComposeStatsUsageTones(t *testing.T) {
 	if raw := e.rawRowOf("web"); !strings.Contains(raw, warn+"750MiB / 1GiB") {
 		t.Errorf("web MEM not in the warning color: %q", raw)
 	}
-	if raw := e.rawRowOf("db"); !strings.Contains(raw, bad+"380.0%") {
+	if raw := e.rawRowOf("db"); !strings.Contains(raw, bad+" 380.0%") {
 		t.Errorf("db CPU not in the error color: %q", raw)
 	}
 }
 
-// TestContainersStatsMetersKeepText checks, at 100 columns, that usage
-// colors only add styling: the warn and error colors are on screen, no bar
-// is drawn however short the MEM text, and the stripped table is the one
-// drawn without usage colors and meters.
+// TestContainersStatsMetersKeepText checks, at the 98 columns the content
+// frame of a 100-column terminal leaves, that usage colors only add styling:
+// the warn and error colors are on screen, no bar is drawn however short the
+// MEM text, and the stripped table is the one drawn without usage colors and
+// meters. A 98x10 terminal has no frame, so the view gets the same width as
+// inside the frame at 100 columns.
 func TestContainersStatsMetersKeepText(t *testing.T) {
 	f, ids := sample()
-	e := newEnv(t, f, 100, 10)
+	e := newEnv(t, f, 98, 10)
 	e.press("t")
 	e.waitStreams(2)
 	e.selectRow("frozen")
@@ -434,7 +485,7 @@ func TestContainersStatsMetersKeepText(t *testing.T) {
 
 	raw := e.m.View().Content
 	warn, bad := styleOpen(t, components.Styles.RowWarn), styleOpen(t, components.Styles.RowBad)
-	if !strings.Contains(raw, warn+"300.0%") || !strings.Contains(raw, bad+"380.0%") {
+	if !strings.Contains(raw, warn+" 300.0%") || !strings.Contains(raw, bad+" 380.0%") {
 		t.Errorf("screen lacks the warn or error CPU cell:\n%q", raw)
 	}
 	stripped := ansi.Strip(raw)
@@ -443,7 +494,7 @@ func TestContainersStatsMetersKeepText(t *testing.T) {
 	}
 	for _, n := range []string{"web", "db"} {
 		if row := e.rowOf(n); barStart(row) >= 0 {
-			t.Errorf("%s shows a bar at 100 columns: %q", n, row)
+			t.Errorf("%s shows a bar at 98 columns: %q", n, row)
 		}
 	}
 
@@ -467,5 +518,79 @@ func TestContainersStatsMetersKeepText(t *testing.T) {
 	}
 	if want := ansi.Strip(plain.View()); ansi.Strip(got) != want {
 		t.Errorf("stripped table differs from one without usage colors:\n--- got ---\n%s\n--- want ---\n%s", ansi.Strip(got), want)
+	}
+}
+
+// endCol returns the cell column just after the first s in line, or -1.
+func endCol(line, s string) int {
+	i := strings.Index(line, s)
+	if i < 0 {
+		return -1
+	}
+	return ansi.StringWidth(line[:i+len(s)])
+}
+
+// TestContainersCPUValuesLineUp checks, in both stats layouts, that the CPU
+// column is right-aligned: the % signs of values such as 0.4%, 12.5% and
+// 100.0% and the end of the CPU header are in the same column, while MEM
+// stays left-aligned.
+func TestContainersCPUValuesLineUp(t *testing.T) {
+	t.Run("plain", func(t *testing.T) {
+		f, ids := sample()
+		e := newEnv(t, f, 130, 10)
+		e.press("t")
+		e.waitStreams(2)
+		f.SetStats(ids["web"], statsSample(12.5, mibs(512.3), 2*gib))
+		f.SetStats(ids["db"], statsSample(100, mibs(8.1), gib))
+		checkCPULineUp(t, e, map[string]string{"web": "12.5%", "db": "100.0%"},
+			map[string]string{"web": "512.3MiB", "db": "8.1MiB"})
+	})
+	t.Run("compose", func(t *testing.T) {
+		f := composeSample()
+		e := newEnv(t, f, 130, 10)
+		e.press("t")
+		e.waitStreams(3)
+		f.SetStats(cid(0), statsSample(12.5, mibs(512.3), 2*gib))
+		f.SetStats(cid(1), statsSample(100, mibs(999.9), 2*gib))
+		f.SetStats(cid(3), statsSample(0.4, mibs(8.1), gib))
+		checkCPULineUp(t, e, map[string]string{"web": "12.5%", "db": "100.0%", "redis": "0.4%"},
+			map[string]string{"web": "512.3MiB", "redis": "8.1MiB"})
+	})
+}
+
+// checkCPULineUp waits until each row shows its CPU value, then checks that
+// those values end with the CPU header and that the given MEM values start
+// under the MEM header.
+func checkCPULineUp(t *testing.T, e *env, cpus, mems map[string]string) {
+	t.Helper()
+	e.until("values", func() bool {
+		for n, v := range cpus {
+			if cpu, _ := e.statsCellsOf(n); cpu != v {
+				return false
+			}
+		}
+		return true
+	})
+	var header string
+	for _, l := range e.content() {
+		if strings.Contains(l, "CPU") && strings.Contains(l, "MEM") {
+			header = l
+		}
+	}
+	col := endCol(header, "CPU")
+	if col < 0 {
+		t.Fatalf("no CPU header; screen:\n%s", e.screen())
+	}
+	for n, v := range cpus {
+		if got := endCol(e.rowOf(n), v); got != col {
+			t.Errorf("%s: %q ends at column %d, want %d (the end of the CPU header):\n%s", n, v, got, col, e.screen())
+		}
+	}
+	mem := ansi.StringWidth(header[:strings.Index(header, "MEM")])
+	for n, v := range mems {
+		row := e.rowOf(n)
+		if i := strings.Index(row, v); i < 0 || ansi.StringWidth(row[:i]) != mem {
+			t.Errorf("%s: MEM %q does not start under the MEM header: %q", n, v, row)
+		}
 	}
 }
