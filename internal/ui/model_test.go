@@ -1121,6 +1121,47 @@ func TestActionResultStatus(t *testing.T) {
 	}
 }
 
+func TestStartupError(t *testing.T) {
+	t.Run("shown after Init", func(t *testing.T) {
+		h := newHarnessAt(t, "containers", WithStartupError("saved settings ignored (/s/state.json): invalid JSON\x1b]0;pwned\x07"))
+		if st := h.statusLine(); !strings.HasPrefix(st, "✗ saved settings ignored (/s/state.json): invalid JSON") {
+			t.Errorf("status %q, want the startup error", st)
+		}
+		if h.m.status.kind != statusError {
+			t.Errorf("status kind %v, want statusError", h.m.status.kind)
+		}
+		if strings.Contains(h.m.render(), "\x1b]0;pwned") {
+			t.Error("control sequence in the startup error reached the screen")
+		}
+		if ts := h.statusTimers(); len(ts) != 1 || ts[0].d != errorTTL {
+			t.Errorf("scheduled expiries %v, want one of %v", ts, errorTTL)
+		}
+		// Shown once: a second Init does not show it again.
+		h.fire(func(m tea.Msg) bool { _, ok := m.(statusExpireMsg); return ok })
+		h.send(h.m.Init())
+		if st := h.statusLine(); st != "" {
+			t.Errorf("status %q after a second Init, want none", st)
+		}
+	})
+	for _, tc := range []struct {
+		name string
+		opts []Option
+	}{
+		{name: "no option"},
+		{name: "empty text", opts: []Option{WithStartupError("")}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarnessAt(t, "containers", tc.opts...)
+			if st := h.statusLine(); st != "" {
+				t.Errorf("status %q, want none", st)
+			}
+			if h.m.status.kind != statusNone || len(h.statusTimers()) != 0 {
+				t.Errorf("status %+v with timers %v, want none", h.m.status, h.statusTimers())
+			}
+		})
+	}
+}
+
 func TestStatusExpiryIsScheduled(t *testing.T) {
 	h := newHarness(t)
 	h.update(statusMsg{kind: statusSuccess, text: "ok"})

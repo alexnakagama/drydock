@@ -9,6 +9,7 @@ import (
 	"io"
 	"os"
 	"os/signal"
+	"os/user"
 	"runtime/debug"
 	"strings"
 	"sync/atomic"
@@ -48,6 +49,9 @@ type deps struct {
 	// programOptions are appended to the TUI program's options; tests use
 	// them to replace the terminal.
 	programOptions []tea.ProgramOption
+	// prefsEnv locates the saved settings file. It is used only once the
+	// TUI is about to start.
+	prefsEnv prefs.Env
 }
 
 func defaultDeps() deps {
@@ -59,7 +63,19 @@ func defaultDeps() deps {
 			return docker.NewSDKService(userAgent(), ep)
 		},
 		pingTimeout: pingTimeout,
+		prefsEnv:    prefs.Env{Getenv: os.Getenv, LookupHome: lookupHome},
 	}
+}
+
+// lookupHome returns the current user's home directory from the user
+// database, or "" when it is unknown, as the Docker context resolution
+// does, so both find the same home directory when HOME is unset.
+func lookupHome() string {
+	u, err := user.Current()
+	if err != nil {
+		return ""
+	}
+	return u.HomeDir
 }
 
 func main() {
@@ -160,7 +176,9 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, d deps) i
 		return code
 	}
 
-	err = runTUI(ctx, svc, d.programOptions)
+	// The settings are read only now, so -version, -h, flag errors, context
+	// errors and an unreachable engine never touch the file.
+	err = runTUI(ctx, svc, loadStartup(d.prefsEnv), d.programOptions)
 	switch {
 	case err == nil:
 		return exitOK
@@ -175,19 +193,56 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, d deps) i
 // initialResource is the view drydock starts on.
 const initialResource = "containers"
 
-// runTUI runs the terminal UI until the user quits or ctx is cancelled.
-// The store runs alongside the program; its goroutine is stopped, and
-// waited for, before runTUI returns. Commands still in flight when the
-// program exits (for example an engine action) are not waited for: they are
-// bounded by their own timeouts, and the service tolerates concurrent use
-// while it is being closed.
-func runTUI(ctx context.Context, svc docker.Service, opts []tea.ProgramOption) error {
+// flushTimeout bounds how long drydock waits at exit for the last settings
+// change to be saved.
+const flushTimeout = 2 * time.Second
+
+// startup is what the TUI starts from: the saved settings, the saver that
+// writes later changes (nil never saves), and a warning for the status line
+// when the saved settings were ignored ("" for none).
+type startup struct {
+	settings prefs.Settings
+	saver    *prefs.Saver
+	warning  string
+}
+
+// loadStartup locates and reads the saved settings. It never fails: with no
+// location, the defaults are used and nothing is saved; an unusable file or
+// one written by a newer drydock gives the defaults and a warning naming
+// the file.
+func loadStartup(env prefs.Env) startup {
+	path, ok := prefs.Path(env)
+	if !ok {
+		return startup{settings: prefs.Defaults()}
+	}
+	s, res := prefs.Load(path)
+	st := startup{settings: s, saver: prefs.NewSaver(path, res)}
+	if res.Status != prefs.LoadOK {
+		reason := "unknown error"
+		if res.Err != nil {
+			reason = res.Err.Error()
+		}
+		st.warning = fmt.Sprintf("saved settings ignored (%s): %s",
+			docker.SanitizeText(path), docker.SanitizeText(reason))
+	}
+	return st
+}
+
+// runTUI runs the terminal UI until the user quits or ctx is cancelled,
+// starting from start. The store runs alongside the program; its goroutine
+// is stopped, and waited for, before runTUI returns. Once the program has
+// exited, the newest settings change is saved if it was not yet, waiting at
+// most flushTimeout. Other commands still in flight when the program exits
+// (for example an engine action) are not waited for: they are bounded by
+// their own timeouts, and the service tolerates concurrent use while it is
+// being closed.
+func runTUI(ctx context.Context, svc docker.Service, start startup, opts []tea.ProgramOption) error {
 	// The store delivers messages through the program. p is assigned before
 	// the store starts, and Send returns once the program has exited, so
 	// the store never blocks shutdown.
 	var p *tea.Program
 	st := store.New(svc, func(msg tea.Msg) { p.Send(msg) })
-	model := newModel(st, svc)
+	model := newModel(st, svc, start)
 	defer model.Close()
 
 	// main handles SIGINT and SIGTERM by cancelling ctx, which kills the
@@ -204,15 +259,21 @@ func runTUI(ctx context.Context, svc docker.Service, opts []tea.ProgramOption) e
 	}()
 
 	_, err := p.Run()
+	// A save started just before quitting may not have run, or may still be
+	// running; the program no longer waits for its commands.
+	start.saver.Flush(flushTimeout)
 	stopStore()
 	<-storeDone
 	return err
 }
 
 // newModel returns the root model on the initial resource, with views
-// backed by st and the header naming the context svc was built for.
-func newModel(st *store.Store, svc docker.Service) *ui.Model {
-	return ui.New(views.Resources(st, prefs.Defaults(), nil), initialResource, ui.WithContext(svc.Endpoint().Context))
+// backed by st and starting from start's settings, the header naming the
+// context svc was built for, and start's warning, if any, in the status line.
+// A zero start uses the defaults and never saves.
+func newModel(st *store.Store, svc docker.Service, start startup) *ui.Model {
+	return ui.New(views.Resources(st, start.settings, start.saver), initialResource,
+		ui.WithContext(svc.Endpoint().Context), ui.WithStartupError(start.warning))
 }
 
 // checkConnection pings the engine before the TUI takes over the terminal,
