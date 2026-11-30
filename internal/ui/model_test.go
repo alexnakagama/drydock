@@ -746,6 +746,17 @@ func TestFrameTop(t *testing.T) {
 			t.Errorf("width %d: edge %q lacks the full position", w, got)
 		}
 	}
+	// Double-width titles: a wide rune cut at the ellipsis leaves the title
+	// a cell short of the room it was given, and the dashes absorb it.
+	for w := range 61 {
+		got := frameTopPlain(w, "日本語コンテナ > ログ", "3/12")
+		if n := ansi.StringWidth(got); n != w {
+			t.Errorf("wide title, width %d: edge %q is %d cells", w, got, n)
+		}
+		if w >= len("3/12")+6 && !strings.HasSuffix(got, " 3/12 ─╮") {
+			t.Errorf("wide title, width %d: edge %q lacks the full position", w, got)
+		}
+	}
 }
 
 func TestFrameTopStyles(t *testing.T) {

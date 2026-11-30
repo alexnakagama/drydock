@@ -2070,6 +2070,30 @@ func TestTableRightAlign(t *testing.T) {
 		}
 	})
 
+	t.Run("double-width cells", func(t *testing.T) {
+		tb := NewTable(cols)
+		tb.SetSize(40, 10)
+		tb.SetRows([]Row{
+			{Key: "a", Cells: []string{"alpha", "日本語", "x"}},    // 6 cells: padded by 2
+			{Key: "b", Cells: []string{"bravo", "日本語日本語", "y"}}, // 12 cells: cut
+		})
+		ws := tb.widths()
+		start := colStarts(&tb)[1]
+		end := start + ws[1]
+		lines := strings.Split(ansi.Strip(tb.View()), "\n")
+		if got := ansi.Cut(lines[1], end-6, end); got != "日本語" {
+			t.Errorf("wide cell [%d,%d) = %q, want it to end at the right edge (line %q)", end-6, end, got, lines[1])
+		}
+		if got := ansi.Cut(lines[2], start, end); ansi.StringWidth(got) != ws[1] || !strings.HasSuffix(strings.TrimRight(got, " "), "…") {
+			t.Errorf("too-wide wide cell = %q, want %d cells ending in …", got, ws[1])
+		}
+		for i, l := range lines {
+			if w := ansi.StringWidth(l); w != 40 {
+				t.Errorf("line %d is %d cells wide, want 40: %q", i, w, l)
+			}
+		}
+	})
+
 	for i, l := range strings.Split(tb.View(), "\n") {
 		if w := ansi.StringWidth(l); w != 40 {
 			t.Errorf("line %d is %d cells wide, want 40", i, w)

@@ -24,8 +24,8 @@
 
 ## 4. Integration checks
 
-- [ ] 4.1 Run `go vet ./...`, `golangci-lint run --build-tags integration ./...` and `go test -race ./...`, and verify all pass.
-- [ ] 4.2 Run drydock against a local engine at 80×24, 100×30, 100×10 and 39×30 in dark and light terminals, and with `NO_COLOR=1`. Open containers (stats on), images, logs (follow, then search) and inspect. Verify the frame, title, position, right-aligned columns and scroll position look as the specs describe.
+- [x] 4.1 Run `go vet ./...`, `golangci-lint run --build-tags integration ./...` and `go test -race ./...`, and verify all pass.
+- [x] 4.2 Run drydock against a local engine at 80×24, 100×30, 100×10 and 39×30 in dark and light terminals, and with `NO_COLOR=1`. Open containers (stats on), images, logs (follow, then search) and inspect. Verify the frame, title, position, right-aligned columns and scroll position look as the specs describe.
 
 ## Workflow follow-up
 

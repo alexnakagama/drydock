@@ -374,8 +374,9 @@ resource across refreshes, re-sorting, the stats toggle, the `a` toggle and
 filter changes, and is dropped when the resource is removed from the engine
 (a container recreated under the same name is not marked) or leaves a
 drill-down's scope. While rows are marked, the list position (in the frame's
-top edge, or next to the tabs without a frame) adds the count, as `3/12 · 4 marked`, or `1/5 of 12 · 4 marked, 1 hidden`
-when a filter or the `a` toggle hides some of them. `Esc` clears an applied
+top edge, or next to the tabs without a frame) adds the count, as
+`3/12 · 4 marked`, or `1/5 of 12 · 4 marked, 1 hidden` when a filter or the
+`a` toggle hides some of them. `Esc` clears an applied
 filter first, then the marks, and only then goes back.
 
 While any listed row is marked, `s`, `p`, `r` and `d` act on the listed
