@@ -198,7 +198,7 @@ const initialResource = "containers"
 const flushTimeout = 2 * time.Second
 
 // startup is what the TUI starts from: the saved settings, the saver that
-// writes later changes (nil never saves), and a warning for the status line
+// writes later changes (nil never saves), and a warning for the status area
 // when the saved settings were ignored ("" for none).
 type startup struct {
 	settings prefs.Settings
@@ -269,7 +269,7 @@ func runTUI(ctx context.Context, svc docker.Service, start startup, opts []tea.P
 
 // newModel returns the root model on the initial resource, with views
 // backed by st and starting from start's settings, the header naming the
-// context svc was built for, and start's warning, if any, in the status line.
+// context svc was built for, and start's warning, if any, in the status area.
 // A zero start uses the defaults and never saves.
 func newModel(st *store.Store, svc docker.Service, start startup) *ui.Model {
 	return ui.New(views.Resources(st, start.settings, start.saver), initialResource,

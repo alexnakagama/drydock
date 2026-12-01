@@ -47,7 +47,7 @@ const (
 	statusError
 )
 
-// status is the message shown in the status line.
+// status is the message shown in the status area of the footer line.
 type status struct {
 	kind statusKind
 	text string
@@ -74,7 +74,8 @@ type entry struct {
 }
 
 // Model is the root Bubble Tea model: it owns the view stack, renders the
-// header, footer, status line and overlays, and routes keys.
+// header, the footer line with its status area, and overlays, and routes
+// keys.
 type Model struct {
 	resources []Resource
 	// rootIdx is the index in resources of the stack's root view. Pushed
@@ -114,7 +115,7 @@ type Model struct {
 
 	quitting bool
 
-	// startupError is shown in the status line by Init, once; "" for none.
+	// startupError is shown in the status area by Init, once; "" for none.
 	startupError string
 }
 
@@ -139,7 +140,7 @@ func WithContext(name string) Option {
 	}
 }
 
-// WithStartupError makes Init show text as an error in the status line, once,
+// WithStartupError makes Init show text as an error in the status area, once,
 // when the TUI starts (for example a warning about ignored saved settings).
 // The text is cleaned of control characters when rendered, like any status.
 // "" shows nothing.
@@ -209,7 +210,7 @@ func (m *Model) newEntry(v View) entry {
 // terminal for its background color, so the palette can follow it (see
 // tea.BackgroundColorMsg in Update). Until the terminal answers, or if it
 // never does, the dark palette is used. A message set with WithStartupError
-// is shown in the status line.
+// is shown in the status area.
 func (m *Model) Init() tea.Cmd {
 	t := m.stack[len(m.stack)-1]
 	initCmd := tagCmd(t.id, t.view.Init())
@@ -258,7 +259,7 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleInput(msg)
 	case tea.WindowSizeMsg:
 		m.width, m.height = max(msg.Width, 0), max(msg.Height, 0)
-		m.command.SetWidth(max(m.width-2, 1))
+		m.sizeCommand()
 		if m.overlay == overlayPrompt {
 			m.prompt.SetMaxWidth(m.width)
 		}
@@ -431,6 +432,7 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(msg, g.Command):
 		m.overlay = overlayCommand
 		m.command.Reset()
+		m.sizeCommand()
 		return m.command.Focus()
 	case key.Matches(msg, g.Help):
 		m.overlay = overlayHelp
@@ -613,7 +615,7 @@ func (m *Model) quit() tea.Cmd {
 
 // setStatus shows a status message. Its expiry starts when it becomes
 // visible: right away, or once the in-progress indicator, which takes
-// precedence in the status line, goes away.
+// precedence in the status area, goes away.
 func (m *Model) setStatus(kind statusKind, text string) tea.Cmd {
 	m.nextSeq++
 	m.status = status{kind: kind, text: text, seq: m.nextSeq}

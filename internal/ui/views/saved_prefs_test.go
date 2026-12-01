@@ -380,7 +380,7 @@ func (e *env) saveNow() tea.Msg {
 }
 
 // Spec "Read-only directory": the save fails, the setting still changes
-// and the status line warns.
+// and the status area warns.
 func TestFailedSaveReadOnlyDirectory(t *testing.T) {
 	path := readOnlyStateDir(t)
 	f, _ := sample()
@@ -407,7 +407,7 @@ func TestFailedSaveWarnsOnce(t *testing.T) {
 		t.Errorf("stats did not toggle; screen:\n%s", e.screen())
 	}
 	// The reason is checked on the full message in
-	// TestFailedSaveWarningSanitized: here the status line may truncate it
+	// TestFailedSaveWarningSanitized: here the status area may truncate it
 	// behind a long temporary path (macOS's are).
 
 	// Replace the warning, so a second one would be visible.
@@ -457,7 +457,7 @@ func TestSaveSucceedsAfterFailure(t *testing.T) {
 	}
 }
 
-// A successful save shows nothing in the status line.
+// A successful save shows nothing in the status area.
 func TestSuccessfulSaveShowsNoStatus(t *testing.T) {
 	path := stateFile(t)
 	f, _ := sample()

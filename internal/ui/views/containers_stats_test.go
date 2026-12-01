@@ -109,7 +109,7 @@ func TestFormatStats(t *testing.T) {
 
 func TestContainersStatsToggle(t *testing.T) {
 	f, _ := sample()
-	e := newEnv(t, f, 160, 30) // wide enough for the t hint, tall enough for help
+	e := newEnv(t, f, 200, 30) // wide enough for the t hint, tall enough for help
 	e.settle()
 	if f.StatsStreams() != 0 || len(f.CallsTo(dockerfake.MethodContainerStats)) != 0 {
 		t.Fatal("stats read while off")
@@ -122,7 +122,7 @@ func TestContainersStatsToggle(t *testing.T) {
 	if h := e.header(); !strings.Contains(h, "[stats]") {
 		t.Errorf("header %q lacks the stats indicator", h)
 	}
-	if ft := e.footer(); !strings.Contains(ft, "t ports") || strings.Contains(ft, "t stats") {
+	if ft := e.footer(); !strings.Contains(ft, " t  ports") || strings.Contains(ft, " t  stats") {
 		t.Errorf("footer %q, want t ports", ft)
 	}
 	// web and db run; frozen is paused and old is not listed.
@@ -145,7 +145,7 @@ func TestContainersStatsToggle(t *testing.T) {
 	if h := e.header(); strings.Contains(h, "stats") {
 		t.Errorf("header %q still indicates stats", h)
 	}
-	if ft := e.footer(); !strings.Contains(ft, "t stats") {
+	if ft := e.footer(); !strings.Contains(ft, " t  stats") {
 		t.Errorf("footer %q, want t stats", ft)
 	}
 	e.waitStreams(0)

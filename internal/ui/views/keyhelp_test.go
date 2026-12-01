@@ -178,54 +178,59 @@ func TestContainersFooterPauseHint(t *testing.T) {
 	f, _ := sample()
 	e := newEnv(t, f, 200, 12)
 	e.press("a")
-	for name, want := range map[string]string{"web": "p pause", "frozen": "p unpause"} {
+	for name, want := range map[string]string{"web": " p  pause", "frozen": " p  unpause"} {
 		e.selectRow(name)
 		ft := e.footer()
 		if !strings.Contains(ft, "  "+want+"  ") {
 			t.Errorf("%s: footer %q, want %q", name, ft, want)
 		}
-		if !strings.Contains(ft, "s ") || strings.Index(ft, want) < strings.Index(ft, "s ") {
+		// frozen (paused) has no s hint; where there is one, p follows it.
+		if s := strings.Index(ft, " s  "); (name == "web" && s < 0) || strings.Index(ft, want) < s {
 			t.Errorf("%s: footer %q, want %q right after the s hint", name, ft, want)
 		}
 	}
 	e.selectRow("old")
-	if ft := e.footer(); strings.Contains(ft, "p pause") || strings.Contains(ft, "p unpause") {
+	if ft := e.footer(); strings.Contains(ft, " p  pause") || strings.Contains(ft, " p  unpause") {
 		t.Errorf("exited row: footer %q, want no p hint", ft)
 	}
-	if ft := e.footer(); !strings.Contains(ft, "P prune stopped  t stats") {
+	if ft := e.footer(); !strings.Contains(ft, " P  prune stopped   t  stats") {
 		t.Errorf("footer %q, want P prune stopped just before t stats", ft)
 	}
 
 	e = newEnv(t, dockerfake.New(), 200, 8)
-	if ft := e.footer(); strings.Contains(ft, " p ") || !strings.Contains(ft, "P prune stopped") {
+	if ft := e.footer(); strings.Contains(ft, " p ") || !strings.Contains(ft, " P  prune stopped") {
 		t.Errorf("empty list: footer %q, want no p hint and P prune stopped", ft)
 	}
 }
 
 // TestFooterDropsStatsHintFirst checks that the o and t hints are the
 // first view hints dropped from a narrow footer, o before t, now that P
-// comes before them.
+// comes before them. The global group (31 cells) stays at the right, so the
+// view hints get the width minus 35 cells (edges, group and gap). At 165
+// columns that is 130: room for the hints up to P prune stopped (126) but
+// not t stats (137); retune the width if a hint before them changes length.
 func TestFooterDropsStatsHintFirst(t *testing.T) {
 	f, _ := sample()
-	e := newEnv(t, f, 120, 12)
+	e := newEnv(t, f, 165, 12)
 	e.selectRow("web")
 	ft := e.footer()
-	if strings.Contains(ft, "o sort") || strings.Contains(ft, "t stats") || !strings.Contains(ft, "P prune stopped") ||
-		!strings.HasSuffix(ft, "? more") {
+	if strings.Contains(ft, "o  sort") || strings.Contains(ft, "t  stats") || !strings.Contains(ft, " P  prune stopped") ||
+		!strings.HasSuffix(ft, " :  command   ?  more   q  quit") {
 		t.Errorf("footer %q, want P prune stopped kept and o sort cpu and t stats dropped", ft)
 	}
 }
 
 // TestFooterDropsSortHintBeforeStats checks that a footer with room for t
-// but not for o drops only o. At 130 columns the footer fits the hints up
-// to t stats and ? more but not o sort cpu (which needs 136); retune the
-// width if a hint before them changes length.
+// but not for o drops only o. At 180 columns the view hints get 145 cells
+// beside the global group: room for the hints up to t stats (137) but not
+// o sort cpu (151); retune the width if a hint before them changes length.
 func TestFooterDropsSortHintBeforeStats(t *testing.T) {
 	f, _ := sample()
-	e := newEnv(t, f, 130, 12)
+	e := newEnv(t, f, 180, 12)
 	e.selectRow("web")
 	ft := e.footer()
-	if strings.Contains(ft, "o sort") || !strings.Contains(ft, "P prune stopped  t stats  ? more") {
+	if strings.Contains(ft, "o  sort") || !strings.Contains(ft, " P  prune stopped   t  stats ") ||
+		!strings.HasSuffix(ft, " :  command   ?  more   q  quit") {
 		t.Errorf("footer %q, want t stats kept and o sort cpu dropped", ft)
 	}
 }
@@ -320,13 +325,13 @@ func TestNetworksFooterAndHelp(t *testing.T) {
 	e := networksEnv(t, networkSample(t), 200, 30)
 	e.selectNetwork("myapp_default")
 	got := e.footer()
-	for _, want := range []string{"enter containers", "i inspect", "d delete", "/ filter", "P prune unused"} {
+	for _, want := range []string{" enter  containers", " i  inspect", " d  delete", " /  filter", " P  prune unused"} {
 		if !strings.Contains(got, want) {
 			t.Errorf("footer %q lacks %q", got, want)
 		}
 	}
 	e.selectNetwork("bridge")
-	if got := e.footer(); strings.Contains(got, "d delete") || !strings.Contains(got, "i inspect") {
+	if got := e.footer(); strings.Contains(got, " d  delete") || !strings.Contains(got, " i  inspect") {
 		t.Errorf("built-in network: footer %q, want i inspect and no d delete", got)
 	}
 	// The help overlay still lists the hidden key, dimmed.
@@ -531,13 +536,15 @@ func TestProjectsFooterHints(t *testing.T) {
 	f := projectSample()
 	e := projectsEnv(t, f, 200, 14)
 	for project, want := range map[string]string{
-		"myapp": " enter containers  s stop  r restart  / filter",
-		"blog":  " enter containers  s start  r restart  / filter",
-		"shop":  " enter containers  / filter", // only a paused service
-		"tools": " enter containers  / filter", // only a one-off container
+		"myapp": "  enter  containers   s  stop   r  restart   /  filter",
+		"blog":  "  enter  containers   s  start   r  restart   /  filter",
+		"shop":  "  enter  containers   /  filter", // only a paused service
+		"tools": "  enter  containers   /  filter", // only a one-off container
 	} {
 		e.selectProject(project)
-		if got := e.footer(); !strings.HasPrefix(got, want+"  :") {
+		// The view's hints, then only padding before the global group.
+		got := e.footer()
+		if rest, ok := strings.CutPrefix(got, want); !ok || !strings.HasPrefix(strings.TrimLeft(rest, " "), ":  command") {
 			t.Errorf("%s: footer %q, want prefix %q", project, got, want)
 		}
 	}

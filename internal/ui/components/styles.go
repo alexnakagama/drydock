@@ -84,7 +84,7 @@ type StyleSet struct {
 	FrameTitle    lipgloss.Style // the top view's title in the frame's top edge
 	Position      lipgloss.Style
 
-	// Status line.
+	// Status area (the footer line's left part).
 	StatusSuccess  lipgloss.Style
 	StatusError    lipgloss.Style
 	StatusProgress lipgloss.Style

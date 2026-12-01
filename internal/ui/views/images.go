@@ -632,7 +632,7 @@ func (v *imagesView) isLocalImageID(s string) bool {
 }
 
 // pullImage pulls ref, calling report with a short progress text whenever
-// it changes, and returns a success detail for the status line. A failure
+// it changes, and returns a success detail for the status area. A failure
 // the registry reports in the stream is returned as an error carrying the
 // registry's message.
 func pullImage(ctx context.Context, svc docker.Service, ref string, report func(string)) (string, error) {

@@ -251,13 +251,13 @@ func TestProjectsBeforeLoad(t *testing.T) {
 func TestProjectsKeyHelp(t *testing.T) {
 	e := projectsEnv(t, projectSample(), 200, 14)
 	e.selectProject("myapp")
-	if got := e.footer(); !strings.HasPrefix(got, " enter containers  s stop  r restart  / filter") {
+	if got := e.footer(); !strings.HasPrefix(got, "  enter  containers   s  stop   r  restart   /  filter") {
 		t.Errorf("footer %q", got)
 	}
 	e.press("/")
 	e.typeText("zzz")
 	e.press("enter")
-	if got := e.footer(); strings.Contains(got, "enter containers") {
+	if got := e.footer(); strings.Contains(got, "enter  containers") {
 		t.Errorf("footer %q lists enter with no project selected", got)
 	}
 }

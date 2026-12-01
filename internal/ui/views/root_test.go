@@ -161,19 +161,26 @@ func TestTabsProjectsCount(t *testing.T) {
 func TestFooterWideShowsEverything(t *testing.T) {
 	e := newEnv(t, mixedContainers(), 200, 12)
 	e.selectRow("web")
-	want := " l logs  s stop  p pause  x shell  i inspect  r restart  d delete  a all/running  / filter  P prune stopped  t stats  o sort cpu  : command  ? help  q quit"
+	// Every view hint at the left (151 cells after the line's leading
+	// space), the global group right-aligned with one trailing space (which
+	// footer trims), and padding between them.
+	view := "  l  logs   s  stop   p  pause   x  shell   i  inspect   r  restart   d  delete   a  all/running   /  filter   P  prune stopped   t  stats   o  sort cpu"
+	global := " :  command   ?  help   q  quit"
+	want := view + strings.Repeat(" ", 200-1-len(view)-len(global)) + global
 	if got := e.footer(); got != want {
 		t.Errorf("footer\n  %q\nwant\n  %q", got, want)
 	}
 }
 
-func TestFooterNarrowEndsWithMore(t *testing.T) {
+// A narrow footer keeps the view's highest-priority hints and the global
+// group, with ? more in place of ? help.
+func TestFooterNarrowShowsMore(t *testing.T) {
 	check := func(t *testing.T, footer string, width int) {
 		t.Helper()
-		if !strings.HasSuffix(footer, "? more") {
-			t.Errorf("footer %q does not end with ? more", footer)
+		if !strings.HasSuffix(footer, " :  command   ?  more   q  quit") {
+			t.Errorf("footer %q does not end with the global group showing ? more", footer)
 		}
-		for _, bad := range []string{"…", "q quit", ": command", "? help"} {
+		for _, bad := range []string{"…", "?  help"} {
 			if strings.Contains(footer, bad) {
 				t.Errorf("footer %q contains %q", footer, bad)
 			}
@@ -187,7 +194,7 @@ func TestFooterNarrowEndsWithMore(t *testing.T) {
 		e.selectRow("web")
 		got := e.footer()
 		check(t, got, 60)
-		if !strings.HasPrefix(got, " l logs  s stop  p pause  x shell") {
+		if !strings.HasPrefix(got, "  l  logs   s  stop ") {
 			t.Errorf("footer %q does not keep the highest-priority hints", got)
 		}
 	})
@@ -197,7 +204,7 @@ func TestFooterNarrowEndsWithMore(t *testing.T) {
 		e.openLogs()
 		got := e.footer()
 		check(t, got, 60)
-		if !strings.HasPrefix(got, " G follow  / search") {
+		if !strings.HasPrefix(got, "  G  follow   /  search ") {
 			t.Errorf("footer %q does not keep the highest-priority hints", got)
 		}
 	})
@@ -208,7 +215,7 @@ func TestFooterHidesInapplicableActions(t *testing.T) {
 	e.press("a")
 	e.selectRow("worker")
 	got := e.footer()
-	if strings.Contains(got, "x shell") || !strings.Contains(got, "s start") {
+	if strings.Contains(got, " x  shell") || !strings.Contains(got, " s  start") {
 		t.Errorf("exited container: footer %q, want s start and no x shell", got)
 	}
 	// The hidden key still answers with its error.
@@ -395,6 +402,40 @@ func TestHelpLayoutFollowsSpace(t *testing.T) {
 			if n := len([]rune(l)); n > tc.w {
 				t.Errorf("%dx%d: line of %d cells", tc.w, tc.h, n)
 			}
+		}
+	}
+}
+
+// The harness's statusLine reads exactly the status with each right group
+// stripped (so a label that drifts from footerRightGroups fails here), and
+// "" only while the view's hints are shown.
+func TestHarnessStatusLine(t *testing.T) {
+	e := newEnv(t, mixedContainers(), 100, 12)
+	e.selectRow("web")
+	if got, f := e.statusLine(), e.footer(); got != "" || !strings.HasPrefix(f, "  l  logs ") {
+		t.Errorf("statusLine %q with footer %q, want \"\" beside the view hints", got, f)
+	}
+	e.press(":")
+	e.typeText("nosuch")
+	e.press("enter")
+	const want = "✗ unknown command: nosuch"
+	if got := e.statusLine(); got != want {
+		t.Errorf("statusLine %q beside the global group, want %q", got, want)
+	}
+	e.press("/")
+	if got := e.statusLine(); got != want {
+		t.Errorf("statusLine %q beside the input keys, want %q", got, want)
+	}
+	e.press("esc", "?")
+	if got := e.statusLine(); got != want {
+		t.Errorf("statusLine %q beside the help keys, want %q", got, want)
+	}
+	e.press("esc")
+	// At 45 and 30 columns the error takes the full line, without a cut.
+	for _, w := range []int{60, 45, 30} {
+		e.resize(w, 12)
+		if got := e.statusLine(); got != want {
+			t.Errorf("width %d: statusLine %q, want %q", w, got, want)
 		}
 	}
 }

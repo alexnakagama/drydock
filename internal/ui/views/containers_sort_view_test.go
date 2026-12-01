@@ -108,7 +108,7 @@ func TestContainersSortCycle(t *testing.T) {
 	e := newEnv(t, f, 200, 30)
 	e.settle()
 	v := e.root()
-	if ft := e.footer(); !strings.Contains(ft, "t stats  o sort cpu") {
+	if ft := e.footer(); !strings.Contains(ft, " t  stats   o  sort cpu") {
 		t.Errorf("startup footer %q, want t stats then o sort cpu", ft)
 	}
 	checkIndicators(t, "startup", v, "running")
@@ -125,7 +125,7 @@ func TestContainersSortCycle(t *testing.T) {
 	if got, want := e.headerTitles(), []string{"NAME", "IMAGE", "STATUS", "CPU", "MEM"}; !slices.Equal(got, want) {
 		t.Errorf("columns %q, want %q", got, want)
 	}
-	if ft := e.footer(); !strings.Contains(ft, "t ports  o sort mem") {
+	if ft := e.footer(); !strings.Contains(ft, " t  ports   o  sort mem") {
 		t.Errorf("CPU footer %q, want t ports then o sort mem", ft)
 	}
 	if h := e.header(); !strings.Contains(h, "[stats] [sort cpu]") {
@@ -142,7 +142,7 @@ func TestContainersSortCycle(t *testing.T) {
 		t.Fatalf("after o o: sort %v stats %v, want MEM with stats on", e.prefs.Sort, e.prefs.Stats)
 	}
 	e.waitOrder("MEM order", "web", "db", "frozen")
-	if ft := e.footer(); !strings.Contains(ft, "o sort name") {
+	if ft := e.footer(); !strings.Contains(ft, " o  sort name") {
 		t.Errorf("MEM footer %q, want o sort name", ft)
 	}
 	checkIndicators(t, "MEM", v, "running", "stats", "sort mem")
@@ -153,7 +153,7 @@ func TestContainersSortCycle(t *testing.T) {
 		t.Fatalf("after o o o: sort %v stats %v/%v, want name with stats on", e.prefs.Sort, e.prefs.Stats, v.statsCols)
 	}
 	e.waitOrder("name order", "db", "frozen", "web")
-	if ft := e.footer(); !strings.Contains(ft, "t ports  o sort cpu") {
+	if ft := e.footer(); !strings.Contains(ft, " t  ports   o  sort cpu") {
 		t.Errorf("name footer %q, want t ports then o sort cpu", ft)
 	}
 	checkIndicators(t, "name with stats", v, "running", "stats")
@@ -200,7 +200,7 @@ func TestContainersSortResetByStatsOff(t *testing.T) {
 		t.Errorf("rows %q after t, want name order %q", got, want)
 	}
 	checkIndicators(t, "stats off", e.root(), "running")
-	if ft := e.footer(); !strings.Contains(ft, "t stats  o sort cpu") {
+	if ft := e.footer(); !strings.Contains(ft, " t  stats   o  sort cpu") {
 		t.Errorf("footer %q, want t stats then o sort cpu", ft)
 	}
 	e.waitStreams(0)

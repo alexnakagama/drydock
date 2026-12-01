@@ -290,13 +290,51 @@ func (e *env) lines() []string { return strings.Split(e.screen(), "\n") }
 
 func (e *env) header() string { return strings.TrimSpace(e.lines()[0]) }
 
+// statusLine returns the footer line's status area: its left part, with
+// the right group stripped, while it shows a status (or the command bar's
+// input), and "" while it shows the view's hints or nothing. The left part
+// starts at the line's second cell; a view hint starts there with its
+// keycap's padding, while a status starts with a visible character.
 func (e *env) statusLine() string {
 	ls := e.lines()
-	if len(ls) < 2 {
+	if len(ls) == 0 {
 		return ""
 	}
-	return strings.TrimSpace(ls[len(ls)-2])
+	l := strings.TrimRight(ls[len(ls)-1], " ")
+	if r := []rune(l); len(r) < 2 || r[1] == ' ' {
+		return ""
+	}
+	for _, g := range footerRightGroups {
+		if rest, ok := strings.CutSuffix(l, g); ok {
+			l = rest
+			break
+		}
+	}
+	return strings.TrimSpace(l)
 }
+
+// footerRightGroups lists, longest first, the plain texts the footer's right
+// group can show: the global hints (with `? help` or `? more`, after
+// `: command` and then `q quit` are dropped), the input keys and the help
+// overlay's keys. It mirrors the ui package's list, which is built from the
+// code (this package cannot import ui's test helpers);
+// TestHarnessStatusLine fails if a label drifts from it.
+var footerRightGroups = func() []string {
+	hint := func(k, d string) string { return " " + k + "  " + d }
+	var out []string
+	add := func(hs ...string) { out = append(out, strings.Join(hs, "  ")) }
+	cmd, quit := hint(":", "command"), hint("q", "quit")
+	for _, help := range []string{hint("?", "help"), hint("?", "more")} {
+		add(cmd, help, quit)
+		add(help, quit)
+		add(help)
+	}
+	add(hint("enter", "apply"), hint("esc", "cancel"))
+	add(hint("esc", "cancel"))
+	add(hint("?", "help"), hint("esc", "close"))
+	slices.SortStableFunc(out, func(a, b string) int { return len(b) - len(a) })
+	return out
+}()
 
 // Frame and rule thresholds, as the root model applies them: the rule
 // below the tabs from 12 lines, which becomes the frame's top edge on
@@ -320,7 +358,7 @@ func unframed(ls []string) []string {
 		return ls
 	}
 	out := slices.Clone(ls)
-	for i := 3; i < len(out)-3; i++ {
+	for i := 3; i < len(out)-2; i++ {
 		r := []rune(out[i])
 		if len(r) >= 2 {
 			out[i] = string(r[1 : len(r)-1])
@@ -331,14 +369,14 @@ func unframed(ls []string) []string {
 
 // content returns the lines of the content area (between the header, the
 // resource tab strip, the rule below it or the frame's top edge, and the
-// status line or the frame's bottom edge), right-trimmed and without the
+// footer line or the frame's bottom edge), right-trimmed and without the
 // frame's sides.
 func (e *env) content() []string {
 	ls := unframed(e.lines())
-	first, last := 1, len(ls)-2
+	first, last := 1, len(ls)-1
 	switch {
 	case framed(ls):
-		first, last = 3, len(ls)-3
+		first, last = 3, len(ls)-2
 	case len(ls) >= envMinRuleHeight:
 		first = 3
 	case len(ls) >= envMinTabsHeight:
@@ -376,7 +414,7 @@ func (e *env) rowOf(name string) string {
 	return ""
 }
 
-// waitStatus waits until the status line contains s.
+// waitStatus waits until the status area contains s.
 func (e *env) waitStatus(s string) {
 	e.t.Helper()
 	e.until("status "+s, func() bool { return strings.Contains(e.statusLine(), s) })

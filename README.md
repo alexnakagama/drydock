@@ -239,14 +239,26 @@ a log search is active, every match on the shown lines is highlighted and
 underlined, so matches stay visible without color. Coloring never changes the
 text shown, line widths or horizontal scrolling.
 
-The footer shows only the keys that apply to the selected row, most
-important first. For example, `x shell` appears only on a running container,
-and `s` reads `stop` on a running container, `start` on an exited or created
-one, and is hidden otherwise. When the hints do not fit the terminal width,
-the footer leaves out `: command` and `q quit`, replaces `? help` with
-`? more`, and drops view hints from the end until the rest fits. `?` always
-lists every key of the current view, with the ones that do not apply right
-now dimmed.
+The footer line holds the current view's key hints at the left and the
+global keys (`: command`, `? help`, `q quit`) at the right. Each key is drawn
+as a keycap: padded by one cell on a subtle background, followed by its
+description. The view's hints are only the keys that apply to the selected
+row, most important first. For example, `x shell` appears only on a running
+container, and `s` reads `stop` on a running container, `start` on an exited
+or created one, and is hidden otherwise. When the hints do not fit the
+terminal width, the view's hints are dropped from the end until the rest
+fits, and `? help` reads `? more`; the global keys stay. On very narrow
+terminals `: command` is left out first, then `q quit`. No hint is ever cut
+in the middle. `?` always lists every key of the current view, with the ones
+that do not apply right now dimmed.
+
+Status messages (an error, the progress of a long action such as a pull, a
+success message, or why the engine is unreachable) are shown in the status
+area at the left of the footer line, in place of the view's hints, until
+they expire. The global keys stay at the right while the message fits beside
+them; a longer message takes the whole line. While the command bar is open,
+its input takes the left of the footer line, with the `enter` and `esc` keys
+at the right.
 
 In a containers view, `p` reads `pause` on a running container and `unpause`
 on a paused one, and is hidden for any other state or when nothing is
@@ -320,7 +332,7 @@ stopped containers. `s` stops the project's running service containers or,
 when none is running, starts its created and exited ones; `r` restarts every
 service container that is not paused. Paused containers are never touched;
 press `p` on the container to unpause it first. The containers are acted on
-in parallel, without confirmation; when some fail, the status line names them
+in parallel, without confirmation; when some fail, the status area names them
 and shows the first error. Start only starts containers that already exist:
 unlike `docker compose up`, it does not create services whose containers were
 removed, and it does not follow `depends_on` ordering.
@@ -401,7 +413,7 @@ untagged because other references remain, and the volumes and networks
 that are in use and that the engine will refuse to remove. Each row is
 removed with the same checks as a single delete. When every tag of an image
 is marked, the image itself is removed. A bulk action carries on past
-failures: the status line counts the outcomes, names the failed rows and
+failures: the status area counts the outcomes, names the failed rows and
 shows the first error, and a row another client removed meanwhile counts
 as already gone. Marks are kept after an action, so you can stop marked
 containers and then delete them.
@@ -494,11 +506,11 @@ quit, drydock waits up to 2 seconds for a save still in progress.
 Problems with the file never stop drydock. When it is not a regular file,
 cannot be read, is larger than 64 KiB, is not valid, or was written by a newer
 drydock, drydock starts with the defaults and shows `saved settings ignored`
-with the file's path in the status line. An ignored file is replaced by the
+with the file's path in the status area. An ignored file is replaced by the
 next change, except one written by a newer drydock, which is never
 overwritten: changes then last only until you quit. A setting with a value
 this version does not know takes its default, without a warning. When a save
-fails, for example because the directory is read-only, the status line shows
+fails, for example because the directory is read-only, the status area shows
 `settings not saved` and the reason once per session; the setting still
 applies until you quit, and later changes are still saved when possible.
 

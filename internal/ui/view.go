@@ -247,12 +247,12 @@ func Prompt(title, placeholder string, onSubmit func(string) tea.Cmd) tea.Cmd {
 // open. It is meant for commands that take over the screen, such as
 // tea.ExecProcess, and that were decided asynchronously: if the user has
 // moved on meanwhile (opened another view or a dialog), cmd is not run and
-// the status line shows dropped as an error instead.
+// the status area shows dropped as an error instead.
 func Foreground(cmd tea.Cmd, dropped string) tea.Cmd {
 	return func() tea.Msg { return foregroundMsg{cmd: cmd, dropped: dropped} }
 }
 
-// Track returns a command that runs cmd while the status line shows an
+// Track returns a command that runs cmd while the status area shows an
 // in-progress indicator labelled text. The indicator is removed when cmd
 // returns, and cmd's message is then delivered as usual. cmd should be a
 // single blocking command: if it returns a batch, the indicator is removed

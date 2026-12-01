@@ -428,7 +428,7 @@ func TestBulkDeleteFooterHints(t *testing.T) {
 		if got := findHelp(t, e.volumesView().KeyHelp(), "d").Help().Desc; got != "delete 5" {
 			t.Errorf("d hint %q, want delete 5", got)
 		}
-		if f := e.footer(); !strings.Contains(f, "d delete 5") {
+		if f := e.footer(); !strings.Contains(f, " d  delete 5") {
 			t.Errorf("footer %q lacks d delete 5", f)
 		}
 	})
