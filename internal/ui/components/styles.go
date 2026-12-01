@@ -106,8 +106,10 @@ type StyleSet struct {
 	ConfirmDialog lipgloss.Style // Dialog for a destructive action
 	DialogTitle   lipgloss.Style
 	DialogHint    lipgloss.Style
-	HelpKey       lipgloss.Style
-	HelpSection   lipgloss.Style
+	DialogBorder  lipgloss.Style // the help dialog's hand-drawn edges and sides, in Dialog's border color
+	HelpKeyDim    lipgloss.Style // a key that does not apply: padded like FooterKey, muted, no background
+	HelpSection   lipgloss.Style // a help section's title, drawn on its HelpRule
+	HelpRule      lipgloss.Style // the rule a help section's title sits on
 	InputPrompt   lipgloss.Style
 
 	// Inspection JSON tokens (see SpanKind).
@@ -176,8 +178,10 @@ func NewStyles(dark bool) StyleSet {
 		ConfirmDialog: dialog.BorderForeground(p.error),
 		DialogTitle:   lipgloss.NewStyle().Bold(true),
 		DialogHint:    lipgloss.NewStyle().Foreground(p.muted),
-		HelpKey:       lipgloss.NewStyle().Bold(true).Foreground(p.accent),
-		HelpSection:   lipgloss.NewStyle().Bold(true).Underline(true),
+		DialogBorder:  lipgloss.NewStyle().Foreground(p.accent),
+		HelpKeyDim:    lipgloss.NewStyle().Foreground(p.muted).Padding(0, 1),
+		HelpSection:   lipgloss.NewStyle().Bold(true).Foreground(p.accent),
+		HelpRule:      lipgloss.NewStyle().Foreground(p.muted),
 		InputPrompt:   lipgloss.NewStyle().Bold(true).Foreground(p.accent),
 
 		JSONKey:    lipgloss.NewStyle().Foreground(p.accent),

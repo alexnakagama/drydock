@@ -9,7 +9,7 @@
 
 ## 2. Styles
 
-- [ ] 2.1 In `internal/ui/components/styles.go`, remove `HelpKey`, add `HelpKeyDim`, `HelpRule` and `DialogBorder`, and change `HelpSection` (D6). Verify with `styles_test.go`: in both palettes, `ansi.Strip(HelpKeyDim.Render("x")) == " x "`, `HelpKeyDim` has no background, and `go build ./...` passes once the help code is updated in group 3.
+- [x] 2.1 In `internal/ui/components/styles.go`, remove `HelpKey`, add `HelpKeyDim`, `HelpRule` and `DialogBorder`, and change `HelpSection` (D6). Verify with `styles_test.go`: in both palettes, `ansi.Strip(HelpKeyDim.Render("x")) == " x "`, `HelpKeyDim` has no background, and `go build ./...` passes once the help code is updated in group 3.
 
 ## 3. Help overlay
 
