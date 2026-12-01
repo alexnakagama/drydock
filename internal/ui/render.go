@@ -225,60 +225,88 @@ func (m *Model) frameTop() string {
 	return frameTop(m.width, strings.Join(parts, " > "), m.positionText())
 }
 
-// frameTopMinTitle is the narrowest title frameTop shows; with less room
-// the title and the spaces around it are left out.
+// frameTopMinTitle is the narrowest title an edge (see edgeLine) shows;
+// with less room the title and the spaces around it are left out.
 const frameTopMinTitle = 2
 
 // frameTop lays out a frame's top edge, exactly width cells wide, as
-// `╭─ title ──── pos ─╮`. title and pos are plain text; either may be
-// empty, and then it is left out with the spaces around it. The position
-// wins: it is shown in full and the title gets what is left, shortened
-// with an ellipsis, or is left out with less than frameTopMinTitle cells.
-// A position too wide for the edge itself is shortened too. Below 4 cells
-// (no room for the corners and a dash each) the edge is only dashes.
+// `╭─ title ──── pos ─╮`, in the frame's styles. See edgeLine.
 func frameTop(width int, title, pos string) string {
 	st := components.Styles
+	return edgeLine(width, "╭", "╮", title, pos, false, st.FrameBorder, st.FrameTitle)
+}
+
+// edgeLine lays out one horizontal edge of a box, exactly width cells wide,
+// as `L─ title ──── right ─R`, where left and right are the edge's corners
+// ("╭" and "╮", or "╰" and "╯"), each one cell wide. The dashes and corners
+// are drawn in border, and title in titleStyle.
+//
+// title and rightText are either empty, and then left out with the spaces
+// around them, or text. title is plain text. rightText is plain text drawn
+// in the Position style, unless rightRendered is set: then it is already
+// styled, and it is never shortened or restyled, but left out whole when it
+// does not fit. The right text wins: it is shown and the title gets what is
+// left, shortened with an ellipsis, or is left out with less than
+// frameTopMinTitle cells. A plain right text too wide for the edge itself is
+// shortened too. Below 4 cells (no room for the corners and a dash each) the
+// edge is only dashes.
+//
+// Plain text must already be safe to render (see components.Clean).
+func edgeLine(width int, left, right, title, rightText string, rightRendered bool, border, titleStyle lipgloss.Style) string {
 	if width < 4 {
-		return st.FrameBorder.Render(strings.Repeat("─", max(width, 0)))
+		return border.Render(strings.Repeat("─", max(width, 0)))
 	}
-	// The corners with one dash each take 4 cells, and pos the spaces
-	// around it.
-	// Truncate returns "" when not even one cell is left.
-	pos = components.Truncate(pos, width-4-2)
-	right := "─╮"
-	if pos != "" {
-		right = " " + pos + " ─╮"
+	// The corners with one dash each take 4 cells, and the right text the
+	// spaces around it.
+	room := width - 4 - 2
+	if rightRendered {
+		if ansi.StringWidth(rightText) > room {
+			rightText = ""
+		}
+	} else {
+		// Truncate returns "" when not even one cell is left.
+		rightText = components.Truncate(rightText, room)
 	}
-	// The title needs its 2 spaces and at least one dash before the
-	// position or the corner.
-	avail := width - 2 - ansi.StringWidth(right) - 2 - 1
+	rightW := 2 // "─R"
+	if rightText != "" {
+		rightW += 1 + ansi.StringWidth(rightText) + 1
+	}
+	// The title needs its 2 spaces and at least one dash before the right
+	// text or the corner.
+	avail := width - 2 - rightW - 2 - 1
 	if title != "" && avail >= frameTopMinTitle {
 		title = components.Truncate(title, avail)
 	} else {
 		title = ""
 	}
-	left := "╭─"
+	head := left + "─"
 	if title != "" {
-		left += " "
+		head += " "
 	}
-	fill := width - ansi.StringWidth(left) - ansi.StringWidth(title) - ansi.StringWidth(right)
+	fill := width - ansi.StringWidth(head) - ansi.StringWidth(title) - rightW
 	if title != "" {
 		fill-- // the space after the title
 	}
 	var b strings.Builder
-	b.WriteString(st.FrameBorder.Render(left))
+	b.WriteString(border.Render(head))
 	if title != "" {
-		b.WriteString(st.FrameTitle.Render(title))
-		b.WriteString(st.FrameBorder.Render(" " + strings.Repeat("─", max(fill, 0))))
+		b.WriteString(titleStyle.Render(title))
+		b.WriteString(border.Render(" " + strings.Repeat("─", max(fill, 0))))
 	} else {
-		b.WriteString(st.FrameBorder.Render(strings.Repeat("─", max(fill, 0))))
+		b.WriteString(border.Render(strings.Repeat("─", max(fill, 0))))
 	}
-	if pos != "" {
-		b.WriteString(st.FrameBorder.Render(" "))
-		b.WriteString(st.Position.Render(pos))
-		b.WriteString(st.FrameBorder.Render(" ─╮"))
+	if rightText != "" {
+		b.WriteString(border.Render(" "))
+		if rightRendered {
+			// A full reset keeps the pre-styled text's attributes from
+			// reaching the corner.
+			b.WriteString(rightText + ansi.ResetStyle)
+		} else {
+			b.WriteString(components.Styles.Position.Render(rightText))
+		}
+		b.WriteString(border.Render(" ─" + right))
 	} else {
-		b.WriteString(st.FrameBorder.Render("─╮"))
+		b.WriteString(border.Render("─" + right))
 	}
 	return b.String()
 }
@@ -770,70 +798,331 @@ func (m *Model) overlayView() string {
 	return ""
 }
 
-// helpKeyWidth is the width of the help overlay's key column.
-const helpKeyWidth = 10
+// helpEntry is one key of the help overlay. key and desc are Clean text.
+type helpEntry struct {
+	key, desc string
+	enabled   bool // false draws the entry dimmed: its action does not apply now
+}
 
-func (m *Model) helpView() string {
-	st := components.Styles
-	// Bindings whose action does not apply right now are listed dimmed.
-	section := func(title string, bs []key.Binding) []string {
-		out := []string{st.HelpSection.Render(title)}
-		for _, b := range bs {
-			h := b.Help()
-			if h.Key == "" {
-				continue
-			}
-			k, desc := components.Fit(components.Clean(h.Key), helpKeyWidth), components.Clean(h.Desc)
-			if b.Enabled() {
-				out = append(out, st.HelpKey.Render(k)+" "+desc)
-			} else {
-				out = append(out, st.FooterDesc.Render(k)+" "+st.FooterDesc.Render(desc))
-			}
-		}
-		return out
-	}
+// helpSection is one titled group of keys in the help overlay.
+type helpSection struct {
+	title   string
+	entries []helpEntry
+}
+
+// helpSections returns the help overlay's sections, in order: Global, the
+// view's actions (titled with the view's name), Toggles, Marking (for a
+// Marker) and Navigation. The view's bindings are sorted into sections by
+// keys.KindOf, keeping their KeyHelp order. A Positioner's Navigation also
+// lists every keys.ListNavigation binding whose keys the view does not
+// already report. Bindings without help text are skipped, and sections
+// with no entries are left out.
+func (m *Model) helpSections() []helpSection {
+	top := m.top()
 	viewName := "View"
-	if crumbs := m.top().Crumbs(); len(crumbs) > 0 {
+	if crumbs := top.Crumbs(); len(crumbs) > 0 {
 		viewName = capitalize(components.Truncate(components.Clean(crumbs[len(crumbs)-1]), 30))
 	}
-	global := section("Global", keys.Global.Bindings())
-	var view []string
-	vk := m.top().KeyHelp()
-	if _, ok := m.top().(Marker); ok {
+	vk := top.KeyHelp()
+	var actions, toggles, nav []key.Binding
+	for _, b := range vk {
+		switch keys.KindOf(b) {
+		case keys.KindToggle:
+			toggles = append(toggles, b)
+		case keys.KindNavigation:
+			nav = append(nav, b)
+		default:
+			actions = append(actions, b)
+		}
+	}
+	var marking []key.Binding
+	if _, ok := top.(Marker); ok {
 		// The marking keys always apply, so they are never dimmed. They are
 		// added here rather than in KeyHelp so the footer never shows them.
 		mark, markAll := keys.Mark, keys.MarkAll
 		mark.SetEnabled(true)
 		markAll.SetEnabled(true)
-		vk = slices.Concat(vk, []key.Binding{mark, markAll})
+		marking = []key.Binding{mark, markAll}
 	}
-	if len(vk) > 0 {
-		view = section(viewName, vk)
-	}
-	// No blank line before the hint, so the help stays as short as it can.
-	hint := st.DialogHint.Render("? or esc to close")
-
-	lines := global
-	if len(view) > 0 {
-		lines = slices.Concat(global, []string{""}, view)
-		// The sections are stacked when they fit the body (the content
-		// area with the frame or the rule) and side by side when only that
-		// fits, so a long view section is not cut at 80x24.
-		ch := m.bodyHeight()
-		fw, fh := st.Dialog.GetHorizontalFrameSize(), st.Dialog.GetVerticalFrameSize()
-		left := lipgloss.NewStyle().PaddingRight(helpColumnGap).Render(strings.Join(global, "\n"))
-		side := lipgloss.JoinHorizontal(lipgloss.Top, left, strings.Join(view, "\n"))
-		if len(lines)+1+fh > ch && lipgloss.Width(side)+fw <= m.width {
-			lines = strings.Split(side, "\n")
+	if _, ok := top.(Positioner); ok {
+		// List views accept the list navigation keys without reporting
+		// them. A key list the view does report (such as G, which the logs
+		// view reports as follow) is not listed again.
+		for _, b := range keys.ListNavigation() {
+			reported := slices.ContainsFunc(vk, func(o key.Binding) bool { return slices.Equal(o.Keys(), b.Keys()) })
+			if !reported {
+				nav = append(nav, b)
+			}
 		}
 	}
-	lines = append(lines, hint)
-	return st.Dialog.Render(strings.Join(lines, "\n"))
+
+	var secs []helpSection
+	for _, s := range []struct {
+		title string
+		bs    []key.Binding
+	}{
+		{"Global", keys.Global.Bindings()},
+		{viewName, actions},
+		{"Toggles", toggles},
+		{"Marking", marking},
+		{"Navigation", nav},
+	} {
+		sec := helpSection{title: s.title}
+		for _, b := range s.bs {
+			h := b.Help()
+			if h.Key == "" {
+				continue
+			}
+			sec.entries = append(sec.entries, helpEntry{
+				key:     components.Clean(h.Key),
+				desc:    components.Clean(h.Desc),
+				enabled: b.Enabled(),
+			})
+		}
+		if len(sec.entries) > 0 {
+			secs = append(secs, sec)
+		}
+	}
+	return secs
 }
 
-// helpColumnGap is the space between the help overlay's sections when they
-// are side by side.
+// helpColumnGap is the space between two columns of the help overlay.
 const helpColumnGap = 4
+
+// helpColumnHeight is the number of lines secs take stacked in one column,
+// with a blank line between sections.
+func helpColumnHeight(secs []helpSection) int {
+	h := max(len(secs)-1, 0)
+	for _, s := range secs {
+		h += 1 + len(s.entries) // the title line and one line per entry
+	}
+	return h
+}
+
+// renderColumn renders secs stacked in one column, with a blank line
+// between sections, and returns its lines and its width in cells. Every
+// entry is its key as a keycap (FooterKey, or HelpKeyDim when dimmed),
+// filled to the column's key width, a space and its description, so the
+// descriptions of every section in the column start at the same cell. Each
+// section starts with its title on a rule, `── Title ─…`, as wide as the
+// column.
+func renderColumn(secs []helpSection) (lines []string, width int) {
+	st := components.Styles
+	keyW := 0
+	for _, s := range secs {
+		for _, e := range s.entries {
+			keyW = max(keyW, ansi.StringWidth(e.key))
+		}
+	}
+	kw := keyW + 2 // the keycap's padding
+	for _, s := range secs {
+		width = max(width, 3+ansi.StringWidth(s.title)+2) // `── T ─`
+		for _, e := range s.entries {
+			width = max(width, kw+1+ansi.StringWidth(e.desc))
+		}
+	}
+	lines = make([]string, 0, helpColumnHeight(secs))
+	for i, s := range secs {
+		if i > 0 {
+			lines = append(lines, "")
+		}
+		dashes := width - 3 - ansi.StringWidth(s.title) - 1
+		lines = append(lines, st.HelpRule.Render("── ")+st.HelpSection.Render(s.title)+
+			st.HelpRule.Render(" "+strings.Repeat("─", max(dashes, 1))))
+		for _, e := range s.entries {
+			fill := strings.Repeat(" ", kw-ansi.StringWidth(e.key)-2+1)
+			if e.enabled {
+				lines = append(lines, st.FooterKey.Render(e.key)+fill+e.desc)
+			} else {
+				lines = append(lines, st.HelpKeyDim.Render(e.key)+fill+st.FooterDesc.Render(e.desc))
+			}
+		}
+	}
+	return lines, width
+}
+
+// helpSplits returns every way to split k sections into exactly n
+// contiguous, non-empty runs, each as the indexes where its runs after the
+// first start, in increasing order. With k at most 5 there are at most 16
+// splits in all.
+func helpSplits(k, n int) [][]int {
+	if n < 1 || n > k {
+		return nil
+	}
+	var out [][]int
+	var rec func(from, left int, acc []int)
+	rec = func(from, left int, acc []int) {
+		if left == 0 {
+			out = append(out, slices.Clone(acc))
+			return
+		}
+		// Leave room for the runs still to start after this one.
+		for i := from; i <= k-left; i++ {
+			rec(i+1, left-1, append(acc, i))
+		}
+	}
+	rec(1, n-1, nil)
+	return out
+}
+
+// helpRuns cuts secs at the starts of a split (see helpSplits).
+func helpRuns(secs []helpSection, starts []int) [][]helpSection {
+	runs := make([][]helpSection, 0, len(starts)+1)
+	prev := 0
+	for _, s := range starts {
+		runs = append(runs, secs[prev:s])
+		prev = s
+	}
+	return append(runs, secs[prev:])
+}
+
+// layoutHelp lays out secs in columns, in order and never splitting a
+// section, and returns the help dialog's inner lines (inside its border and
+// padding). It uses the fewest columns for which some split fits a dialog
+// of maxW x maxH cells; if no split fits the height, the lowest split that
+// fits maxW, fewer columns on a tie; if none fits the width either, one
+// column. Column widths depend on which sections share a column, so every
+// split is tried, not only the lowest one per column count; with at most 5
+// sections there are at most 16. Of equally good splits, the one with the
+// latest breaks wins, so the left columns are the fuller ones. The lines are
+// not cut to maxW: the dialog fits them to its width.
+func layoutHelp(secs []helpSection, maxW, maxH int) []string {
+	if len(secs) == 0 {
+		return nil
+	}
+	type candidate struct {
+		cols   [][]helpSection
+		n      int // columns
+		height int // the tallest column, in lines
+		w, h   int // the dialog's size
+	}
+	// In column order, and within a column count with earlier breaks first
+	// (see helpSplits).
+	var cands []candidate
+	for n := 1; n <= len(secs); n++ {
+		for _, starts := range helpSplits(len(secs), n) {
+			c := candidate{cols: helpRuns(secs, starts), n: n}
+			for _, col := range c.cols {
+				c.height = max(c.height, helpColumnHeight(col))
+				_, w := renderColumn(col)
+				c.w += w
+			}
+			c.w += helpColumnGap*(n-1) + 4 // the gaps, the sides and their padding
+			c.h = c.height + 2             // the top and bottom edges
+			cands = append(cands, c)
+		}
+	}
+	// pick returns the index of the best candidate that ok accepts: fewer
+	// columns, then lower, then the latest breaks; or -1.
+	pick := func(ok func(candidate) bool) int {
+		best := -1
+		for i, c := range cands {
+			if !ok(c) {
+				continue
+			}
+			// cands is in column order with earlier breaks first, so <=
+			// on the height keeps the latest of equally good splits.
+			if best < 0 || c.n == cands[best].n && c.height <= cands[best].height {
+				best = i
+			}
+		}
+		return best
+	}
+	best := pick(func(c candidate) bool { return c.w <= maxW && c.h <= maxH })
+	if best < 0 {
+		// The lowest that fits the width, fewer columns on a tie.
+		for i, c := range cands {
+			if c.w > maxW {
+				continue
+			}
+			if best < 0 || c.height < cands[best].height ||
+				c.height == cands[best].height && c.n == cands[best].n {
+				best = i
+			}
+		}
+	}
+	if best < 0 {
+		best = 0 // one column: the only split with n == 1
+	}
+	c := cands[best]
+	cols := make([][]string, len(c.cols))
+	widths := make([]int, len(c.cols))
+	for i, col := range c.cols {
+		cols[i], widths[i] = renderColumn(col)
+	}
+	return joinHelpColumns(cols, widths, c.height)
+}
+
+// joinHelpColumns puts the columns side by side, height lines tall, each
+// column padded to its width and followed by helpColumnGap spaces except the
+// last. Every line ends with a full reset, so no style reaches the next
+// column.
+func joinHelpColumns(cols [][]string, widths []int, height int) []string {
+	out := make([]string, height)
+	for i := range out {
+		var b strings.Builder
+		for c, col := range cols {
+			l := ""
+			if i < len(col) {
+				l = col[i]
+			}
+			w := widths[c]
+			if c < len(cols)-1 {
+				w += helpColumnGap
+			}
+			b.WriteString(components.Fit(l, w))
+			b.WriteString(ansi.ResetStyle)
+		}
+		out[i] = b.String()
+	}
+	return out
+}
+
+// helpView renders the help overlay for the top view, sized for the
+// terminal's width and the body's height (see helpDialog).
+func (m *Model) helpView() string {
+	return helpDialog(m.helpSections(), m.width, m.bodyHeight())
+}
+
+// helpDialog renders secs in columns (see layoutHelp) in a box drawn in the
+// DialogBorder style, with the title "help" on its top edge and the close
+// keys on its bottom edge. Every line is at most maxW cells; a dialog taller
+// than maxH is clipped by place. With no room for the border (maxW < 4 or
+// maxH < 2), it is the bare sections, each line cut to maxW.
+func helpDialog(secs []helpSection, maxW, maxH int) string {
+	st := components.Styles
+	if maxW < 4 || maxH < 2 {
+		lines, _ := renderColumn(secs)
+		for i, l := range lines {
+			// The reset matches the boxed lines: no style reaches past
+			// the cut.
+			lines[i] = components.Fit(l, max(maxW, 0)) + ansi.ResetStyle
+		}
+		return strings.Join(lines, "\n")
+	}
+	inner := layoutHelp(secs, maxW, maxH)
+	innerW := 0
+	for _, l := range inner {
+		innerW = max(innerW, ansi.StringWidth(l))
+	}
+	w := min(innerW+4, maxW)
+	side := st.DialogBorder.Render("│")
+	out := make([]string, 0, len(inner)+2)
+	out = append(out, edgeLine(w, "╭", "╮", "help", "", false, st.DialogBorder, st.FrameTitle))
+	for _, l := range inner {
+		out = append(out, side+" "+components.Fit(l, w-4)+ansi.ResetStyle+" "+side)
+	}
+	out = append(out, edgeLine(w, "╰", "╯", "", helpCloseHint(), true, st.DialogBorder, st.FrameTitle))
+	return strings.Join(out, "\n")
+}
+
+// helpCloseHint is the help dialog's bottom-edge hint: the keys that close
+// it, as keycaps, and "close".
+func helpCloseHint() string {
+	st := components.Styles
+	return st.FooterKey.Render(keys.Global.Help.Help().Key) + " " +
+		st.FooterKey.Render(keys.Global.Back.Help().Key) + " " + st.FooterDesc.Render("close")
+}
 
 // place draws dialog centred over content, which is width x height cells.
 // A dialog larger than the area is clipped.

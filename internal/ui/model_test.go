@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -2505,11 +2506,13 @@ func TestHelpDimsDisabledKeys(t *testing.T) {
 	m.Update(uitest.KeyPress("j")) // worker: shell does not apply
 	m.Update(uitest.KeyPress("?"))
 	help := m.helpView()
-	dimmed := st.FooterDesc.Render(components.Fit("x", helpKeyWidth)) + " " + st.FooterDesc.Render("shell")
-	if !strings.Contains(help, dimmed) {
+	// The fill between a keycap and its description depends on the
+	// column's widest key, so only its presence is checked.
+	dimmed := regexp.MustCompile(regexp.QuoteMeta(st.HelpKeyDim.Render("x")) + " +" + regexp.QuoteMeta(st.FooterDesc.Render("shell")))
+	if !dimmed.MatchString(help) {
 		t.Errorf("help does not list x shell dimmed:\n%q", help)
 	}
-	if enabled := st.HelpKey.Render(components.Fit("l", helpKeyWidth)) + " logs"; !strings.Contains(help, enabled) {
+	if enabled := regexp.MustCompile(regexp.QuoteMeta(st.FooterKey.Render("l")) + " +logs"); !enabled.MatchString(help) {
 		t.Errorf("help does not list l logs as enabled:\n%q", help)
 	}
 	if strings.Contains(m.footerView(), "shell") {
@@ -2517,7 +2520,7 @@ func TestHelpDimsDisabledKeys(t *testing.T) {
 	}
 	m.Update(uitest.KeyPress("esc"))
 	m.Update(uitest.KeyPress("k")) // web: shell applies
-	if !strings.Contains(m.helpView(), st.HelpKey.Render(components.Fit("x", helpKeyWidth))+" shell") {
+	if !regexp.MustCompile(regexp.QuoteMeta(st.FooterKey.Render("x")) + " +shell").MatchString(m.helpView()) {
 		t.Error("help does not list x shell as enabled on a running row")
 	}
 }
@@ -2526,7 +2529,7 @@ func TestHelpListsSwitchKeysOnce(t *testing.T) {
 	h := newHarness(t)
 	h.press("?")
 	s := h.screen()
-	if !strings.Contains(s, "1-5/tab    switch resource") {
+	if !regexp.MustCompile(`1-5/tab +switch resource`).MatchString(s) {
 		t.Errorf("help lacks the full switch entry:\n%s", s)
 	}
 	for _, k := range []string{"shift+tab", "tab "} {
@@ -2534,7 +2537,7 @@ func TestHelpListsSwitchKeysOnce(t *testing.T) {
 			t.Errorf("help lists %q on its own:\n%s", k, s)
 		}
 	}
-	if !strings.Contains(s, "? or esc to close") {
+	if !strings.Contains(s, "close ─╯") {
 		t.Errorf("help lacks the close hint:\n%s", s)
 	}
 }
@@ -2943,17 +2946,18 @@ func TestHelpListsMarkingKeys(t *testing.T) {
 	m.Update(uitest.KeyPress("?"))
 	help := m.helpView()
 	for _, want := range []string{
-		st.HelpKey.Render(components.Fit("space", helpKeyWidth)) + " mark",
-		st.HelpKey.Render(components.Fit("ctrl+a", helpKeyWidth)) + " mark all",
+		regexp.QuoteMeta(st.FooterKey.Render("space")) + " +mark",
+		regexp.QuoteMeta(st.FooterKey.Render("ctrl+a")) + " +mark all",
 	} {
-		if !strings.Contains(help, want) {
-			t.Errorf("help lacks %q, enabled:\n%q", ansi.Strip(want), help)
+		if !regexp.MustCompile(want).MatchString(help) {
+			t.Errorf("help lacks %q, enabled:\n%q", want, help)
 		}
 	}
-	// They come after the view's own keys, in the view section.
+	// They are in their own Marking section, after the view's own keys.
 	plain := ansi.Strip(help)
-	if i, j := strings.Index(plain, "delete"), strings.Index(plain, "space"); i < 0 || j < i {
-		t.Errorf("marking keys not after the view keys:\n%s", plain)
+	i, j, k := strings.Index(plain, "delete"), strings.Index(plain, "── Marking "), strings.Index(plain, "space")
+	if i < 0 || j < i || k < j {
+		t.Errorf("marking keys not in a Marking section after the view keys:\n%s", plain)
 	}
 	if strings.Contains(footer, "space") || strings.Contains(footer, "ctrl+a") || strings.Contains(footer, "mark") {
 		t.Errorf("footer shows a marking key: %q", ansi.Strip(footer))
@@ -2970,7 +2974,7 @@ func TestHelpMarkingKeysNeverDimmed(t *testing.T) {
 	keys.Mark.SetEnabled(false)
 	m, _ := markModel(t)
 	m.Update(uitest.KeyPress("?"))
-	if want := st.HelpKey.Render(components.Fit("space", helpKeyWidth)) + " mark"; !strings.Contains(m.helpView(), want) {
+	if want := regexp.QuoteMeta(st.FooterKey.Render("space")) + " +mark"; !regexp.MustCompile(want).MatchString(m.helpView()) {
 		t.Errorf("help lists space dimmed:\n%q", m.helpView())
 	}
 	if keys.Mark.Enabled() {
@@ -2996,10 +3000,14 @@ func TestHelpMarkerWithoutKeyHelp(t *testing.T) {
 	m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	m.Update(uitest.KeyPress("?"))
 	help := ansi.Strip(m.helpView())
-	for _, want := range []string{"Volumes", "space      mark", "ctrl+a     mark all"} {
-		if !strings.Contains(help, want) {
+	for _, want := range []string{`── Marking ─`, `space +mark`, `ctrl\+a +mark all`} {
+		if !regexp.MustCompile(want).MatchString(help) {
 			t.Errorf("help lacks %q:\n%s", want, help)
 		}
+	}
+	// With no keys of its own, the view's section is left out.
+	if strings.Contains(help, "Volumes") {
+		t.Errorf("help shows an empty Volumes section:\n%s", help)
 	}
 }
 
