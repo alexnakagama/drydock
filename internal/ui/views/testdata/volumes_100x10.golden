@@ -7,4 +7,4 @@
   shared                             local       /var/lib/docker/volumes/shared/_data              2
   tmp1                               local       /var/lib/docker/volumes/tmp1/_data                0
                                                                                                     
- i inspect  c create  d delete  / filter  P prune unused  : command  ? help  q quit                 
+  i  inspect   c  create   d  delete   /  filter   P  prune unused   :  command   ?  help   q  quit 

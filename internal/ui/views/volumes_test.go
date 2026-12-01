@@ -673,7 +673,7 @@ func TestVolumesBeforeLoad(t *testing.T) {
 func TestVolumesViewNeutralizesHostileText(t *testing.T) {
 	f := dockerfake.New()
 	// A name rejected by ValidateVolumeName still reaches the list,
-	// dialogs, crumbs and status line, so it must be rendered safely.
+	// dialogs, crumbs and status area, so it must be rendered safely.
 	hostile := "v1\x1b]52;c;cHduZWQ=\a\u202e\x1b[2J"
 	f.AddVolume(volume.Volume{Name: hostile, Driver: "evil\x1b[2J", Mountpoint: "/x\x1b]52;c;cHduZWQ=\a\u202e"})
 	f.AddVolume(volume.Volume{Name: "v2", Driver: "evil\x1b[2J"})

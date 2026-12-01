@@ -7,6 +7,6 @@
 │  dual                            bridge      local   172.21.0.0/16 +1         1                  │
 │  host                            host        local   -                        0                  │
 │  myapp_default                   bridge      local   172.20.0.0/16            2                  │
+│  none                            null        local   -                        0                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-                                                                                                    
- enter containers  i inspect  d delete  / filter  P prune unused  : command  ? help  q quit         
+  enter  containers   i  inspect   d  delete   /  filter             :  command   ?  more   q  quit 

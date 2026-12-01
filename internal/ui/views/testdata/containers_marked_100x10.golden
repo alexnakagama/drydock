@@ -7,4 +7,4 @@
                                                                                                     
                                                                                                     
                                                                                                     
- l logs  s stop 2  p pause 2  i inspect  r restart 2  d delete 3  a all/running  / filter  ? more   
+  l  logs   s  stop 2   p  pause 2   i  inspect   r  restart 2       :  command   ?  more   q  quit 

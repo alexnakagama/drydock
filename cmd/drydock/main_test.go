@@ -730,7 +730,7 @@ func TestStartWithSavedStats(t *testing.T) {
 }
 
 // TestStartWithMalformedSettings covers spec "Malformed file": defaults and
-// a warning naming the file in the status line.
+// a warning naming the file in the status area.
 func TestStartWithMalformedSettings(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -740,7 +740,7 @@ func TestStartWithMalformedSettings(t *testing.T) {
 	if strings.Contains(header, "stats") || !strings.Contains(header, "running") {
 		t.Errorf("header %q, want the defaults (running, no stats)", header)
 	}
-	// The status line is cut to the terminal width, and temporary paths can
+	// The status area is cut to the terminal width, and temporary paths can
 	// be long (macOS), so only the start of the path is checked here;
 	// TestLoadStartup checks the full warning text.
 	want := "✗ saved settings ignored (" + path[:min(len(path), 20)]

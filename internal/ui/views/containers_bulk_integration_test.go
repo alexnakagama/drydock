@@ -71,7 +71,7 @@ func TestIntegrationBulkStopDelete(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = svc.Close() })
-	// Wide enough for the outcome report on the status line.
+	// Wide enough for the outcome report on the status area.
 	e := newEnvOn(t, svc, nil, 200, 30)
 
 	state := func(n string) (container.ContainerState, bool) {

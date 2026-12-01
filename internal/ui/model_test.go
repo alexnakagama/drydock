@@ -274,10 +274,61 @@ func (h *harness) header() string {
 	return strings.TrimSpace(strings.SplitN(h.screen(), "\n", 2)[0])
 }
 
+// statusLine returns the footer line's status area: its left part, with
+// the right group stripped, while it shows a status (or the command bar's
+// input), and "" while it shows the view's hints or nothing. The left part
+// starts at the line's second cell; a view hint starts there with its
+// keycap's padding, while a status starts with a visible character.
 func (h *harness) statusLine() string {
 	lines := strings.Split(h.screen(), "\n")
-	return strings.TrimSpace(lines[len(lines)-2])
+	l := strings.TrimRight(lines[len(lines)-1], " ")
+	if r := []rune(l); len(r) < 2 || r[1] == ' ' {
+		return ""
+	}
+	for _, g := range footerRightGroups {
+		if rest, ok := strings.CutSuffix(l, g); ok {
+			l = rest
+			break
+		}
+	}
+	return strings.TrimSpace(l)
 }
+
+// footerRightGroups lists, longest first, the plain texts the footer's right
+// group can show, built from the groups footerView uses: every subset kept
+// as the group shrinks, with each hint in its plain or more form. The views
+// package's harness keeps a hand-written copy of this list (see
+// views/harness_test.go), checked against the screen there.
+var footerRightGroups = func() []string {
+	closeHelp := keys.Global.Back
+	closeHelp.SetHelp("esc", "close")
+	helpGroup := group(hintRank{b: keys.Global.Help, drop: 1}, hintRank{b: closeHelp, drop: 0})
+	seen := map[string]bool{}
+	var out []string
+	for _, g := range [][]footerHint{globalGroup(), inputGroup(), helpGroup} {
+		for avail := groupWidth(g); avail > 0; avail-- {
+			kept := fitGroup(g, avail)
+			if len(kept) == 0 {
+				break
+			}
+			for _, more := range []bool{false, true} {
+				texts := make([]string, len(kept))
+				for i, h := range kept {
+					texts[i] = h.text
+					if more && h.more != "" {
+						texts[i] = h.more
+					}
+				}
+				if s := ansi.Strip(strings.Join(texts, hintSep)); !seen[s] {
+					seen[s] = true
+					out = append(out, s)
+				}
+			}
+		}
+	}
+	slices.SortStableFunc(out, func(a, b string) int { return len(b) - len(a) })
+	return out
+}()
 
 func (h *harness) top() View { return h.m.top() }
 
@@ -361,7 +412,7 @@ func TestLayoutStartsOnContainers(t *testing.T) {
 	}
 	lines := strings.Split(h.screen(), "\n")
 	footer := lines[len(lines)-1]
-	for _, want := range []string{"l logs", "d delete", "/ filter", ": command", "? help", "q quit"} {
+	for _, want := range []string{" l  logs", " d  delete", " /  filter", " :  command", " ?  help", " q  quit"} {
 		if !strings.Contains(footer, want) {
 			t.Errorf("footer %q lacks %q", footer, want)
 		}
@@ -569,12 +620,12 @@ func TestFrameAndRule(t *testing.T) {
 		frame, rule       bool
 		contentW, content int
 	}{
-		{100, 30, true, false, 98, 30 - 6},                      // spec "Tall terminal"
-		{80, minRuleHeight, true, false, 78, minRuleHeight - 6}, // the smallest framed height
-		{minFrameWidth, 30, true, false, minFrameWidth - 2, 30 - 6},
-		{80, minRuleHeight - 1, false, false, 80, minRuleHeight - 1 - 4}, // spec "Short terminal"
-		{minFrameWidth - 1, 30, false, true, minFrameWidth - 1, 30 - 5},  // spec "Narrow terminal"
-		{30, 30, false, true, 30, 30 - 5},                                // spec "Tall, narrow terminal"
+		{100, 30, true, false, 98, 30 - 5},                      // spec "Tall terminal"
+		{80, minRuleHeight, true, false, 78, minRuleHeight - 5}, // the smallest framed height
+		{minFrameWidth, 30, true, false, minFrameWidth - 2, 30 - 5},
+		{80, minRuleHeight - 1, false, false, 80, minRuleHeight - 1 - 3}, // spec "Short terminal"
+		{minFrameWidth - 1, 30, false, true, minFrameWidth - 1, 30 - 4},  // spec "Narrow terminal"
+		{30, 30, false, true, 30, 30 - 4},                                // spec "Tall, narrow terminal"
 	} {
 		name := fmt.Sprintf("%dx%d", tc.width, tc.height)
 		h.update(tea.WindowSizeMsg{Width: tc.width, Height: tc.height})
@@ -598,10 +649,10 @@ func TestFrameAndRule(t *testing.T) {
 		third := lines[2]
 		switch {
 		case tc.frame:
-			// The top edge on the third line, the bottom edge above the
-			// status line, and the sides on every line between: the content
-			// is 2 lines shorter than the frame.
-			bottom := len(lines) - 3
+			// The top edge on the third line, the bottom edge right above
+			// the footer line, and the sides on every line between: the
+			// content is 2 lines shorter than the frame.
+			bottom := len(lines) - 2
 			if !strings.HasPrefix(third, "╭─") || !strings.HasSuffix(third, "─╮") {
 				t.Errorf("%s: third line %q, want the frame's top edge", name, third)
 			}
@@ -662,15 +713,15 @@ func TestFrameWithoutColor(t *testing.T) {
 	h.loaded()
 	plain := h.screen()
 	lines := strings.Split(plain, "\n")
-	for i, want := range map[int]string{2: "╭─ containers ", len(lines) - 3: "╰──"} {
+	for i, want := range map[int]string{2: "╭─ containers ", len(lines) - 2: "╰──"} {
 		if !strings.HasPrefix(lines[i], want) {
 			t.Errorf("line %d %q, want it to start with %q", i+1, lines[i], want)
 		}
 	}
-	if !strings.HasSuffix(lines[2], " 1/3 ─╮") || !strings.HasSuffix(lines[len(lines)-3], "─╯") {
-		t.Errorf("frame edges %q and %q lack their right corners", lines[2], lines[len(lines)-3])
+	if !strings.HasSuffix(lines[2], " 1/3 ─╮") || !strings.HasSuffix(lines[len(lines)-2], "─╯") {
+		t.Errorf("frame edges %q and %q lack their right corners", lines[2], lines[len(lines)-2])
 	}
-	for i := 3; i < len(lines)-3; i++ {
+	for i := 3; i < len(lines)-2; i++ {
 		if !strings.HasPrefix(lines[i], "│") || !strings.HasSuffix(lines[i], "│") {
 			t.Errorf("line %d %q lacks the frame's sides", i+1, lines[i])
 		}
@@ -862,10 +913,11 @@ func TestConfirmCentredOverFrame(t *testing.T) {
 	h.press("d")
 	dialog := strings.Split(ansi.Strip(h.m.overlayView()), "\n")
 	dw, dh := ansi.StringWidth(dialog[0]), len(dialog)
-	if h.m.bodyHeight() != 24-4 {
-		t.Fatalf("body height %d, want 20", h.m.bodyHeight())
+	// The header, the tab strip and the footer line are around the body.
+	if h.m.bodyHeight() != 24-3 {
+		t.Fatalf("body height %d, want 21", h.m.bodyHeight())
 	}
-	x, y := (80-dw)/2, 2+(20-dh)/2
+	x, y := (80-dw)/2, 2+(21-dh)/2
 	lines := strings.Split(h.screen(), "\n")
 	for i, want := range dialog {
 		line := []rune(lines[y+i])
@@ -2356,19 +2408,20 @@ func TestShortTerminalHasNoTabs(t *testing.T) {
 	if !strings.HasPrefix(strings.TrimSpace(lines[1]), "NAME") {
 		t.Errorf("content line %q, want the table header", lines[1])
 	}
-	if !strings.Contains(lines[3], "l logs") {
+	if !strings.Contains(lines[3], " l  logs") {
 		t.Errorf("footer %q, want the key hints", lines[3])
 	}
 	if c := h.containers(); c.table.Len() != 3 {
 		t.Fatalf("setup: %d rows", c.table.Len())
 	}
-	if _, ch := h.m.contentSize(); ch != 1 {
-		t.Errorf("content height %d at height 4, want 1", ch)
+	if _, ch := h.m.contentSize(); ch != 2 {
+		t.Errorf("content height %d at height 4, want 2", ch)
 	}
-	// An error still reaches the status line.
+	// An error still reaches the status area, in the footer line.
 	h.send(Error("boom"))
-	if got := strings.TrimSpace(strings.Split(h.screen(), "\n")[2]); got != "✗ boom" {
-		t.Errorf("status line %q, want the error", got)
+	lines = strings.Split(h.screen(), "\n")
+	if got := lines[len(lines)-1]; !strings.HasPrefix(got, " ✗ boom ") || !strings.HasSuffix(strings.TrimRight(got, " "), "q  quit") {
+		t.Errorf("footer line %q, want the error and the global hints", got)
 	}
 
 	h.update(tea.WindowSizeMsg{Width: 80, Height: 5})
@@ -2377,47 +2430,53 @@ func TestShortTerminalHasNoTabs(t *testing.T) {
 	if len(lines) != 5 || !strings.Contains(lines[1], "1 co (12)") {
 		t.Errorf("at height 5 the tab strip is missing:\n%s", h.screen())
 	}
-	if _, ch := h.m.contentSize(); ch != 1 {
-		t.Errorf("content height %d at height 5, want 1", ch)
+	if _, ch := h.m.contentSize(); ch != 2 {
+		t.Errorf("content height %d at height 5, want 2", ch)
 	}
 }
 
 // --- footer and help overlay ---
 
+// The footer keeps whole hints at every width: the view's hints while they
+// fit beside the global group, then ? more in place of ? help, then the
+// global group shrinks.
 func TestFooterFitsWholeHints(t *testing.T) {
 	h := newHarness(t)
 	footer := func() string {
 		lines := strings.Split(h.screen(), "\n")
 		return strings.TrimRight(lines[len(lines)-1], " ")
 	}
-	const all = " l logs  d delete  / filter  : command  ? help  q quit"
-	if got := footer(); got != all {
-		t.Errorf("wide footer %q, want %q", got, all)
-	}
+	const (
+		view   = "  l  logs   d  delete   /  filter"
+		global = " :  command   ?  help   q  quit"
+		more   = " :  command   ?  more   q  quit"
+	)
+	// The edges, the view hints (32 cells), the gap and the global group
+	// (31 cells).
+	full := 2 + len(view) - 1 + 2 + len(global)
 	for _, tc := range []struct {
-		width int
-		want  string
+		width      int
+		left, rest string
 	}{
-		{len(all), all},
-		{len(all) - 1, " l logs  d delete  / filter  ? more"},
-		{len(" l logs  d delete  / filter  ? more"), " l logs  d delete  / filter  ? more"},
-		{len(" l logs  d delete  ? more"), " l logs  d delete  ? more"},
-		{len(" l logs  d delete  / filter  ? more") - 1, " l logs  d delete  ? more"},
-		{len(" ? more"), " ? more"},
+		{full, view, global},
+		{full - 1, "  l  logs   d  delete", more},
+		{full - 12, "  l  logs   d  delete", more},
+		{full - 13, "  l  logs", more},
+		{full - 24, "  l  logs", more},
+		{full - 25, "", more},
+		{2 + len(" ?  more   q  quit"), "", " ?  more   q  quit"},
+		{2 + len(" ?  more"), "", " ?  more"},
 	} {
 		h.update(tea.WindowSizeMsg{Width: tc.width, Height: 10})
-		if got := footer(); got != tc.want {
-			t.Errorf("width %d: footer %q, want %q", tc.width, got, tc.want)
+		got := footer()
+		// Only padding between the kept view hints and the right group.
+		mid, ok := strings.CutPrefix(got, tc.left)
+		if ok {
+			mid, ok = strings.CutSuffix(mid, tc.rest)
 		}
-	}
-}
-
-func TestFitHintsSkipsDisabled(t *testing.T) {
-	off := key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "shell"))
-	off.SetEnabled(false)
-	got := ansi.Strip(fitHints(hints([]key.Binding{keyLogs, off, keyDelete}), 200))
-	if want := "l logs  d delete  : command  ? help  q quit"; got != want {
-		t.Errorf("fitHints = %q, want %q", got, want)
+		if !ok || strings.TrimSpace(mid) != "" {
+			t.Errorf("width %d: footer %q, want %q at the left and %q at the right", tc.width, got, tc.left, tc.rest)
+		}
 	}
 }
 
@@ -2899,7 +2958,7 @@ func TestHelpListsMarkingKeys(t *testing.T) {
 	if strings.Contains(footer, "space") || strings.Contains(footer, "ctrl+a") || strings.Contains(footer, "mark") {
 		t.Errorf("footer shows a marking key: %q", ansi.Strip(footer))
 	}
-	if want := " " + fitHints(hints([]key.Binding{keyLogs, keyDelete, keys.Table.Filter}), m.width-1); ansi.Strip(footer) != ansi.Strip(components.Fit(want, m.width)) {
+	if want := layoutFooter(m.width, leftSlot{kind: leftHints, hints: hints([]key.Binding{keyLogs, keyDelete, keys.Table.Filter})}, globalGroup()); footer != want {
 		t.Errorf("footer %q, want the view hints unchanged", ansi.Strip(footer))
 	}
 }

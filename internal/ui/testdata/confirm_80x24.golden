@@ -6,6 +6,7 @@
 │▌ web           nginx:1.27            Up 5 minutes                            │
 │  worker        alpine                Exited (0)                              │
 │                                                                              │
+│                                                                              │
 │                   ╭──────────────────────────────────────╮                   │
 │                   │ Delete web?                          │                   │
 │                   │                                      │                   │
@@ -20,5 +21,4 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-                                                                                
- l logs  d delete  / filter  : command  ? help  q quit                          
+  l  logs   d  delete   /  filter                :  command   ?  help   q  quit 

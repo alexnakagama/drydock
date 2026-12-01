@@ -19,22 +19,23 @@ import (
 )
 
 // baseChromeLines is the number of lines around the content area that are
-// always drawn: the header, the status line and the footer. The resource
-// tab strip adds one more on terminals of at least minTabsHeight lines.
+// always drawn: the header and the footer line, which holds the status area
+// (see footerView). The resource tab strip adds one more on terminals of at
+// least minTabsHeight lines.
 // On terminals of at least minRuleHeight lines, the content is framed if
 // the terminal is at least minFrameWidth columns wide, which takes two
 // more lines (the frame's top and bottom edges) and two columns (its
 // sides); on narrower ones a rule below the tab strip takes one line.
 const (
-	baseChromeLines = 3
+	baseChromeLines = 2
 	minTabsHeight   = 5
 	minRuleHeight   = 12
 	minFrameWidth   = 40
 )
 
 // showTabs reports whether the resource tab strip is drawn. It is left out
-// on very short terminals, so the header, status line and footer keep
-// their lines.
+// on very short terminals, so the header and the footer line keep their
+// lines.
 func (m *Model) showTabs() bool { return m.height >= minTabsHeight }
 
 // showFrame reports whether the content area is drawn inside a frame.
@@ -97,8 +98,8 @@ func (m *Model) View() tea.View {
 }
 
 // render draws the full screen: header, resource tabs, the content in its
-// frame or below a rule (with any overlay on top), status line and footer,
-// each fitted to the terminal width.
+// frame or below a rule (with any overlay on top), and the footer line with
+// the status area, each fitted to the terminal width.
 func (m *Model) render() string {
 	if m.quitting || len(m.stack) == 0 || m.width <= 0 || m.height <= 0 {
 		return ""
@@ -141,7 +142,7 @@ func (m *Model) render() string {
 		lines = append(lines, m.tabsView())
 	}
 	lines = append(lines, body...)
-	lines = append(lines, m.statusView(), m.footerView())
+	lines = append(lines, m.footerView())
 	// A terminal shorter than the chrome shows only what fits, header first.
 	return strings.Join(lines[:min(len(lines), m.height)], "\n")
 }
@@ -431,16 +432,14 @@ func (m *Model) connectionView(compact bool) string {
 	return style.Render(text)
 }
 
-// statusView renders the command bar while it is open. Otherwise it shows,
-// side by side, an error message, the in-progress indicator and a success
-// message, whichever are present; an error comes first so a long indicator
-// cannot push it off screen. With none of those it shows why the engine is
-// unreachable, if it is.
-func (m *Model) statusView() string {
+// statusText returns, side by side, an error message, the in-progress
+// indicator and a success message, whichever are present; an error comes
+// first so a long indicator cannot push it out of sight. With none of those
+// it returns why the engine is unreachable, if it is, and otherwise "". The
+// text is styled, with no leading space, and not fitted to any width: the
+// footer lays it out (see layoutFooter).
+func (m *Model) statusText() string {
 	st := components.Styles
-	if m.overlay == overlayCommand {
-		return components.Fit(m.command.View(), m.width)
-	}
 	var parts []string
 	if m.status.kind == statusError {
 		parts = append(parts, st.StatusError.Render("✗ "+components.Clean(m.status.text)))
@@ -459,74 +458,306 @@ func (m *Model) statusView() string {
 	if len(parts) == 0 && m.conn.State == store.StateDisconnected && m.conn.Reason != "" {
 		parts = append(parts, st.StatusError.Render("engine unreachable: "+components.Clean(m.conn.Reason)))
 	}
-	return components.Fit(" "+strings.Join(parts, "  ·  "), m.width)
+	return strings.Join(parts, "  ·  ")
 }
 
-// moreHint ends a footer that could not fit every hint; `?` opens the help
-// overlay, which lists them all. It is display-only (keys.Global.Help is
-// what matches `?`), but needs a key to report itself enabled.
+// moreHint is shown in place of the global `? help` hint while the footer
+// could not fit every view hint; `?` opens the help overlay, which lists
+// them all. It is display-only (keys.Global.Help is what matches `?`), but
+// needs a key to report itself enabled.
 var moreHint = key.NewBinding(key.WithKeys("?"), key.WithHelp("?", "more"))
 
 // hintSep separates footer hints.
 const hintSep = "  "
 
-// footerView renders the key hints: the text-input keys while an input is
-// focused, otherwise the top view's enabled keys followed by the global
-// ones. Hints are never cut: if they do not all fit, the global hints are
-// dropped, the view's are kept in priority order while they fit, and
-// `? more` ends the line.
-func (m *Model) footerView() string {
-	var bs []key.Binding
-	switch {
-	case m.overlay == overlayCommand || m.overlay == overlayPrompt || m.top().InputFocused():
-		bs = []key.Binding{keys.Input.Submit, keys.Input.Cancel}
-	case m.overlay == overlayHelp:
-		bs = []key.Binding{keys.Global.Help, keys.Global.Back}
-		bs[1].SetHelp("esc", "close")
-	default:
-		return components.Fit(" "+fitHints(hints(m.top().KeyHelp()), m.width-1), m.width)
-	}
-	return components.Fit(" "+strings.Join(hints(bs), hintSep), m.width)
+// Footer layout constants: the footer line has one space at each edge, and
+// at least footerGap cells between its left part and its right group. The
+// command bar keeps the right group only while its input gets at least
+// minCommandWidth cells beside it.
+const (
+	footerEdges     = 2
+	footerGap       = 2
+	minCommandWidth = 10
+)
+
+// footerHint is one hint of the footer's right group.
+type footerHint struct {
+	text string // the rendered hint
+	more string // shown instead of text while view hints are dropped; "" for none
+	drop int    // drop rank: when the group does not fit, the lowest goes first
 }
 
-// fitHints joins the view hints and the global hints if they fit in width
-// cells. Otherwise it joins as many leading view hints as fit with
-// `? more` after them.
-func fitHints(view []string, width int) string {
-	global := hints([]key.Binding{keys.Global.Command, keys.Global.Help, keys.Global.Quit})
-	if all := strings.Join(slices.Concat(view, global), hintSep); ansi.StringWidth(all) <= width {
-		return all
+// width is the most cells the hint takes, whichever of its forms is shown,
+// so swapping text for more never changes the room around it.
+func (h footerHint) width() int {
+	return max(ansi.StringWidth(h.text), ansi.StringWidth(h.more))
+}
+
+// leftKind says what the footer line's left part holds.
+type leftKind int
+
+const (
+	leftEmpty  leftKind = iota
+	leftHints           // the top view's hints
+	leftStatus          // the status text
+	leftInput           // the command bar's input
+)
+
+// leftSlot is the content of the footer line's left part.
+type leftSlot struct {
+	kind  leftKind
+	hints []string // leftHints: the rendered view hints, in priority order
+	text  string   // leftStatus, leftInput: the rendered text
+}
+
+// layoutFooter lays out a footer line exactly width cells wide: one space,
+// the left part, padding, the right group (right-aligned) and one space.
+// Hints are kept whole or left out, never cut:
+//
+//   - The right group alone is fitted first: while it is too wide, the hint
+//     with the lowest drop rank is left out.
+//   - A status is shown beside the right group if it fits with footerGap
+//     cells between them; otherwise the right group is left out and the
+//     status gets the full line, cut with an ellipsis only if wider than it.
+//   - View hints are kept in priority order while they fit beside the right
+//     group. If any was left out, each right hint with a more form shows it
+//     (`? help` becomes `? more`).
+//   - The command bar's input gets the room beside the right group, or the
+//     full line when that room is under minCommandWidth (see commandRoom).
+func layoutFooter(width int, left leftSlot, right []footerHint) string {
+	if width <= 0 {
+		return ""
 	}
-	more := hints([]key.Binding{moreHint})[0]
-	used := ansi.StringWidth(more)
-	var kept []string
-	for _, h := range view {
-		w := ansi.StringWidth(h) + len(hintSep)
-		if used+w > width {
-			break
+	inner := width - footerEdges
+	group := fitGroup(right, inner)
+	var text string
+	switch left.kind {
+	case leftInput:
+		room, keep := commandRoom(width, right)
+		if !keep {
+			group = nil
 		}
-		kept = append(kept, h)
-		used += w
+		text = components.Fit(left.text, room)
+	case leftStatus:
+		if ansi.StringWidth(left.text) > besideRoom(inner, group) {
+			// The status wins over the right group, and only a status wider
+			// than the line itself is cut.
+			return components.Fit(" "+left.text, width)
+		}
+		text = left.text
+	case leftHints:
+		room := besideRoom(inner, group)
+		var kept []string
+		used := 0
+		for _, h := range left.hints {
+			w := ansi.StringWidth(h)
+			if len(kept) > 0 {
+				w += len(hintSep)
+			}
+			if used+w > room {
+				break
+			}
+			kept = append(kept, h)
+			used += w
+		}
+		if len(kept) < len(left.hints) {
+			group = slices.Clone(group)
+			for i, h := range group {
+				if h.more != "" {
+					group[i].text = h.more
+				}
+			}
+		}
+		text = strings.Join(kept, hintSep)
 	}
-	return strings.Join(append(kept, more), hintSep)
+	return joinFooter(width, text, group)
 }
 
-// hints renders one footer segment per enabled binding that has help.
-func hints(bs []key.Binding) []string {
-	st := components.Styles
-	parts := make([]string, 0, len(bs))
-	for _, b := range bs {
-		h := b.Help()
-		if !b.Enabled() || h.Key == "" {
+// joinFooter joins left and the right group into a line exactly width
+// cells wide. The caller has made sure they fit with the gap between them.
+func joinFooter(width int, left string, group []footerHint) string {
+	if len(group) == 0 {
+		return components.Fit(" "+left, width)
+	}
+	texts := make([]string, len(group))
+	for i, h := range group {
+		texts[i] = h.text
+	}
+	right := strings.Join(texts, hintSep)
+	lw := width - footerEdges - ansi.StringWidth(right)
+	return " " + components.Fit(left, lw) + right + " "
+}
+
+// groupWidth returns the cells group takes, joined by hintSep, counting
+// each hint at its widest form.
+func groupWidth(group []footerHint) int {
+	if len(group) == 0 {
+		return 0
+	}
+	w := len(hintSep) * (len(group) - 1)
+	for _, h := range group {
+		w += h.width()
+	}
+	return w
+}
+
+// fitGroup returns the hints of group, in their order, that fit in avail
+// cells: while the group is too wide, the hint with the lowest drop rank
+// is left out. group itself is not modified.
+func fitGroup(group []footerHint, avail int) []footerHint {
+	out := slices.Clone(group)
+	for len(out) > 0 && groupWidth(out) > avail {
+		low := 0
+		for i, h := range out {
+			if h.drop < out[low].drop {
+				low = i
+			}
+		}
+		out = slices.Delete(out, low, low+1)
+	}
+	return out
+}
+
+// besideRoom returns the cells left of group in a line of inner cells
+// (edges excluded), keeping footerGap cells before a non-empty group.
+func besideRoom(inner int, group []footerHint) int {
+	if len(group) == 0 {
+		return max(inner, 0)
+	}
+	return max(inner-groupWidth(group)-footerGap, 0)
+}
+
+// commandRoom returns the cells the command bar's input gets in a footer
+// line width cells wide with the right group right, and whether the right
+// group is kept: it is left out when the room beside it would be under
+// minCommandWidth, and the input then gets the full line.
+func commandRoom(width int, right []footerHint) (int, bool) {
+	inner := max(width-footerEdges, 0)
+	group := fitGroup(right, inner)
+	if room := besideRoom(inner, group); len(group) > 0 && room >= minCommandWidth {
+		return room, true
+	}
+	return inner, false
+}
+
+// sizeCommand fits the command bar's text input to the footer's left room.
+// The input only recomputes which part of a long value it shows when its
+// cursor moves, so the cursor is set again after the width: otherwise the
+// input would be drawn at its old width until the next key press.
+func (m *Model) sizeCommand() {
+	m.command.SetWidth(m.commandWidth())
+	m.command.SetCursor(m.command.Position())
+}
+
+// commandWidth returns the width to give the command bar's text input so
+// that its rendered view, which adds the prompt and a cell for the cursor
+// to the width, fills the left room of the footer line exactly.
+func (m *Model) commandWidth() int {
+	room, _ := commandRoom(m.width, inputGroup())
+	return max(room-ansi.StringWidth(m.command.Prompt)-1, 1)
+}
+
+// footerView renders the footer line for the current mode (see
+// layoutFooter). The right group holds the input keys while the command
+// bar or a prompt is open or the top view has an input focused, `?` and
+// `esc close` while the help overlay is open, and the global hints
+// otherwise. The left part holds the command bar's input while it is open,
+// otherwise the status if there is one, otherwise the top view's hints,
+// which are shown only when no input or help overlay has the keyboard.
+func (m *Model) footerView() string {
+	if m.overlay == overlayCommand {
+		return layoutFooter(m.width, leftSlot{kind: leftInput, text: m.command.View()}, inputGroup())
+	}
+	var right []footerHint
+	normal := false
+	switch {
+	case m.overlay == overlayPrompt || m.top().InputFocused():
+		right = inputGroup()
+	case m.overlay == overlayHelp:
+		closeHelp := keys.Global.Back
+		closeHelp.SetHelp("esc", "close")
+		right = group(hintRank{b: keys.Global.Help, drop: 1}, hintRank{b: closeHelp, drop: 0})
+	default:
+		right = globalGroup()
+		normal = true
+	}
+	left := leftSlot{}
+	switch status := m.statusText(); {
+	case status != "":
+		left = leftSlot{kind: leftStatus, text: status}
+	case normal:
+		left = leftSlot{kind: leftHints, hints: hints(m.top().KeyHelp())}
+	}
+	return layoutFooter(m.width, left, right)
+}
+
+// hintRank pairs a binding with its drop rank in a right group. more marks
+// the hint shown as moreHint while view hints are dropped.
+type hintRank struct {
+	b    key.Binding
+	drop int
+	more bool
+}
+
+// group renders the right group's hints, in order, leaving out bindings
+// that are disabled or have no help.
+func group(hs ...hintRank) []footerHint {
+	out := make([]footerHint, 0, len(hs))
+	for _, h := range hs {
+		t := hint(h.b)
+		if t == "" {
 			continue
 		}
-		parts = append(parts, st.FooterKey.Render(components.Clean(h.Key))+" "+st.FooterDesc.Render(components.Clean(h.Desc)))
+		fh := footerHint{text: t, drop: h.drop}
+		if h.more {
+			fh.more = hint(moreHint)
+		}
+		out = append(out, fh)
+	}
+	return out
+}
+
+// inputGroup is the right group while an input has the keyboard: `enter`
+// is left out before `esc`.
+func inputGroup() []footerHint {
+	return group(hintRank{b: keys.Input.Submit, drop: 0}, hintRank{b: keys.Input.Cancel, drop: 1})
+}
+
+// globalGroup is the right group in the normal mode: `: command` is left
+// out first, then `q quit`, and `? help` (shown as `? more` while view
+// hints are dropped) is kept while it fits.
+func globalGroup() []footerHint {
+	return group(
+		hintRank{b: keys.Global.Command, drop: 0},
+		hintRank{b: keys.Global.Help, drop: 2, more: true},
+		hintRank{b: keys.Global.Quit, drop: 1},
+	)
+}
+
+// hints renders one footer hint per enabled binding that has help.
+func hints(bs []key.Binding) []string {
+	parts := make([]string, 0, len(bs))
+	for _, b := range bs {
+		if h := hint(b); h != "" {
+			parts = append(parts, h)
+		}
 	}
 	return parts
 }
 
+// hint renders b as a footer hint, its key as a keycap followed by its
+// description, or returns "" if b is disabled or has no help.
+func hint(b key.Binding) string {
+	h := b.Help()
+	if !b.Enabled() || h.Key == "" {
+		return ""
+	}
+	st := components.Styles
+	return st.FooterKey.Render(components.Clean(h.Key)) + " " + st.FooterDesc.Render(components.Clean(h.Desc))
+}
+
 // overlayView renders the open dialog, or "" if none is open (the command
-// bar is rendered in the status line instead).
+// bar is rendered in the footer line instead).
 func (m *Model) overlayView() string {
 	switch m.overlay {
 	case overlayHelp:

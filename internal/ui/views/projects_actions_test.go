@@ -32,7 +32,7 @@ func myappEnv(t *testing.T, cs ...container.Summary) (*env, *dockerfake.Service)
 	for _, c := range cs {
 		f.AddContainer(c)
 	}
-	// Wide enough for the longest outcome report on the status line.
+	// Wide enough for the longest outcome report on the status area.
 	e := projectsEnv(t, f, 200, 14)
 	e.selectProject("myapp")
 	f.ResetCalls()
@@ -268,7 +268,7 @@ func TestProjectActionsWithoutSelection(t *testing.T) {
 }
 
 // TestProjectActionHostileName checks that a project name carrying
-// terminal control sequences reaches neither the status line nor the
+// terminal control sequences reaches neither the status area nor the
 // progress indicator raw.
 func TestProjectActionHostileName(t *testing.T) {
 	f := dockerfake.New()
@@ -279,6 +279,6 @@ func TestProjectActionHostileName(t *testing.T) {
 	e.press("s")
 	e.waitStatus("stopped 1 container of evil")
 	if raw := e.m.View().Content; strings.Contains(raw, "\x1b[31m") || strings.Contains(raw, "\x07") {
-		t.Errorf("status line carries the engine's control sequence:\n%q", e.statusLine())
+		t.Errorf("status area carries the engine's control sequence:\n%q", e.statusLine())
 	}
 }
