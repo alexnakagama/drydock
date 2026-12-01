@@ -548,7 +548,7 @@ func TestBulkDialogWarningsShownWithLongList(t *testing.T) {
 		})
 		// The list fits under the wrapped notes, so its own count is the
 		// only one shown, and it is exact.
-		if !regexp.MustCompile(`local … and \d+ more y confirm`).MatchString(d) {
+		if !regexp.MustCompile(`local … and \d+ more$`).MatchString(d) {
 			t.Errorf("list not ended by its own count:\n%s", d)
 		}
 		listed := strings.Count(d, " local")

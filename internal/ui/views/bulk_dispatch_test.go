@@ -181,7 +181,7 @@ func TestBulkContainersAllMarksHidden(t *testing.T) {
 			e.waitStatus("before " + k)
 			e.press(k)
 			e.waitStatus("2 marked rows are hidden; press esc to clear the filter or the marks")
-			if strings.Contains(e.screen(), "y confirm") {
+			if strings.Contains(e.screen(), "⚠ confirm") {
 				t.Fatalf("filter %q, %s: a dialog opened; screen:\n%s", filterText, k, e.screen())
 			}
 		}
@@ -234,7 +234,7 @@ func TestBulkDeleteAllMarksHidden(t *testing.T) {
 			e.applyFilter(tc.filter)
 			e.press("d")
 			e.waitStatus("1 marked row is hidden; press esc to clear the filter or the marks")
-			if strings.Contains(e.screen(), "y confirm") {
+			if strings.Contains(e.screen(), "⚠ confirm") {
 				t.Fatalf("a dialog opened; screen:\n%s", e.screen())
 			}
 			e.settle()

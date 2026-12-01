@@ -5,7 +5,8 @@
 │▌ db                  postgres:16               ● Up 2 hours              543…│
 │  frozen              redis:7                   ◐ Up 1 hour (Paused)         …│
 │  web                 nginx:1.27                ● Up 5 minutes            808…│
-│                  ╭───────────────────────────────────────╮                   │
+│                                                                              │
+│                  ╭─ ⚠ confirm ───────────────────────────╮                   │
 │                  │ Prune stopped containers?             │                   │
 │                  │                                       │                   │
 │                  │ 3 stopped containers will be removed: │                   │
@@ -13,9 +14,8 @@
 │                  │   old  exited                         │                   │
 │                  │   tmp  exited                         │                   │
 │                  │ Their volumes are kept.               │                   │
-│                  │                                       │                   │
-│                  │ y confirm · any other key cancels     │                   │
-│                  ╰───────────────────────────────────────╯                   │
+│                  ╰───────────  y  confirm   esc  cancel ─╯                   │
+│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │

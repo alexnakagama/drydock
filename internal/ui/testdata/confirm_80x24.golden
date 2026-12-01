@@ -7,13 +7,13 @@
 │  worker        alpine                Exited (0)                              │
 │                                                                              │
 │                                                                              │
-│                   ╭──────────────────────────────────────╮                   │
+│                                                                              │
+│                   ╭─ ⚠ confirm ──────────────────────────╮                   │
 │                   │ Delete web?                          │                   │
 │                   │                                      │                   │
 │                   │ This cannot be undone.               │                   │
-│                   │                                      │                   │
-│                   │ y confirm · any other key cancels    │                   │
-│                   ╰──────────────────────────────────────╯                   │
+│                   ╰──────────  y  confirm   esc  cancel ─╯                   │
+│                                                                              │
 │                                                                              │
 │                                                                              │
 │                                                                              │
