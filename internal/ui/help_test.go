@@ -16,62 +16,6 @@ import (
 	"github.com/alexnakagama/drydock/internal/ui/uitest"
 )
 
-// --- 3.1 edgeLine ---
-
-// The help dialog's bottom edge shows its pre-styled close hint whole or not
-// at all, never restyled, and is exactly as wide as asked.
-func TestEdgeLineBottomCloseHint(t *testing.T) {
-	st := components.Styles
-	hint := helpCloseHint()
-	plainHint := ansi.Strip(hint)
-	for _, w := range []int{60, 20, 8} {
-		got := edgeLine(w, "╰", "╯", "", hint, true, st.DialogBorder, st.FrameTitle)
-		plain := ansi.Strip(got)
-		if n := ansi.StringWidth(plain); n != w {
-			t.Errorf("width %d: edge %q is %d cells", w, plain, n)
-		}
-		if !strings.HasPrefix(plain, "╰─") || !strings.HasSuffix(plain, "─╯") {
-			t.Errorf("width %d: edge %q lacks its corners", w, plain)
-		}
-		shown := strings.Contains(plain, plainHint)
-		if want := w >= ansi.StringWidth(plainHint)+6; shown != want {
-			t.Errorf("width %d: hint shown = %v, want %v: %q", w, shown, want, plain)
-		}
-		if shown && !strings.Contains(got, hint) {
-			t.Errorf("width %d: hint restyled: %q", w, got)
-		}
-		if !shown && (strings.Contains(plain, "close") || strings.Contains(plain, "esc") || strings.Contains(plain, "…")) {
-			t.Errorf("width %d: part of the hint shown: %q", w, plain)
-		}
-	}
-	if got := ansi.Strip(edgeLine(60, "╰", "╯", "", hint, true, st.DialogBorder, st.FrameTitle)); !strings.HasSuffix(got, " ?   esc  close ─╯") {
-		t.Errorf("bottom edge %q does not end with the close keycaps", got)
-	}
-}
-
-// edgeLine draws the title and the dashes in the styles it is given, and
-// never panics or overflows at any width.
-func TestEdgeLineStylesAndWidths(t *testing.T) {
-	st := components.Styles
-	got := edgeLine(30, "╭", "╮", "help", "", false, st.DialogBorder, st.FrameTitle)
-	for _, want := range []string{st.DialogBorder.Render("╭─ "), st.FrameTitle.Render("help")} {
-		if !strings.Contains(got, want) {
-			t.Errorf("top edge %q lacks %q", got, want)
-		}
-	}
-	if strings.Contains(got, st.FrameBorder.Render("╭─ ")) && st.FrameBorder.Render("x") != st.DialogBorder.Render("x") {
-		t.Errorf("top edge %q is drawn in the frame's border style", got)
-	}
-	for w := -2; w <= 40; w++ {
-		for _, rendered := range []bool{false, true} {
-			got := ansi.Strip(edgeLine(w, "╰", "╯", "title", helpCloseHint(), rendered, st.DialogBorder, st.FrameTitle))
-			if n := ansi.StringWidth(got); n != max(w, 0) {
-				t.Errorf("width %d rendered=%v: edge %q is %d cells", w, rendered, got, n)
-			}
-		}
-	}
-}
-
 // --- 3.2 helpSections ---
 
 // helpStub is a list view (a Positioner) reporting the given bindings.

@@ -2,9 +2,9 @@
 
 ## 1. Shared edge drawing
 
-- [ ] 1.1 Move `edgeLine` and `frameTopMinTitle` from `internal/ui/render.go` to a new `internal/ui/components/edge.go` as `EdgeLine` and `EdgeMinTitle` (design §1), with the body unchanged. Update `frameTop` and `helpDialog` to call `components.EdgeLine`. Verify with `go build ./...`.
-- [ ] 1.2 Move `edgeLine`'s tests from `internal/ui/help_test.go` to `internal/ui/components/edge_test.go`, adjusting the names. Verify that `go test ./internal/ui/...` passes and that no golden file changes (`git status internal/ui/testdata internal/ui/views/testdata` is clean).
-- [ ] 1.3 Add `edgeKeys(width int, bindings ...key.Binding) string` in `components` (design §5): keycaps joined by two spaces, trailing bindings dropped until they fit `width - 6`, `""` when even the first does not fit. Verify with a table test: full keys at width 40, cancel dropped at width 30, `""` at width 10, and no key ever cut in the middle.
+- [x] 1.1 Move `edgeLine` and `frameTopMinTitle` from `internal/ui/render.go` to a new `internal/ui/components/edge.go` as `EdgeLine` and `EdgeMinTitle` (design §1), with the body unchanged. Update `frameTop` and `helpDialog` to call `components.EdgeLine`. Verify with `go build ./...`.
+- [x] 1.2 Move `edgeLine`'s tests from `internal/ui/help_test.go` to `internal/ui/components/edge_test.go`, adjusting the names. Verify that `go test ./internal/ui/...` passes and that no golden file changes (`git status internal/ui/testdata internal/ui/views/testdata` is clean).
+- [x] 1.3 Add `edgeKeys(width int, bindings ...key.Binding) string` in `components` (design §5): keycaps joined by two spaces, trailing bindings dropped until they fit `width - 6`, `""` when even the first does not fit. Verify with a table test: full keys at width 40, cancel dropped at width 30, `""` at width 10, and no key ever cut in the middle.
 
 ## 2. Styles
 

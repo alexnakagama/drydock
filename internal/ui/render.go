@@ -225,90 +225,11 @@ func (m *Model) frameTop() string {
 	return frameTop(m.width, strings.Join(parts, " > "), m.positionText())
 }
 
-// frameTopMinTitle is the narrowest title an edge (see edgeLine) shows;
-// with less room the title and the spaces around it are left out.
-const frameTopMinTitle = 2
-
 // frameTop lays out a frame's top edge, exactly width cells wide, as
-// `╭─ title ──── pos ─╮`, in the frame's styles. See edgeLine.
+// `╭─ title ──── pos ─╮`, in the frame's styles. See components.EdgeLine.
 func frameTop(width int, title, pos string) string {
 	st := components.Styles
-	return edgeLine(width, "╭", "╮", title, pos, false, st.FrameBorder, st.FrameTitle)
-}
-
-// edgeLine lays out one horizontal edge of a box, exactly width cells wide,
-// as `L─ title ──── right ─R`, where left and right are the edge's corners
-// ("╭" and "╮", or "╰" and "╯"), each one cell wide. The dashes and corners
-// are drawn in border, and title in titleStyle.
-//
-// title and rightText are either empty, and then left out with the spaces
-// around them, or text. title is plain text. rightText is plain text drawn
-// in the Position style, unless rightRendered is set: then it is already
-// styled, and it is never shortened or restyled, but left out whole when it
-// does not fit. The right text wins: it is shown and the title gets what is
-// left, shortened with an ellipsis, or is left out with less than
-// frameTopMinTitle cells. A plain right text too wide for the edge itself is
-// shortened too. Below 4 cells (no room for the corners and a dash each) the
-// edge is only dashes.
-//
-// Plain text must already be safe to render (see components.Clean).
-func edgeLine(width int, left, right, title, rightText string, rightRendered bool, border, titleStyle lipgloss.Style) string {
-	if width < 4 {
-		return border.Render(strings.Repeat("─", max(width, 0)))
-	}
-	// The corners with one dash each take 4 cells, and the right text the
-	// spaces around it.
-	room := width - 4 - 2
-	if rightRendered {
-		if ansi.StringWidth(rightText) > room {
-			rightText = ""
-		}
-	} else {
-		// Truncate returns "" when not even one cell is left.
-		rightText = components.Truncate(rightText, room)
-	}
-	rightW := 2 // "─R"
-	if rightText != "" {
-		rightW += 1 + ansi.StringWidth(rightText) + 1
-	}
-	// The title needs its 2 spaces and at least one dash before the right
-	// text or the corner.
-	avail := width - 2 - rightW - 2 - 1
-	if title != "" && avail >= frameTopMinTitle {
-		title = components.Truncate(title, avail)
-	} else {
-		title = ""
-	}
-	head := left + "─"
-	if title != "" {
-		head += " "
-	}
-	fill := width - ansi.StringWidth(head) - ansi.StringWidth(title) - rightW
-	if title != "" {
-		fill-- // the space after the title
-	}
-	var b strings.Builder
-	b.WriteString(border.Render(head))
-	if title != "" {
-		b.WriteString(titleStyle.Render(title))
-		b.WriteString(border.Render(" " + strings.Repeat("─", max(fill, 0))))
-	} else {
-		b.WriteString(border.Render(strings.Repeat("─", max(fill, 0))))
-	}
-	if rightText != "" {
-		b.WriteString(border.Render(" "))
-		if rightRendered {
-			// A full reset keeps the pre-styled text's attributes from
-			// reaching the corner.
-			b.WriteString(rightText + ansi.ResetStyle)
-		} else {
-			b.WriteString(components.Styles.Position.Render(rightText))
-		}
-		b.WriteString(border.Render(" ─" + right))
-	} else {
-		b.WriteString(border.Render("─" + right))
-	}
-	return b.String()
+	return components.EdgeLine(width, "╭", "╮", title, pos, false, st.FrameBorder, st.FrameTitle)
 }
 
 // tabsView renders the resource tab strip. While no frame is drawn, the
@@ -1115,11 +1036,11 @@ func helpDialog(secs []helpSection, maxW, maxH int) string {
 	w := min(innerW+4, maxW)
 	side := st.DialogBorder.Render("│")
 	out := make([]string, 0, len(inner)+2)
-	out = append(out, edgeLine(w, "╭", "╮", "help", "", false, st.DialogBorder, st.FrameTitle))
+	out = append(out, components.EdgeLine(w, "╭", "╮", "help", "", false, st.DialogBorder, st.FrameTitle))
 	for _, l := range inner {
 		out = append(out, side+" "+components.Fit(l, w-4)+ansi.ResetStyle+" "+side)
 	}
-	out = append(out, edgeLine(w, "╰", "╯", "", helpCloseHint(), true, st.DialogBorder, st.FrameTitle))
+	out = append(out, components.EdgeLine(w, "╰", "╯", "", helpCloseHint(), true, st.DialogBorder, st.FrameTitle))
 	return strings.Join(out, "\n")
 }
 
