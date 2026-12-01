@@ -3,7 +3,10 @@ package components
 import (
 	"strings"
 	"testing"
+	"unicode/utf8"
 
+	"charm.land/bubbles/v2/textinput"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -17,8 +20,10 @@ type cell struct {
 }
 
 // cells replays the SGR sequences in s and returns each printed character
-// with the background in effect for it. Sequences other than SGR are
-// skipped.
+// with the background and reverse video in effect for it. Sequences other
+// than SGR are skipped. It understands only semicolon-separated parameters,
+// which is what lipgloss emits: a colon-separated color (48:2::r:g:b) is a
+// fatal error, not a silently missing background.
 func cells(t *testing.T, s string) []cell {
 	t.Helper()
 	var out []cell
@@ -33,6 +38,9 @@ func cells(t *testing.T, s string) []cell {
 			s = s[3+end:]
 			if final != 'm' {
 				continue
+			}
+			if strings.Contains(params, ":") {
+				t.Fatalf("colon-separated SGR parameters %q are not supported", params)
 			}
 			ps := strings.Split(params, ";")
 			for i := 0; i < len(ps); i++ {
@@ -67,9 +75,12 @@ func cells(t *testing.T, s string) []cell {
 		if s[0] == 0x1b {
 			t.Fatalf("unexpected escape sequence in %q", s)
 		}
-		r := []rune(s)[0]
+		r, n := utf8.DecodeRuneInString(s)
+		if r == utf8.RuneError && n == 1 {
+			t.Fatalf("invalid UTF-8 in %q", s)
+		}
 		out = append(out, cell{r, bg, reverse})
-		s = s[len(string(r)):]
+		s = s[n:]
 	}
 	return out
 }
@@ -97,13 +108,19 @@ func TestStyleFieldBackground(t *testing.T) {
 			t.Fatalf("dark=%v: DialogField has no background", dark)
 		}
 
-		check := func(name, view, text string) {
+		// check asserts that view reads text, that every cell carries the
+		// field background except the cursor block, and that there are
+		// exactly cursors reverse-video cells (1 focused, 0 blurred), so a
+		// style that turned reverse could not exempt the whole field.
+		check := func(name, view, text string, cursors int) {
 			t.Helper()
 			cs := cells(t, view)
 			var got strings.Builder
+			reversed := 0
 			for i, c := range cs {
 				got.WriteRune(c.r)
 				if c.reverse {
+					reversed++
 					continue // the cursor block
 				}
 				if c.bg != want {
@@ -113,22 +130,48 @@ func TestStyleFieldBackground(t *testing.T) {
 			if got.String() != text {
 				t.Errorf("dark=%v %s: text %q, want %q", dark, name, got.String(), text)
 			}
+			if reversed != cursors {
+				t.Errorf("dark=%v %s: %d reverse-video cells, want %d in %q", dark, name, reversed, cursors, view)
+			}
 		}
 
 		in := NewInput("> ", "e.g. redis:7")
 		StyleField(&in)
 		in.Focus()
-		check("focused placeholder", in.View(), "> e.g. redis:7")
+		check("focused placeholder", in.View(), "> e.g. redis:7", 1)
 
 		in.SetValue("web")
-		check("focused text", in.View(), "> web ")
+		check("focused text", in.View(), "> web ", 1)
 		in.SetCursor(1)
-		check("focused text, cursor inside", in.View(), "> web")
+		check("focused text, cursor inside", in.View(), "> web", 1)
 
 		in.Blur()
-		check("blurred text", in.View(), "> web")
+		check("blurred text", in.View(), "> web", 0)
 		in.SetValue("")
-		check("blurred placeholder", in.View(), "> e.g. redis:7")
+		check("blurred placeholder", in.View(), "> e.g. redis:7", 0)
+
+		// With a width, the input pads the placeholder and the text itself;
+		// the padding is on the background too.
+		sized := NewInput("> ", "e.g. redis:7")
+		StyleField(&sized)
+		sized.SetWidth(20)
+		sized.Focus()
+		check("sized placeholder", sized.View(), "> e.g. redis:7"+strings.Repeat(" ", 21-len("e.g. redis:7")), 1)
+		sized.SetValue("web")
+		check("sized text", sized.View(), "> web"+strings.Repeat(" ", 21-len("web")), 1)
+
+		// A suggested completion is drawn on the background as well.
+		sugg := NewInput("> ", "")
+		StyleField(&sugg)
+		sugg.ShowSuggestions = true
+		sugg.SetWidth(20) // the input draws a completion only within a width
+		sugg.Focus()
+		sugg.SetValue("we")
+		sugg.CursorEnd()
+		sugg.SetSuggestions([]string{"webapp"}) // matches against the current value
+		// "we", the cursor over "b", the completion "app", then padding to
+		// the width plus the cursor's cell.
+		check("suggestion", sugg.View(), "> webapp"+strings.Repeat(" ", 21-len("webapp")), 1)
 
 		// Only the placeholder and prompt keep their own foreground; the
 		// field changes no text and no other style attribute.
@@ -136,11 +179,25 @@ func TestStyleFieldBackground(t *testing.T) {
 		field := NewInput("> ", "e.g. redis:7")
 		StyleField(&field)
 		ps, fs := plain.Styles(), field.Styles()
-		if ps.Focused.Prompt.GetForeground() != fs.Focused.Prompt.GetForeground() ||
-			ps.Focused.Placeholder.GetForeground() != fs.Focused.Placeholder.GetForeground() ||
-			ps.Focused.Text.GetForeground() != fs.Focused.Text.GetForeground() ||
-			ps.Focused.Prompt.GetBold() != fs.Focused.Prompt.GetBold() {
-			t.Errorf("dark=%v: StyleField changes a foreground or attribute", dark)
+		for _, st := range []struct {
+			state      string
+			plain, fld textinput.StyleState
+		}{{"focused", ps.Focused, fs.Focused}, {"blurred", ps.Blurred, fs.Blurred}} {
+			for name, pair := range map[string][2]lipgloss.Style{
+				"Prompt":      {st.plain.Prompt, st.fld.Prompt},
+				"Text":        {st.plain.Text, st.fld.Text},
+				"Placeholder": {st.plain.Placeholder, st.fld.Placeholder},
+				"Suggestion":  {st.plain.Suggestion, st.fld.Suggestion},
+			} {
+				// With the background removed, the field style is the
+				// input style: same colors, attributes and spacing.
+				if got, want := pair[1].UnsetBackground().Render("x"), pair[0].UnsetBackground().Render("x"); got != want {
+					t.Errorf("dark=%v %s %s: field style renders %q, input style %q", dark, st.state, name, got, want)
+				}
+				if pair[1].GetBackground() != Styles.DialogField.GetBackground() {
+					t.Errorf("dark=%v %s %s: background %v, want the field's", dark, st.state, name, pair[1].GetBackground())
+				}
+			}
 		}
 		if ps.Cursor != fs.Cursor {
 			t.Errorf("dark=%v: StyleField changes the cursor style", dark)
@@ -154,6 +211,9 @@ func TestStyleFieldBackground(t *testing.T) {
 // StyleInput leaves an input without a background, so the command bar,
 // filter and log search are unaffected by the field styling.
 func TestStyleInputHasNoBackground(t *testing.T) {
+	saved := Styles
+	t.Cleanup(func() { Styles = saved })
+	Styles = NewStyles(true)
 	in := NewInput("> ", "hint")
 	in.Focus()
 	in.SetValue("x")

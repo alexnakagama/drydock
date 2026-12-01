@@ -429,7 +429,7 @@ func TestConfirmBodyCap(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			shown := tt.body[:min(len(tt.body), maxConfirmLines)]
-			got := confirmBody(shown, len(tt.body), 36)
+			got, _ := confirmBodyLines(shown, len(tt.body), 36)
 			if len(got) > maxConfirmLines {
 				t.Fatalf("%d body lines, want at most %d", len(got), maxConfirmLines)
 			}
@@ -1214,7 +1214,7 @@ func TestConfirmTitleWraps(t *testing.T) {
 
 // TestConfirmViewCapsWrappedBody checks the line cap through View, where
 // the width comes from the content: long wrapped entries end in the count
-// of what is left out, with the hint still shown.
+// of what is left out, with the keys still shown on the bottom edge.
 func TestConfirmViewCapsWrappedBody(t *testing.T) {
 	entry := strings.TrimSpace(strings.Repeat("container-name ", 10)) // 149 cells, 3 lines at 56
 	v := NewConfirm("Delete containers?", slices.Repeat([]string{entry}, 8)...).View(80)
@@ -1222,16 +1222,70 @@ func TestConfirmViewCapsWrappedBody(t *testing.T) {
 	if w != maxDialogWidth {
 		t.Errorf("dialog is %d cells wide, want %d", w, maxDialogWidth)
 	}
-	// border + title + blank + body + blank + hint + border
-	if body := len(lines) - 6; body != maxConfirmLines {
+	// top edge + title + blank + body + bottom edge
+	if body := len(lines) - 4; body != maxConfirmLines {
 		t.Errorf("%d body lines, want %d:\n%s", body, maxConfirmLines, ansi.Strip(v))
 	}
 	strip := func(i int) string { return strings.TrimSpace(strings.Trim(ansi.Strip(lines[i]), "│")) }
-	if got := strip(len(lines) - 4); got != "… and 5 more" {
+	if got := strip(len(lines) - 2); got != "… and 5 more" {
 		t.Errorf("last body line %q, want %q", got, "… and 5 more")
 	}
-	if got := strip(len(lines) - 2); got != confirmHint {
-		t.Errorf("hint line %q, want %q", got, confirmHint)
+	if got := ansi.Strip(lines[len(lines)-1]); !strings.HasSuffix(got, " y  confirm   esc  cancel ─╯") {
+		t.Errorf("bottom edge %q does not end with the y and esc keys", got)
+	}
+}
+
+// TestConfirmEdges checks the confirmation's edges at several widths: the
+// label on the top edge, the keys on the bottom edge (the cancel key left
+// out when they do not both fit), no key hint inside, and every line
+// exactly the dialog's width.
+func TestConfirmEdges(t *testing.T) {
+	for _, tt := range []struct {
+		maxWidth, want int
+		cancel         bool
+	}{
+		{30, 30, false},
+		{40, 40, true},
+		{80, 40, true},
+		{120, 40, true},
+	} {
+		v := NewConfirm("Delete container web?", "web is running.", "  web  running").View(tt.maxWidth)
+		lines, w := dialogLines(t, v)
+		if w != tt.want {
+			t.Errorf("maxWidth %d: dialog is %d cells wide, want %d", tt.maxWidth, w, tt.want)
+		}
+		top, bottom := ansi.Strip(lines[0]), ansi.Strip(lines[len(lines)-1])
+		if !strings.HasPrefix(top, "╭─ ⚠ confirm ─") || !strings.HasSuffix(top, "─╮") {
+			t.Errorf("maxWidth %d: top edge %q, want the ⚠ confirm label", tt.maxWidth, top)
+		}
+		if strings.Trim(ansi.Strip(lines[1]), "│ ") != "Delete container web?" {
+			t.Errorf("maxWidth %d: first content line %q, want the question", tt.maxWidth, ansi.Strip(lines[1]))
+		}
+		if !strings.HasPrefix(bottom, "╰─") || !strings.Contains(bottom, " y  confirm") {
+			t.Errorf("maxWidth %d: bottom edge %q has no y confirm key", tt.maxWidth, bottom)
+		}
+		if got := strings.Contains(bottom, "esc  cancel"); got != tt.cancel {
+			t.Errorf("maxWidth %d: bottom edge %q shows esc cancel: %v, want %v", tt.maxWidth, bottom, got, tt.cancel)
+		}
+		for i, l := range lines[1 : len(lines)-1] {
+			if s := ansi.Strip(l); strings.Contains(s, "confirm") || strings.Contains(s, "cancel") {
+				t.Errorf("maxWidth %d: content line %d %q shows a key hint", tt.maxWidth, i+1, s)
+			}
+		}
+		// Title, blank, two body entries.
+		if len(lines) != 6 {
+			t.Errorf("maxWidth %d: %d lines, want 6:\n%s", tt.maxWidth, len(lines), ansi.Strip(v))
+		}
+	}
+
+	// Every line keeps the same width down to the narrowest terminals.
+	for w := -1; w <= 12; w++ {
+		dialogLines(t, NewConfirm("Delete container web?", "web is running.", "  web  running").View(w))
+	}
+
+	// Without a body there is no blank line after the question.
+	if lines, _ := dialogLines(t, NewConfirm("Delete?").View(80)); len(lines) != 3 {
+		t.Errorf("confirmation without a body has %d lines, want 3", len(lines))
 	}
 }
 

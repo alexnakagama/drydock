@@ -125,9 +125,11 @@ func StyleInput(in *textinput.Model) {
 // field. Each segment the input renders ends with a full reset, so the
 // background is set on each segment's style rather than around the whole
 // output: the prompt, the text, the placeholder and the suggestion. The
-// cursor's text style is the text or placeholder style, so it carries the
-// background too. Pad the rendered input with DialogField to extend the
-// field past the text.
+// input draws the character under a blurred cursor in the text or
+// placeholder style, so it carries the background too; the focused cursor
+// is a reverse-video block that keeps its own color. Pad the rendered input
+// with DialogField to extend the field past the text. Like StyleInput, call
+// it again after a palette change.
 func StyleField(in *textinput.Model) {
 	StyleInput(in)
 	st := in.Styles()
