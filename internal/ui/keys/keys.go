@@ -1,6 +1,11 @@
 package keys
 
-import "charm.land/bubbles/v2/key"
+import (
+	"slices"
+	"strconv"
+
+	"charm.land/bubbles/v2/key"
+)
 
 // GlobalMap holds the keys handled by the root model whenever no overlay is
 // open and no text input is focused.
@@ -318,4 +323,84 @@ var Projects = ProjectsMap{
 // Bindings returns the projects-view bindings in display order.
 func (m ProjectsMap) Bindings() []key.Binding {
 	return []key.Binding{m.Containers, m.StartStop, m.Restart}
+}
+
+// Kind is what a binding does, as the help overlay groups it.
+type Kind int
+
+const (
+	// KindAction is a binding that acts on the view or its selection. It is
+	// the kind of every binding that is neither a toggle nor navigation.
+	KindAction Kind = iota
+	// KindToggle is a binding that switches a mode of the view.
+	KindToggle
+	// KindNavigation is a binding that moves the selection or scrolls.
+	KindNavigation
+)
+
+// String returns the kind's name, for test failures and debugging.
+func (k Kind) String() string {
+	switch k {
+	case KindAction:
+		return "action"
+	case KindToggle:
+		return "toggle"
+	case KindNavigation:
+		return "navigation"
+	default:
+		return "Kind(" + strconv.Itoa(int(k)) + ")"
+	}
+}
+
+// toggleBindings returns the bindings that switch a mode of a view.
+func toggleBindings() []key.Binding {
+	return []key.Binding{Containers.ToggleAll, Containers.Stats, Containers.Sort, Images.ToggleAll, Logs.Follow}
+}
+
+// navigationBindings returns the bindings that move the selection or
+// scroll. Pager's vertical keys are Table's, so only its horizontal ones are
+// listed on top of ListNavigation.
+func navigationBindings() []key.Binding {
+	return append(ListNavigation(), Pager.Left, Pager.Right)
+}
+
+// KindOf classifies b by its key list: views relabel a binding's help (for
+// example "o sort mem", or a bulk label) and disable copies of it, but never
+// change its keys, so a relabeled or disabled copy classifies as the
+// original does. b is a toggle or navigation binding when its key list
+// equals, in order, that of one of the bindings listed for the kind;
+// anything else is an action.
+//
+// Toggles are checked first, with one exception for the single overlap
+// between the lists: Logs.Follow and Table.Bottom (and Pager.Bottom, which
+// is Table.Bottom) share the keys G and end. No view reports both: the logs
+// view reports Follow in place of Bottom, and the inspect view reports
+// Bottom. Since the key lists cannot tell them apart, a binding whose keys
+// match both a toggle and a navigation binding is a toggle only when its
+// help description is the toggle's ("follow"), and navigation otherwise.
+// Views do not relabel either binding; a test pins both descriptions.
+func KindOf(b key.Binding) Kind {
+	ks := b.Keys()
+	if len(ks) == 0 {
+		return KindAction
+	}
+	same := func(o key.Binding) bool { return slices.Equal(ks, o.Keys()) }
+	nav := slices.ContainsFunc(navigationBindings(), same)
+	for _, t := range toggleBindings() {
+		if same(t) && (!nav || b.Help().Desc == t.Help().Desc) {
+			return KindToggle
+		}
+	}
+	if nav {
+		return KindNavigation
+	}
+	return KindAction
+}
+
+// ListNavigation returns the navigation bindings every list view accepts, in
+// help order: up, down, top, bottom, page up and page down. List views do
+// not report them in KeyHelp, so the help overlay adds them for any view
+// with a selectable row.
+func ListNavigation() []key.Binding {
+	return []key.Binding{Table.Up, Table.Down, Table.Top, Table.Bottom, Table.PageUp, Table.PageDown}
 }

@@ -258,3 +258,173 @@ func TestMarkKeysDistinct(t *testing.T) {
 		t.Error("Mark and MarkAll share a key")
 	}
 }
+
+// TestKindOf pins the help overlay's grouping of every binding a view can
+// report, so a new or rebound key that lands in the wrong section fails
+// here. LogsMap has no Bindings method, so its bindings and the marking keys
+// are listed explicitly.
+func TestKindOf(t *testing.T) {
+	const (
+		A = KindAction
+		T = KindToggle
+		N = KindNavigation
+	)
+	cases := []struct {
+		name string
+		bs   []key.Binding
+		want []Kind
+	}{
+		{"global", Global.Bindings(), []Kind{A, A, A, A, A, A}},
+		{"table", Table.Bindings(), []Kind{N, N, N, N, N, N, A}},
+		{"pager", Pager.Bindings(), []Kind{N, N, N, N, N, N, N, N}},
+		{"containers", Containers.Bindings(), []Kind{A, A, A, A, A, A, A, T, A, T, T}},
+		{"images", Images.Bindings(), []Kind{A, A, A, A, A, T}},
+		{"volumes", Volumes.Bindings(), []Kind{A, A, A, A, A}},
+		{"networks", Networks.Bindings(), []Kind{A, A, A, A}},
+		{"projects", Projects.Bindings(), []Kind{A, A, A}},
+		{"logs", []key.Binding{Logs.Follow, Logs.Search, Logs.Reopen}, []Kind{T, A, A}},
+		{"marking", []key.Binding{Mark, MarkAll}, []Kind{A, A}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if len(c.bs) != len(c.want) {
+				t.Fatalf("%d bindings, want %d: a binding was added or removed, so classify it here", len(c.bs), len(c.want))
+			}
+			for i, b := range c.bs {
+				if got := KindOf(b); got != c.want[i] {
+					t.Errorf("KindOf(%q %q) = %v, want %v", b.Keys(), b.Help().Desc, got, c.want[i])
+				}
+			}
+		})
+	}
+}
+
+// TestKindOfIgnoresHelpAndEnabled fails if a view's relabeled or disabled
+// copy of a binding is grouped differently from the original.
+func TestKindOfIgnoresHelpAndEnabled(t *testing.T) {
+	bs := slices.Concat(Global.Bindings(), Table.Bindings(), Pager.Bindings(),
+		Containers.Bindings(), Images.Bindings(), Volumes.Bindings(),
+		Networks.Bindings(), Projects.Bindings(),
+		[]key.Binding{Logs.Follow, Logs.Search, Logs.Reopen, Mark, MarkAll})
+	for _, b := range bs {
+		c := b
+		// The G/end overlap is resolved by the help description, which no
+		// view relabels (TestKindOfFollowBottomOverlap), so relabel only
+		// the help key there.
+		desc := "something else"
+		if slices.Equal(b.Keys(), Logs.Follow.Keys()) {
+			desc = b.Help().Desc
+		}
+		c.SetHelp("relabeled", desc)
+		c.SetEnabled(false)
+		if got, want := KindOf(c), KindOf(b); got != want {
+			t.Errorf("KindOf(disabled, relabeled %q) = %v, want %v as the original", b.Keys(), got, want)
+		}
+	}
+}
+
+// TestKindOfNoKeys fails if a binding without keys is not an action.
+func TestKindOfNoKeys(t *testing.T) {
+	if got := KindOf(key.NewBinding(key.WithHelp("x", "y"))); got != KindAction {
+		t.Errorf("KindOf(no keys) = %v, want %v", got, KindAction)
+	}
+}
+
+// TestActionKeysDistinctFromKinds fails if an action binding has the exact
+// key list of a toggle or navigation binding, which KindOf would then
+// misfile. The one documented overlap is Logs.Follow (a toggle) and
+// Table.Bottom (navigation), which no view reports together.
+func TestActionKeysDistinctFromKinds(t *testing.T) {
+	actions := slices.Concat(Global.Bindings(), []key.Binding{Table.Filter},
+		Containers.Bindings(), Images.Bindings(), Volumes.Bindings(),
+		Networks.Bindings(), Projects.Bindings(),
+		[]key.Binding{Logs.Search, Logs.Reopen, Mark, MarkAll})
+	kinds := slices.Concat(toggleBindings(), navigationBindings())
+	// Skip the toggles themselves (Containers and Images report them among
+	// their bindings) by identity, not by KindOf: an action rebound onto a
+	// toggle's or navigation binding's keys would be misfiled by KindOf, so
+	// KindOf cannot be what decides which bindings to check.
+	isListed := func(b key.Binding) bool {
+		return slices.ContainsFunc(kinds, func(o key.Binding) bool {
+			return slices.Equal(b.Keys(), o.Keys()) && b.Help() == o.Help()
+		})
+	}
+	for _, a := range actions {
+		if isListed(a) {
+			continue
+		}
+		for _, o := range kinds {
+			if slices.Equal(a.Keys(), o.Keys()) {
+				t.Errorf("action %q %q has the keys of %q %q", a.Keys(), a.Help().Desc, o.Keys(), o.Help().Desc)
+			}
+		}
+	}
+	for _, tg := range toggleBindings() {
+		for _, n := range navigationBindings() {
+			documented := tg.Help() == Logs.Follow.Help() && n.Help() == Table.Bottom.Help()
+			if slices.Equal(tg.Keys(), n.Keys()) && !documented {
+				t.Errorf("toggle %q and navigation %q share keys %q; only Logs.Follow and Table.Bottom may", tg.Help().Desc, n.Help().Desc, tg.Keys())
+			}
+		}
+	}
+	if !slices.Equal(Logs.Follow.Keys(), Table.Bottom.Keys()) {
+		t.Errorf("Logs.Follow keys %q no longer equal Table.Bottom's %q: update KindOf's doc comment", Logs.Follow.Keys(), Table.Bottom.Keys())
+	}
+}
+
+// TestListNavigation pins the list navigation keys and their order.
+func TestListNavigation(t *testing.T) {
+	want := []key.Binding{Table.Up, Table.Down, Table.Top, Table.Bottom, Table.PageUp, Table.PageDown}
+	got := ListNavigation()
+	if len(got) != len(want) {
+		t.Fatalf("ListNavigation() has %d bindings, want %d", len(got), len(want))
+	}
+	for i := range want {
+		if !slices.Equal(got[i].Keys(), want[i].Keys()) || got[i].Help() != want[i].Help() {
+			t.Errorf("ListNavigation()[%d] = %q %v, want %q %v", i, got[i].Keys(), got[i].Help(), want[i].Keys(), want[i].Help())
+		}
+		if KindOf(got[i]) != KindNavigation {
+			t.Errorf("ListNavigation()[%d] %q is %v, want navigation", i, got[i].Keys(), KindOf(got[i]))
+		}
+	}
+	// The returned slice is the caller's: changing it must not change the
+	// next call's result.
+	got[0] = key.Binding{}
+	if !slices.Equal(ListNavigation()[0].Keys(), Table.Up.Keys()) {
+		t.Error("ListNavigation shares its backing array between calls")
+	}
+}
+
+// TestKindOfFollowBottomOverlap pins how KindOf tells Logs.Follow from
+// Table.Bottom, which share their keys: by the help description.
+func TestKindOfFollowBottomOverlap(t *testing.T) {
+	if got := Logs.Follow.Help().Desc; got != "follow" {
+		t.Errorf("Logs.Follow help desc %q, want %q: KindOf tells it from Bottom by it", got, "follow")
+	}
+	if got := Table.Bottom.Help().Desc; got != "bottom" {
+		t.Errorf("Table.Bottom help desc %q, want %q", got, "bottom")
+	}
+	for name, c := range map[string]struct {
+		b    key.Binding
+		want Kind
+	}{
+		"Logs.Follow":  {Logs.Follow, KindToggle},
+		"Table.Bottom": {Table.Bottom, KindNavigation},
+		"Pager.Bottom": {Pager.Bottom, KindNavigation},
+	} {
+		if got := KindOf(c.b); got != c.want {
+			t.Errorf("KindOf(%s) = %v, want %v", name, got, c.want)
+		}
+	}
+	// The accepted limitation: on the overlap, the description decides, so
+	// relabeling either binding's description would move it.
+	follow, bottom := Logs.Follow, Table.Bottom
+	follow.SetHelp("G", "x")
+	bottom.SetHelp("G", "follow")
+	if got := KindOf(follow); got != KindNavigation {
+		t.Errorf("KindOf(Follow relabeled x) = %v, want navigation", got)
+	}
+	if got := KindOf(bottom); got != KindToggle {
+		t.Errorf("KindOf(Bottom relabeled follow) = %v, want toggle", got)
+	}
+}

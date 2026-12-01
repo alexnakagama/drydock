@@ -2,7 +2,7 @@
 
 ## 1. Binding classification
 
-- [ ] 1.1 Add `Kind`, `KindOf` and `ListNavigation` to `internal/ui/keys/keys.go` (design D1), with doc comments that explain the toggle-first rule and the `Logs.Follow`/`Table.Bottom` key overlap. Verify with `keys_test.go`:
+- [x] 1.1 Add `Kind`, `KindOf` and `ListNavigation` to `internal/ui/keys/keys.go` (design D1), with doc comments that explain the toggle-first rule and the `Logs.Follow`/`Table.Bottom` key overlap. Verify with `keys_test.go`:
   - A table test asserts `KindOf` for every binding of the keymaps with a `Bindings()` method (`Global`, `Table`, `Pager`, `Containers`, `Images`, `Volumes`, `Networks`, `Projects`), plus `Logs.Follow`, `Logs.Search`, `Logs.Reopen`, `Mark` and `MarkAll`, listed explicitly (`LogsMap` has no `Bindings()`).
   - A disabled copy with relabeled help classifies the same as the original.
   - No `KindAction` binding's key list equals a toggle's or a navigation binding's, apart from the documented overlap.
