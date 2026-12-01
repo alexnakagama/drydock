@@ -22,7 +22,7 @@
 ## 3. Integration checks
 
 - [x] 3.1 Run `go vet ./...`, `golangci-lint run --build-tags integration ./...` and `go test -race ./...`, and verify all pass.
-- [ ] 3.2 Run drydock against a local engine at 130×30, 100×30, 80×24, 60×20 and 39×10, in dark and light terminals and with `NO_COLOR=1`. Stop a container (success message), trigger an error (for example, `:foo`), pull an image (spinner), open the command bar, a filter and help. Verify the footer matches the specs in each case, that the global hints come back once a status expires, and that the keycap chips are clearly distinguishable from the terminal background and the header bar in the light palette.
+- [x] 3.2 Run drydock against a local engine at 130×30, 100×30, 80×24, 60×20 and 39×10, in dark and light terminals and with `NO_COLOR=1`. Stop a container (success message), trigger an error (for example, `:foo`), pull an image (spinner), open the command bar, a filter and help. Verify the footer matches the specs in each case, that the global hints come back once a status expires, and that the keycap chips are clearly distinguishable from the terminal background and the header bar in the light palette.
 
 ## Workflow follow-up
 
