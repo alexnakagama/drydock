@@ -7,7 +7,7 @@ Defines the drydock application shell: how the user moves between full-screen re
 ## Requirements
 
 ### Requirement: Full-screen single-view layout
-The application SHALL occupy the full terminal and display exactly one resource view at a time, with a header showing the current breadcrumb, a resource tab strip below the header, a main content area, and a footer showing the key hints relevant to the active view.
+The application SHALL occupy the full terminal and display exactly one resource view at a time, with a header showing the current breadcrumb, a resource tab strip below the header, a main content area, and a footer line showing the key hints relevant to the active view. The footer line SHALL also hold the status area. There SHALL be no separate status line; references to the "status line" in other capabilities mean this status area.
 
 #### Scenario: Application starts on the containers view
 - **WHEN** the user launches drydock and the Docker engine is reachable
@@ -17,8 +17,12 @@ The application SHALL occupy the full terminal and display exactly one resource 
 - **WHEN** the terminal window is resized
 - **THEN** the layout re-renders to the new dimensions without losing the current view, selection, or filter
 
+#### Scenario: No separate status line
+- **WHEN** the terminal is 100 columns wide and 30 lines tall
+- **THEN** the last line is the footer line, the line above it belongs to the content area or the frame around it, and the content area is one line taller than it would be with a separate status line
+
 ### Requirement: Command bar for switching resources
-The application SHALL open a command bar when the user presses `:`, accept a resource command (`containers`, `images`, `volumes`, `projects`, `networks`, and the short aliases `co`, `im`, `vol`, `pr`, `net`), and on Enter replace the view stack with the requested resource view.
+The application SHALL open a command bar in the footer line when the user presses `:`, accept a resource command (`containers`, `images`, `volumes`, `projects`, `networks`, and the short aliases `co`, `im`, `vol`, `pr`, `net`), and on Enter replace the view stack with the requested resource view.
 
 #### Scenario: Switch to images
 - **WHEN** the user types `:images` and presses Enter
@@ -120,7 +124,7 @@ The application SHALL require an explicit confirmation before any destructive ac
 - **THEN** its border uses the error color, while a text prompt (for example the image pull prompt) uses the accent color
 
 ### Requirement: Status and error feedback
-The application SHALL report the outcome of every user-triggered action in a status area: a transient success message on completion, and an error message containing the engine's error text on failure, without crashing or leaving the current view.
+The application SHALL report the outcome of every user-triggered action in a status area at the left of the footer line: a transient success message on completion, and an error message containing the engine's error text on failure, without crashing or leaving the current view.
 
 #### Scenario: Action fails
 - **WHEN** the user stops a container and the engine returns an error
@@ -189,7 +193,7 @@ The application SHALL show a tab strip listing `containers`, `images`, `volumes`
 
 #### Scenario: Very short terminal
 - **WHEN** the terminal is fewer than 5 lines tall
-- **THEN** the tab strip is not shown, and the header, status line and footer keep the lines they had without it
+- **THEN** the tab strip is not shown, and the header and footer line keep the lines they had without it
 
 ### Requirement: Switching resources with tab keys
 The application SHALL switch to the resource numbered `1`, `2`, `3`, `4` or `5` when that key is pressed, and to the next or previous resource (wrapping) on `Tab` or `Shift+Tab`, replacing the view stack as the command bar does. When the target is the active resource and its root view is the only view on the stack, the key SHALL do nothing. These keys SHALL be ignored while a text input is focused or an overlay is open.
@@ -274,19 +278,27 @@ Resource list views SHALL color each row by its resource's state so state is vis
 - **THEN** its row uses the default color
 
 ### Requirement: Footer hints fit the terminal width
-The footer SHALL never cut a key hint in the middle. When the active view's hints and the global hints (`: command`, `? help`, `q quit`) all fit, it SHALL show them all. Otherwise it SHALL show only the view's hints in priority order, as many as fit, followed by `? more` in place of the global hints.
+The footer SHALL never cut a key hint in the middle. Its line SHALL hold a left group with the top view's hints and a right-aligned group with the global hints (`: command`, `? help`, `q quit`), at least two cells apart. The view's hints SHALL be kept in priority order while they fit, and while any was left out the `? help` hint SHALL read `? more`. When the global group alone does not fit, `: command` SHALL be left out first, then `q quit`.
 
 #### Scenario: Wide terminal
 - **WHEN** the terminal is wide enough for every hint of the containers view
-- **THEN** the footer shows all of them followed by the global `: command`, `? help` and `q quit` hints
+- **THEN** the footer shows all of them at the left and `: command`, `? help` and `q quit` at the right
 
 #### Scenario: Narrow terminal
 - **WHEN** the terminal is 60 columns wide in the containers view
-- **THEN** the footer shows the highest-priority container hints that fit, ends with `? more`, shows neither `: command`, `? help` nor `q quit`, and no hint is cut off
+- **THEN** the footer shows the highest-priority container hints that fit at the left, and `: command`, `? more` and `q quit` at the right, and no hint is cut off
 
 #### Scenario: Non-list views fit too
 - **WHEN** the terminal is 60 columns wide in a logs view
-- **THEN** the footer ends with `? more` and no hint is cut off
+- **THEN** the global hints are shown at the right and no hint is cut off
+
+#### Scenario: Very narrow terminal
+- **WHEN** the terminal is too narrow for all three global hints
+- **THEN** `: command` is left out first and then `q quit`, and `? help` or `? more` is shown as long as it fits
+
+#### Scenario: Input focused
+- **WHEN** a filter, log search or prompt has the keyboard
+- **THEN** the right group shows the input keys (`enter`, `esc`) in place of the global hints, and the view's hints are not shown
 
 ### Requirement: Footer hides inapplicable actions
 The footer SHALL omit hints for actions that do not apply to the selected row, and SHALL label toggle actions by what they would do. For containers, `s` SHALL read `stop` for a running container, `start` for a created or exited one, and be omitted in any other state. Pressing an omitted key SHALL behave as before. While listed rows are marked, the hints of the bulk keys SHALL instead describe the marked rows, as the bulk-selection capability specifies.
@@ -441,11 +453,11 @@ When a resource list view has no rows to list, it SHALL show its empty-list mess
 - **THEN** the no-match message is shown centered in the list area
 
 ### Requirement: Framed content area
-On terminals at least 12 lines tall and 40 columns wide, the application SHALL draw the content area inside a rounded border, on the line below the resource tab strip, down to the line above the status line. The content area SHALL be 2 columns narrower and 2 lines shorter than the frame. On smaller terminals no frame SHALL be drawn, and the content area SHALL fill the space between the tab strip and the status line as it would without a frame.
+On terminals at least 12 lines tall and 40 columns wide, the application SHALL draw the content area inside a rounded border, on the line below the resource tab strip, down to the line above the footer line. The content area SHALL be 2 columns narrower and 2 lines shorter than the frame. On smaller terminals no frame SHALL be drawn, and the content area SHALL fill the space between the tab strip and the footer line as it would without a frame.
 
 #### Scenario: Tall terminal
 - **WHEN** the terminal is 100 columns wide and 30 lines tall
-- **THEN** a rounded frame spans the full width from the third line to the line above the status line, and the content area inside it is 98 columns wide and 2 lines shorter than the frame
+- **THEN** a rounded frame spans the full width from the third line to the line above the footer line, and the content area inside it is 98 columns wide and 2 lines shorter than the frame
 
 #### Scenario: Short terminal
 - **WHEN** the terminal is 11 lines tall
@@ -673,3 +685,52 @@ Coloring in the inspect and logs views SHALL only add styling. The characters sh
 #### Scenario: Light palette
 - **WHEN** the terminal reports a light background
 - **THEN** inspect and log coloring uses the light palette's colors, and every colored token remains readable against the background
+
+### Requirement: Footer keycaps
+Each key in the footer SHALL be drawn as a keycap: the key's text padded by one cell on each side, on a subtle background distinct from the terminal's, followed by a space and the hint's description in the muted color. The keycap background SHALL come from the active palette. Without color, the padding SHALL still separate the key from its description. Hints quoted elsewhere in the specs are written without keycap padding.
+
+#### Scenario: Hint as a keycap
+- **WHEN** the containers view's footer shows the logs hint
+- **THEN** it reads ` l  logs`, with ` l ` drawn on the keycap background and `logs` in the muted color
+
+#### Scenario: Light terminal
+- **WHEN** the terminal reports a light background color
+- **THEN** keycaps use the light palette's keycap background and remain readable
+
+#### Scenario: No color
+- **WHEN** the terminal shows no color
+- **THEN** the footer text is the same as with color, with the key and its description still separated by the keycap's padding
+
+### Requirement: Status area in the footer line
+The status area SHALL be the left part of the footer line. While there is a status to show, it SHALL replace the view's hints there, and the right group SHALL stay visible while the status fits beside it with at least two cells between them. When it does not fit, the right group SHALL be left out and the status SHALL use the full line, shortened with an ellipsis only if wider than that.
+
+#### Scenario: Success message with global hints
+- **WHEN** the terminal is 100 columns wide, the containers view is on top, and a container was just stopped
+- **THEN** the footer line shows the success message at its left in place of the containers hints, and `: command`, `? help` and `q quit` at its right
+
+#### Scenario: Long error
+- **WHEN** an action fails with an engine error longer than the room left beside the global hints
+- **THEN** the footer line shows only the error, across the full width, and the global hints are hidden until the error expires
+
+#### Scenario: Status expires
+- **WHEN** a success message expires
+- **THEN** the footer line shows the top view's hints again
+
+#### Scenario: Engine unreachable
+- **WHEN** the engine is disconnected with a reason and no other status is shown
+- **THEN** the footer line's status area shows why the engine is unreachable
+
+### Requirement: Command bar in the footer line
+While the command bar is open, its input SHALL be shown in the footer line's left part, and the right group SHALL show the input keys (`enter`, `esc`) as keycaps in place of the global hints. No status SHALL be shown while the command bar is open. When the input would be under 10 cells wide beside the keycaps, the keycaps SHALL be left out and the input SHALL use the full line.
+
+#### Scenario: Open the command bar
+- **WHEN** the user presses `:` in the containers view
+- **THEN** the footer line shows the command bar's input at its left and the `enter` and `esc` keycaps at its right, and the containers hints are not shown
+
+#### Scenario: Status hidden while typing
+- **WHEN** an error is shown and the user opens the command bar
+- **THEN** the footer line shows the command bar instead of the error
+
+#### Scenario: Narrow command bar
+- **WHEN** the terminal is 30 columns wide and the command bar is open
+- **THEN** the footer line shows only the command bar's input, across the full line
