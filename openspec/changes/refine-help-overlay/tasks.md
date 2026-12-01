@@ -48,9 +48,9 @@
 
 ## 4. Docs and integration
 
-- [ ] 4.1 Update README.md's sentence on `?` (end of the footer paragraph, around line 252) to say the overlay groups keys into the view's actions, toggles, marking and navigation, with keys that do not apply dimmed. Verify by reading it against the spec delta.
-- [ ] 4.2 Run `go vet ./...`, `golangci-lint run --build-tags integration ./...` and `go test -race ./...`, and verify all pass.
-- [ ] 4.3 Run drydock against a local engine and open `?` in each of the 5 list views and in the logs and inspect views:
+- [x] 4.1 Update README.md's sentence on `?` (end of the footer paragraph, around line 252) to say the overlay groups keys into the view's actions, toggles, marking and navigation, with keys that do not apply dimmed. Verify by reading it against the spec delta.
+- [x] 4.2 Run `go vet ./...`, `golangci-lint run --build-tags integration ./...` and `go test -race ./...`, and verify all pass.
+- [x] 4.3 Run drydock against a local engine and open `?` in each of the 5 list views and in the logs and inspect views:
   - at 130×40, 100×30, 80×24 and 40×24
   - in dark and light terminals, and with `NO_COLOR=1`
 

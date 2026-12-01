@@ -506,3 +506,25 @@ func TestHelpViewBorder(t *testing.T) {
 		t.Errorf("help lacks the t stats keycap:\n%q", help)
 	}
 }
+
+// layoutHelp measures candidate splits with helpColumnWidths and draws only
+// the chosen one with renderColumn, so the two must agree on every column.
+func TestHelpColumnWidthsMatchesRender(t *testing.T) {
+	secs := containersSections()
+	secs[1].entries[0].desc = strings.Repeat("stop 12 containers ", 3)
+	for n := 1; n <= len(secs); n++ {
+		for _, starts := range helpSplits(len(secs), n) {
+			for _, col := range helpRuns(secs, starts) {
+				lines, want := renderColumn(col)
+				if _, got := helpColumnWidths(col); got != want {
+					t.Errorf("split %v: helpColumnWidths %d, renderColumn %d", starts, got, want)
+				}
+				for _, l := range lines {
+					if w := ansi.StringWidth(l); w > want {
+						t.Errorf("split %v: line of %d cells in a %d-cell column: %q", starts, w, want, ansi.Strip(l))
+					}
+				}
+			}
+		}
+	}
+}

@@ -899,6 +899,25 @@ func helpColumnHeight(secs []helpSection) int {
 	return h
 }
 
+// helpColumnWidths returns the key width (the widest keycap) and the total
+// width, in cells, of secs stacked in one column, without rendering them.
+// renderColumn uses it too, so a layout measured with it matches what is drawn.
+func helpColumnWidths(secs []helpSection) (keyW, width int) {
+	for _, s := range secs {
+		for _, e := range s.entries {
+			keyW = max(keyW, ansi.StringWidth(e.key))
+		}
+	}
+	keyW += 2 // the keycap's padding
+	for _, s := range secs {
+		width = max(width, 3+ansi.StringWidth(s.title)+2) // `── T ─`
+		for _, e := range s.entries {
+			width = max(width, keyW+1+ansi.StringWidth(e.desc))
+		}
+	}
+	return keyW, width
+}
+
 // renderColumn renders secs stacked in one column, with a blank line
 // between sections, and returns its lines and its width in cells. Every
 // entry is its key as a keycap (FooterKey, or HelpKeyDim when dimmed),
@@ -908,19 +927,7 @@ func helpColumnHeight(secs []helpSection) int {
 // column.
 func renderColumn(secs []helpSection) (lines []string, width int) {
 	st := components.Styles
-	keyW := 0
-	for _, s := range secs {
-		for _, e := range s.entries {
-			keyW = max(keyW, ansi.StringWidth(e.key))
-		}
-	}
-	kw := keyW + 2 // the keycap's padding
-	for _, s := range secs {
-		width = max(width, 3+ansi.StringWidth(s.title)+2) // `── T ─`
-		for _, e := range s.entries {
-			width = max(width, kw+1+ansi.StringWidth(e.desc))
-		}
-	}
+	kw, width := helpColumnWidths(secs)
 	lines = make([]string, 0, helpColumnHeight(secs))
 	for i, s := range secs {
 		if i > 0 {
@@ -1004,7 +1011,7 @@ func layoutHelp(secs []helpSection, maxW, maxH int) []string {
 			c := candidate{cols: helpRuns(secs, starts), n: n}
 			for _, col := range c.cols {
 				c.height = max(c.height, helpColumnHeight(col))
-				_, w := renderColumn(col)
+				_, w := helpColumnWidths(col)
 				c.w += w
 			}
 			c.w += helpColumnGap*(n-1) + 4 // the gaps, the sides and their padding

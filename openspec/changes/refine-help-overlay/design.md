@@ -68,7 +68,7 @@ Bindings without help text are skipped, as today. Sections with no entries are d
 
 `layoutHelp(secs []helpSection, maxW, maxH int) []string` (the dialog's inner lines):
 
-- For `n` from 1 to `len(secs)`, split the sections into at most `n` contiguous runs, minimizing the tallest run. With at most 5 sections, this tries all 2^(k-1) split points. Ties go to the split with the earlier (left-heavier) breaks, so the result is deterministic.
+- For `n` from 1 to `len(secs)`, split the sections into at most `n` contiguous runs, minimizing the tallest run. With at most 5 sections, this tries all 2^(k-1) split points. Ties go to the split with the later breaks (left-heavier: the left columns are the fuller ones), so the result is deterministic.
 - The dialog's size for a split is `sum(colWidths) + 4*(cols-1) + 4` wide (gap of `helpColumnGap = 4`, and border plus 1 cell of padding on each side) and `tallest + 2` high (top and bottom edges).
 - Choose the smallest `n` whose dialog fits `maxW` × `maxH`. Otherwise choose the lowest-height split among those that fit `maxW`, with fewer columns on a tie. Otherwise use one column.
 - Columns are joined with `lipgloss.JoinHorizontal(lipgloss.Top, …)`, each column padded to its width plus the gap except the last.

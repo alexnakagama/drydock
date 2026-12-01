@@ -249,8 +249,11 @@ or created one, and is hidden otherwise. When the hints do not fit the
 terminal width, the view's hints are dropped from the end until the rest
 fits, and `? help` reads `? more`; the global keys stay. On very narrow
 terminals `: command` is left out first, then `q quit`. No hint is ever cut
-in the middle. `?` always lists every key of the current view, with the ones
-that do not apply right now dimmed.
+in the middle. `?` always lists every key of the current view, drawn as the
+same keycaps, with the ones that do not apply right now dimmed. After the
+global keys, it groups the view's keys into its actions, toggles (such as
+`t stats` or `G follow`), marking and navigation; every list view lists its
+navigation keys (`↑/k`, `↓/j`, `g`, `G`, `pgup`, `pgdn`) there too.
 
 Status messages (an error, the progress of a long action such as a pull, a
 success message, or why the engine is unreachable) are shown in the status
