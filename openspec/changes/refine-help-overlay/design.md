@@ -35,7 +35,7 @@ func KindOf(b key.Binding) Kind
 - toggles: `Containers.ToggleAll`, `Containers.Stats`, `Containers.Sort`, `Images.ToggleAll`, `Logs.Follow`
 - navigation: `Table.Up`, `Down`, `Top`, `Bottom`, `PageUp`, `PageDown`, `Pager.Left`, `Pager.Right`
 
-Anything else is an action. Checking toggles first resolves the one collision: `Logs.Follow` and `Table.Bottom` share `G`/`end`. No view lists both, and Follow is a mode (the logs breadcrumb shows `[following]`).
+Anything else is an action. The one collision is `Logs.Follow` and `Table.Bottom` (also `Pager.Bottom`), which share `G`/`end`. No view lists both: the logs view lists Follow, and the inspect view lists `Pager.Bottom`. Key lists cannot tell them apart, so a binding whose keys match both a toggle and a navigation binding is a toggle only when its help description is the toggle's (`follow`), and navigation otherwise. Follow is a mode (the logs breadcrumb shows `[following]`). No view relabels either binding, and a test pins both descriptions. Checking toggles first with no tie-break would put the inspect view's `G bottom` under `Toggles`, which the spec forbids.
 
 - **Why key lists, not help text:** views relabel help (`s stop`, `o sort mem`, bulk labels), but never change keys. A disabled copy keeps its keys too.
 - **Alternative considered:** an optional `KeyGroups()` interface on views. It is more explicit, but it touches all seven views and duplicates their `KeyHelp` ordering. The key-list rule covers every current binding, and a test pins it (D6).
