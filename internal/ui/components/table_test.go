@@ -486,13 +486,13 @@ func numbered(n int) string {
 func checkPromptWindow(t *testing.T, v, typed string, pos, maxWidth int) {
 	t.Helper()
 	lines, w := dialogLines(t, v)
-	if len(lines) != 7 {
-		t.Fatalf("width %d: prompt has %d lines, want 7 (typed text wrapped?):\n%s", maxWidth, len(lines), ansi.Strip(v))
+	if len(lines) != 3 {
+		t.Fatalf("width %d: prompt has %d lines, want 3 (typed text wrapped?):\n%s", maxWidth, len(lines), ansi.Strip(v))
 	}
 	if w > maxWidth {
 		t.Errorf("width %d: prompt is %d cells wide", maxWidth, w)
 	}
-	in := strings.Trim(ansi.Strip(lines[3]), "│ ")
+	in := strings.Trim(ansi.Strip(lines[1]), "│ ")
 	shown, ok := strings.CutPrefix(in, "> ")
 	start := strings.Index(typed, shown)
 	if !ok || shown == "" || start < 0 {
@@ -1144,7 +1144,7 @@ func TestDialogsWideRunes(t *testing.T) {
 			p, _, _ = p.Update(uitest.KeyPress(string(r)))
 		}
 		lines, dw := dialogLines(t, p.View(w))
-		if len(lines) != 7 || dw > w {
+		if len(lines) != 3 || dw > w {
 			t.Errorf("width %d: prompt has %d lines, %d cells wide:\n%s", w, len(lines), dw, ansi.Strip(p.View(w)))
 		}
 	}
@@ -1286,6 +1286,129 @@ func TestConfirmEdges(t *testing.T) {
 	// Without a body there is no blank line after the question.
 	if lines, _ := dialogLines(t, NewConfirm("Delete?").View(80)); len(lines) != 3 {
 		t.Errorf("confirmation without a body has %d lines, want 3", len(lines))
+	}
+}
+
+func TestPromptEdges(t *testing.T) {
+	p, _ := NewPrompt("Pull image (anonymous)", "e.g. redis:7")
+	p.SetMaxWidth(80)
+	lines, w := dialogLines(t, p.View(80))
+	if len(lines) != 3 {
+		t.Fatalf("prompt has %d lines, want 3:\n%s", len(lines), ansi.Strip(p.View(80)))
+	}
+	top, bottom := ansi.Strip(lines[0]), ansi.Strip(lines[2])
+	if !strings.HasPrefix(top, "╭─ Pull image (anonymous) ─") || !strings.HasSuffix(top, "─╮") {
+		t.Errorf("top edge %q, want the title", top)
+	}
+	if got := strings.Trim(ansi.Strip(lines[1]), "│ "); got != "> e.g. redis:7" {
+		t.Errorf("content line %q, want only the input", got)
+	}
+	if !strings.HasPrefix(bottom, "╰─") || !strings.HasSuffix(bottom, " enter  apply   esc  cancel ─╯") {
+		t.Errorf("bottom edge %q, want the enter apply and esc cancel keys", bottom)
+	}
+	if w != minDialogWidth {
+		t.Errorf("prompt is %d cells wide, want %d", w, minDialogWidth)
+	}
+
+	// On a 30-column terminal the pull title (22 cells) still fits: the
+	// edge leaves a title 30 - 7 cells.
+	p.SetMaxWidth(30)
+	lines, w = dialogLines(t, p.View(30))
+	if top := ansi.Strip(lines[0]); w != 30 || !strings.HasPrefix(top, "╭─ Pull image (anonymous) ─") {
+		t.Errorf("prompt on a 30-column terminal is %d cells wide with top edge %q", w, top)
+	}
+
+	// A title wider than the edge allows is cut with an ellipsis, and every
+	// line stays exactly as wide as the terminal.
+	p, _ = NewPrompt("Create volume with a rather long name", "")
+	p.SetMaxWidth(30)
+	lines, w = dialogLines(t, p.View(30))
+	if w != 30 {
+		t.Errorf("prompt on a 30-column terminal is %d cells wide, want 30", w)
+	}
+	top = ansi.Strip(lines[0])
+	if want := "╭─ Create volume with a r… ──╮"; top != want {
+		t.Errorf("top edge %q, want %q", top, want)
+	}
+
+	// The prompt is wide enough for its title on the edge, within bounds.
+	for _, title := range []string{strings.Repeat("t", 34), strings.Repeat("t", 50), strings.Repeat("t", 70)} {
+		p, _ := NewPrompt(title, "")
+		lines, w := dialogLines(t, p.View(120))
+		want := min(max(len(title)+7, minDialogWidth), maxDialogWidth)
+		if w != want {
+			t.Errorf("title of %d cells: prompt %d cells wide, want %d", len(title), w, want)
+		}
+		if top := ansi.Strip(lines[0]); len(title)+7 <= maxDialogWidth && !strings.Contains(top, " "+title+" ") {
+			t.Errorf("title of %d cells cut on the edge %q", len(title), top)
+		}
+	}
+
+	// Every line keeps the same width down to the narrowest terminals. The
+	// dialog fits the terminal, except below dialogChrome+1 columns, where
+	// it keeps one content cell and the compositor clips it.
+	for mw := -1; mw <= 12; mw++ {
+		p, _ := NewPrompt("Pull image (anonymous)", "e.g. redis:7")
+		p.SetMaxWidth(mw)
+		lines, w := dialogLines(t, p.View(mw))
+		if len(lines) != 3 || w > max(mw, dialogChrome+1) {
+			t.Errorf("maxWidth %d: prompt has %d lines, %d cells wide", mw, len(lines), w)
+		}
+	}
+}
+
+// A title is untrusted: on the top edge it is cleaned like the body, and a
+// double-width placeholder leaves no NUL padding in the output.
+func TestPromptTitleAndPlaceholderSafe(t *testing.T) {
+	for _, w := range []int{12, 30, 80} {
+		p, _ := NewPrompt("a\x1b]0;x\x07b\u202ec\x1b[2Jd", "日本語")
+		p.SetMaxWidth(w)
+		v := p.View(w)
+		for _, bad := range []string{"\x1b]", "\x07", "\u202e", "\x1b[2J", "\x00"} {
+			if strings.Contains(v, bad) {
+				t.Errorf("width %d: output contains %q", w, bad)
+			}
+		}
+		if _, dw := dialogLines(t, v); dw > w {
+			t.Errorf("width %d: prompt is %d cells wide", w, dw)
+		}
+	}
+}
+
+// The input line is a field: every cell between the side paddings is on the
+// keycap background, including the padding after a short text, apart from
+// the focused cursor block; the sides and their padding are not.
+func TestPromptFieldBackground(t *testing.T) {
+	for _, dark := range []bool{true, false} {
+		withStyles(t, NewStyles(dark))
+		want := fieldBg(t)
+		for _, typed := range []string{"", "web"} {
+			p, _ := NewPrompt("Pull image (anonymous)", "e.g. redis:7")
+			p.SetMaxWidth(80)
+			for _, r := range typed {
+				p, _, _ = p.Update(uitest.KeyPress(string(r)))
+			}
+			lines, w := dialogLines(t, p.View(80))
+			cs := cells(t, lines[1])
+			if len(cs) != w {
+				t.Fatalf("dark=%v typed %q: %d cells, want %d", dark, typed, len(cs), w)
+			}
+			reversed := 0
+			for i, c := range cs {
+				inField := i >= 2 && i < w-2
+				switch {
+				case inField && c.reverse:
+					reversed++
+				case inField && c.bg != want:
+					t.Errorf("dark=%v typed %q: field cell %d %q has background %q, want %q", dark, typed, i, c.r, c.bg, want)
+				case !inField && c.bg != "":
+					t.Errorf("dark=%v typed %q: chrome cell %d %q has background %q, want none", dark, typed, i, c.r, c.bg)
+				}
+			}
+			if reversed != 1 {
+				t.Errorf("dark=%v typed %q: %d cursor cells, want 1", dark, typed, reversed)
+			}
+		}
 	}
 }
 

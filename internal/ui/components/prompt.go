@@ -30,15 +30,13 @@ type Prompt struct {
 	input textinput.Model
 }
 
-// promptHint is the key hint shown at the bottom of a prompt.
-const promptHint = "enter submit · esc cancel"
-
 // NewPrompt returns a focused prompt with the given title and placeholder,
 // and the command that starts its cursor.
 func NewPrompt(title, placeholder string) (Prompt, tea.Cmd) {
 	// The placeholder is cleaned like every other shown text, so the width
 	// measured for it is the width rendered.
 	p := Prompt{title: title, input: NewInput("> ", Clean(placeholder))}
+	StyleField(&p.input)
 	return p, p.input.Focus()
 }
 
@@ -61,12 +59,18 @@ func fitInput(in *textinput.Model, width int) {
 	in.SetCursor(pos)
 }
 
+// promptTitleGap is how much wider than its title a prompt's content must
+// be for the title to fit on the top edge: EdgeLine leaves a title w - 7
+// cells on an edge w cells wide, and w is the content width plus
+// dialogChrome.
+const promptTitleGap = 7 - dialogChrome
+
 // inner returns the content width of the prompt's dialog: wide enough for
-// its title, hint and placeholder, within the dialog width bounds.
+// its title on the top edge and for the input's prompt and placeholder,
+// within the dialog width bounds.
 func (p Prompt) inner(maxWidth int) int {
 	content := max(
-		ansi.StringWidth(Clean(p.title)),
-		ansi.StringWidth(promptHint),
+		ansi.StringWidth(Clean(p.title))+promptTitleGap,
 		ansi.StringWidth(p.input.Prompt)+ansi.StringWidth(Clean(p.input.Placeholder)),
 	)
 	return dialogWidth(content, maxWidth)
@@ -80,7 +84,7 @@ func (p Prompt) inputWidth(inner int) int {
 
 // Restyle applies the current Styles to the prompt's input, after a
 // palette change.
-func (p *Prompt) Restyle() { StyleInput(&p.input) }
+func (p *Prompt) Restyle() { StyleField(&p.input) }
 
 // Value returns the text typed so far, with surrounding spaces removed.
 func (p Prompt) Value() string { return strings.TrimSpace(p.input.Value()) }
@@ -101,21 +105,31 @@ func (p Prompt) Update(msg tea.Msg) (Prompt, Outcome, tea.Cmd) {
 	return p, Pending, cmd
 }
 
-// View renders the prompt as a dialog at most maxWidth cells wide.
+// View renders the prompt as a dialog at most maxWidth cells wide, three
+// lines tall, as a box drawn in the accent color: the title on the top edge,
+// shortened with an ellipsis when it does not fit, the input as a field on
+// the keycap background across the content width, and the keys (enter to
+// apply, esc to cancel) as keycaps on the bottom edge.
 func (p Prompt) View(maxWidth int) string {
 	inner := p.inner(maxWidth)
 	if w := p.inputWidth(inner); w != p.input.Width() {
 		// Not sized for this width yet (see SetMaxWidth): size this copy.
 		fitInput(&p.input, w)
 	}
-	body := []string{
-		Styles.DialogTitle.Render(Truncate(Clean(p.title), inner)),
-		"",
-		Truncate(p.input.View(), inner),
-		"",
-		Styles.DialogHint.Render(Truncate(promptHint, inner)),
+	// textinput pads a placeholder by rune count from its cell width, which
+	// leaves NUL bytes after a double-width placeholder; none may reach the
+	// terminal.
+	field := Truncate(strings.ReplaceAll(p.input.View(), "\x00", ""), inner)
+	if pad := inner - ansi.StringWidth(field); pad > 0 {
+		field += Styles.DialogField.Render(strings.Repeat(" ", pad))
 	}
-	return Styles.Dialog.Width(inner + dialogChrome).Render(strings.Join(body, "\n"))
+
+	w := inner + dialogChrome
+	border := Styles.DialogBorder
+	return dialogBox(w, []string{field},
+		EdgeLine(w, "╭", "╮", Clean(p.title), "", false, border, Styles.FrameTitle),
+		EdgeLine(w, "╰", "╯", "", edgeKeys(w, keys.Input.Submit, keys.Input.Cancel), true, border, border),
+		border)
 }
 
 // Confirm is a confirmation dialog for a destructive action: only `y`

@@ -20,9 +20,9 @@
 
 ## 4. Prompt dialog
 
-- [ ] 4.1 Change `Prompt.inner` to count `titleWidth + 3` and the input's prompt plus placeholder, no longer the hint (design §6). Switch `NewPrompt` and `Restyle` to `StyleField`. Verify that the existing `SetMaxWidth` and scroll tests still pass.
-- [ ] 4.2 Rewrite `Prompt.View` on the hand-drawn box: the title, passed through `Clean`, on the top edge in `DialogBorder`/`FrameTitle`, one content line holding the input padded to the inner width with `DialogField`, and `edgeKeys(w, keys.Input.Submit, keys.Input.Cancel)` on the bottom edge. Remove `promptHint`. Verify with a test that the pull prompt is 3 lines tall at 80 columns, its top edge starts `╭─ Pull image (anonymous) ─`, its bottom edge shows `enter`/`apply`/`esc`/`cancel`, and that at 30 columns the title ends in `…` with every line 30 cells wide.
-- [ ] 4.3 Check that the prompt tests in `table_test.go` and `internal/ui/model_test.go` (placeholder cleaning, typing, Esc, Enter) still pass and update the ones that measure the old 7-line layout: `checkPromptWindow` (`len(lines) != 7` becomes 3, and the input line is `lines[1]`, not `lines[3]`) and `TestDialogsWideRunes` (`len(lines) != 7` becomes 3), both in `table_test.go`. Verify with `go test ./internal/ui/...`.
+- [x] 4.1 Change `Prompt.inner` to count `titleWidth + 3` and the input's prompt plus placeholder, no longer the hint (design §6). Switch `NewPrompt` and `Restyle` to `StyleField`. Verify that the existing `SetMaxWidth` and scroll tests still pass.
+- [x] 4.2 Rewrite `Prompt.View` on the hand-drawn box: the title, passed through `Clean`, on the top edge in `DialogBorder`/`FrameTitle`, one content line holding the input padded to the inner width with `DialogField`, and `edgeKeys(w, keys.Input.Submit, keys.Input.Cancel)` on the bottom edge. Remove `promptHint`. Verify with a test that the pull prompt is 3 lines tall at 80 columns, its top edge starts `╭─ Pull image (anonymous) ─`, its bottom edge shows `enter`/`apply`/`esc`/`cancel`, and that at 30 columns the title ends in `…` with every line 30 cells wide.
+- [x] 4.3 Check that the prompt tests in `table_test.go` and `internal/ui/model_test.go` (placeholder cleaning, typing, Esc, Enter) still pass and update the ones that measure the old 7-line layout: `checkPromptWindow` (`len(lines) != 7` becomes 3, and the input line is `lines[1]`, not `lines[3]`) and `TestDialogsWideRunes` (`len(lines) != 7` becomes 3), both in `table_test.go`. Verify with `go test ./internal/ui/...`.
 
 ## 5. Cleanup and snapshots
 
