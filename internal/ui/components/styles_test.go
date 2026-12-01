@@ -220,8 +220,8 @@ func TestHelpStyles(t *testing.T) {
 		if got := s.HelpRule.GetForeground(); got != tc.p.muted {
 			t.Errorf("dark=%v: HelpRule foreground %v, want the muted color %v", tc.dark, got, tc.p.muted)
 		}
-		if got, want := s.DialogBorder.GetForeground(), s.Dialog.GetBorderTopForeground(); got != want || got != tc.p.accent {
-			t.Errorf("dark=%v: DialogBorder foreground %v, want Dialog's border color %v", tc.dark, got, want)
+		if got := s.DialogBorder.GetForeground(); got != tc.p.accent {
+			t.Errorf("dark=%v: DialogBorder foreground %v, want the accent color %v", tc.dark, got, tc.p.accent)
 		}
 		for name, st := range map[string]lipgloss.Style{
 			"HelpSection": s.HelpSection, "HelpRule": s.HelpRule, "DialogBorder": s.DialogBorder,

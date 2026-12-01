@@ -66,6 +66,10 @@ type env struct {
 	prefs       *Prefs
 	// execResult is returned by the fake terminal handover.
 	execResult error
+
+	// confirmBodies are the bodies of the confirmations the views asked
+	// for, in order (see recordConfirm).
+	confirmBodies [][]string
 }
 
 func newEnv(t *testing.T, f *dockerfake.Service, width, height int) *env {
@@ -230,6 +234,7 @@ func (e *env) deliver(msg tea.Msg) {
 		}
 	case tea.QuitMsg:
 	default:
+		e.recordConfirm(msg)
 		_, cmd := e.m.Update(msg)
 		e.run(cmd)
 	}
