@@ -107,7 +107,7 @@ type StyleSet struct {
 	DialogTitle   lipgloss.Style
 	DialogHint    lipgloss.Style
 	DialogBorder  lipgloss.Style // the help dialog's hand-drawn edges and sides, in Dialog's border color
-	HelpKeyDim    lipgloss.Style // a key that does not apply: padded like FooterKey, muted, no background
+	HelpKeyDim    lipgloss.Style // a key that does not apply: a FooterKey keycap with muted, non-bold text
 	HelpSection   lipgloss.Style // a help section's title, drawn on its HelpRule
 	HelpRule      lipgloss.Style // the rule a help section's title sits on
 	InputPrompt   lipgloss.Style
@@ -179,7 +179,7 @@ func NewStyles(dark bool) StyleSet {
 		DialogTitle:   lipgloss.NewStyle().Bold(true),
 		DialogHint:    lipgloss.NewStyle().Foreground(p.muted),
 		DialogBorder:  lipgloss.NewStyle().Foreground(p.accent),
-		HelpKeyDim:    lipgloss.NewStyle().Foreground(p.muted).Padding(0, 1),
+		HelpKeyDim:    lipgloss.NewStyle().Foreground(p.muted).Background(p.keycap).Padding(0, 1),
 		HelpSection:   lipgloss.NewStyle().Bold(true).Foreground(p.accent),
 		HelpRule:      lipgloss.NewStyle().Foreground(p.muted),
 		InputPrompt:   lipgloss.NewStyle().Bold(true).Foreground(p.accent),

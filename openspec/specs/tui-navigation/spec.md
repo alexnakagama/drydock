@@ -96,7 +96,7 @@ Every list view SHALL let the user move the selection with the arrow keys and `j
 ### Requirement: Help overlay
 The application SHALL show a help overlay listing the global keys and every key of the active view when the user presses `?`, and close it on `?` or Esc. Keys whose action does not apply to the current selection SHALL still be listed, visibly dimmed.
 
-Each key SHALL be drawn as a keycap, as in the footer: the key's text padded by one cell on each side, on the keycap background. A dimmed key SHALL be drawn with the same padding but without the keycap background, in the muted color, with its description in the muted color too. Within one column of the overlay, the descriptions SHALL start at the same cell.
+Each key SHALL be drawn as a keycap, as in the footer: the key's text padded by one cell on each side, on the keycap background. A dimmed key SHALL be drawn as a keycap too, on the keycap background, but in the muted color and not bold, with its description in the muted color too. Within one column of the overlay, the descriptions SHALL start at the same cell.
 
 The keys SHALL be listed in sections, in this order: `Global` (the global keys); a section titled with the view's name holding the view's actions; `Toggles`, holding the keys that switch a mode of the view; `Marking`, holding the marking keys in views that support marking; and `Navigation`, holding the keys that move the selection or scroll. A section with no keys SHALL be left out. Within a section, keys SHALL keep the order in which the view reports them. The help of every list view (containers, images, volumes, projects, networks) SHALL list the list navigation keys (up, down, top, bottom, page up, page down) in its `Navigation` section.
 
@@ -112,7 +112,7 @@ The overlay's top edge SHALL carry the title `help` at its left. Its bottom edge
 
 #### Scenario: Inapplicable key is dimmed, not hidden
 - **WHEN** a stopped container is selected and the user presses `?`
-- **THEN** the overlay lists `x shell` dimmed alongside the other container keys, with `x` drawn without the keycap background
+- **THEN** the overlay lists `x shell` dimmed alongside the other container keys, with `x` drawn on the keycap background in the muted color
 
 #### Scenario: Keys as keycaps
 - **WHEN** a running container is selected and the user presses `?`

@@ -182,9 +182,9 @@ func TestFooterKeycap(t *testing.T) {
 	}
 }
 
-// The help overlay's styles: a dimmed key is padded like a keycap but has no
-// background, so it reads as "not available" and still separates from its
-// description without color; section titles and the dialog border use the
+// The help overlay's styles: a dimmed key is drawn on the keycap background
+// like an enabled one, so it stays visible as a key, but in the muted color,
+// so it reads as "not available"; section titles and the dialog border use the
 // accent color, and the section rules the muted color, like the frame.
 func TestHelpStyles(t *testing.T) {
 	for _, tc := range []struct {
@@ -200,8 +200,8 @@ func TestHelpStyles(t *testing.T) {
 		if out == " x " {
 			t.Errorf("dark=%v: HelpKeyDim renders plain text", tc.dark)
 		}
-		if got := s.HelpKeyDim.GetBackground(); got != (lipgloss.NoColor{}) {
-			t.Errorf("dark=%v: HelpKeyDim has background %v, want none", tc.dark, got)
+		if got := s.HelpKeyDim.GetBackground(); got != tc.p.keycap {
+			t.Errorf("dark=%v: HelpKeyDim background %v, want the keycap color %v", tc.dark, got, tc.p.keycap)
 		}
 		if got := s.HelpKeyDim.GetForeground(); got != tc.p.muted {
 			t.Errorf("dark=%v: HelpKeyDim foreground %v, want the muted color %v", tc.dark, got, tc.p.muted)
