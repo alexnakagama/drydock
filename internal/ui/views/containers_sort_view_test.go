@@ -164,7 +164,7 @@ func TestContainersSortCycle(t *testing.T) {
 
 	// Help lists o.
 	e.press("?")
-	if s := e.screen(); !strings.Contains(s, "o          sort cpu") {
+	if s := e.screen(); !hasHelpEntry(s, "o", "sort cpu") {
 		t.Errorf("help lacks o:\n%s", s)
 	}
 }

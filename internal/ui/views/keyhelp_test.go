@@ -244,7 +244,7 @@ func TestHelpListsPauseDimmed(t *testing.T) {
 		t.Fatalf("p hint = %+v enabled=%v, want it disabled with the generic label", b.Help(), b.Enabled())
 	}
 	e.press("?")
-	if s := e.screen(); !strings.Contains(s, "p          pause/unpause") {
+	if s := e.screen(); !hasHelpEntry(s, "p", "pause/unpause") {
 		t.Errorf("help lacks the dimmed p entry:\n%s", s)
 	}
 }
@@ -337,9 +337,12 @@ func TestNetworksFooterAndHelp(t *testing.T) {
 	// The help overlay still lists the hidden key, dimmed.
 	e.press("?")
 	s := e.screen()
-	for _, want := range []string{"Networks", "d          delete", "P          prune unused", "i          inspect", "enter      containers"} {
-		if !strings.Contains(s, want) {
-			t.Errorf("help lacks %q:\n%s", want, s)
+	if !strings.Contains(s, "── Networks ─") {
+		t.Errorf("help lacks the Networks section:\n%s", s)
+	}
+	for _, want := range [][2]string{{"d", "delete"}, {"P", "prune unused"}, {"i", "inspect"}, {"enter", "containers"}} {
+		if !hasHelpEntry(s, want[0], want[1]) {
+			t.Errorf("help lacks %q:\n%s", want[0]+" "+want[1], s)
 		}
 	}
 }

@@ -2,6 +2,7 @@ package views
 
 import (
 	"image/color"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -231,11 +232,19 @@ func TestHelpListsInapplicableKeys(t *testing.T) {
 	e.selectRow("worker")
 	e.press("?")
 	s := e.screen()
-	for _, want := range []string{"x          shell", "l          logs", "1-5/tab    switch resource"} {
-		if !strings.Contains(s, want) {
-			t.Errorf("help lacks %q:\n%s", want, s)
+	for _, want := range [][2]string{{"x", "shell"}, {"l", "logs"}, {"1-5/tab", "switch resource"}} {
+		if !hasHelpEntry(s, want[0], want[1]) {
+			t.Errorf("help lacks %q:\n%s", want[0]+" "+want[1], s)
 		}
 	}
+}
+
+// hasHelpEntry reports whether the plain screen s shows the help entry
+// key desc: the keycap's text, the fill to the column's key width and the
+// description. The fill depends on the column's widest key, so only its
+// presence is checked.
+func hasHelpEntry(s, key, desc string) bool {
+	return regexp.MustCompile(`(^|\s)` + regexp.QuoteMeta(key) + ` +` + regexp.QuoteMeta(desc) + `\b`).MatchString(s)
 }
 
 func TestHelpFitsAt80x24(t *testing.T) {
@@ -243,13 +252,18 @@ func TestHelpFitsAt80x24(t *testing.T) {
 	e.selectRow("web") // running: every container key applies
 	e.press("?")
 	s := e.screen()
-	if !strings.Contains(s, "? or esc to close") || !strings.Contains(s, "╰") {
+	// The bottom edge's close hint, not just a corner: the content frame
+	// has a ╰ too.
+	if !strings.Contains(s, "close ─╯") {
 		t.Errorf("help overlay is clipped at 80x24:\n%s", s)
 	}
-	for _, want := range []string{"Global", "1-5/tab", "Containers", "l", "/ ", "filter", "t          stats"} {
+	for _, want := range []string{"Global", "1-5/tab", "Containers", "Toggles", "Navigation", "l", "/ ", "filter"} {
 		if !strings.Contains(s, want) {
 			t.Errorf("help lacks %q:\n%s", want, s)
 		}
+	}
+	if !hasHelpEntry(s, "t", "stats") {
+		t.Errorf("help lacks t stats:\n%s", s)
 	}
 }
 
@@ -377,12 +391,13 @@ func TestStatsSettingIsSessionWide(t *testing.T) {
 	e.waitStreams(0)
 }
 
-// The help sections go side by side only when stacking them would not fit;
-// at any size the overlay stays within the screen width.
+// The help sections go into columns only when stacking them would not fit;
+// at any size the overlay stays within the screen width. At 80x24, Global
+// and Containers share the first column, and Toggles starts the second.
 func TestHelpLayoutFollowsSpace(t *testing.T) {
 	sameLine := func(s string) bool {
 		for _, l := range strings.Split(s, "\n") {
-			if strings.Contains(l, "Global") && strings.Contains(l, "Containers") {
+			if strings.Contains(l, "Global") && strings.Contains(l, "Toggles") {
 				return true
 			}
 		}
@@ -391,7 +406,7 @@ func TestHelpLayoutFollowsSpace(t *testing.T) {
 	for _, tc := range []struct {
 		w, h int
 		side bool
-	}{{80, 24, true}, {100, 40, false}, {40, 24, false}} {
+	}{{80, 24, true}, {100, 50, false}, {40, 24, false}} {
 		e := newEnv(t, mixedContainers(), tc.w, tc.h)
 		e.press("?")
 		s := e.screen()
@@ -437,5 +452,55 @@ func TestHarnessStatusLine(t *testing.T) {
 		if got := e.statusLine(); got != want {
 			t.Errorf("width %d: statusLine %q, want %q", w, got, want)
 		}
+	}
+}
+
+// helpSectionTitles returns the help section titles on screen, in reading
+// order (top to bottom, then left to right on a line).
+func helpSectionTitles(s string) []string {
+	var out []string
+	for _, m := range helpTitleRule.FindAllStringSubmatch(s, -1) {
+		out = append(out, m[1])
+	}
+	return out
+}
+
+var helpTitleRule = regexp.MustCompile(`── ([A-Za-z]+) ─`)
+
+// The spec's section scenarios, on the real views: at 100x50 the help is
+// one column, so the titles read in section order.
+func TestHelpSectionsRealViews(t *testing.T) {
+	e := newEnv(t, mixedContainers(), 100, 50)
+	e.selectRow("web")
+	e.press("?")
+	s := e.screen()
+	if got, want := helpSectionTitles(s), []string{"Global", "Containers", "Toggles", "Marking", "Navigation"}; !slices.Equal(got, want) {
+		t.Errorf("containers sections %v, want %v:\n%s", got, want, s)
+	}
+	for _, want := range [][2]string{{"a", "all/running"}, {"t", "stats"}, {"↑/k", "up"}, {"pgdn", "page down"}, {"G", "bottom"}} {
+		if !hasHelpEntry(s, want[0], want[1]) {
+			t.Errorf("containers help lacks %q:\n%s", want[0]+" "+want[1], s)
+		}
+	}
+	e.press("esc")
+
+	e.openLogs()
+	e.press("?")
+	s = e.screen()
+	if got, want := helpSectionTitles(s), []string{"Global", "Logs", "Toggles", "Navigation"}; !slices.Equal(got, want) {
+		t.Errorf("logs sections %v, want %v:\n%s", got, want, s)
+	}
+	if !hasHelpEntry(s, "G", "follow") || hasHelpEntry(s, "G", "bottom") {
+		t.Errorf("logs help: want G follow and no G bottom:\n%s", s)
+	}
+	e.press("esc", "esc")
+
+	e.selectRow("web")
+	e.press("i")
+	e.until("inspection shown", func() bool { return strings.Contains(e.screen(), `"Status": "running"`) })
+	e.press("?")
+	s = e.screen()
+	if got, want := helpSectionTitles(s), []string{"Global", "Navigation"}; !slices.Equal(got, want) {
+		t.Errorf("inspect sections %v, want %v:\n%s", got, want, s)
 	}
 }

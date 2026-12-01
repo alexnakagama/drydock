@@ -133,7 +133,7 @@ func TestContainersStatsToggle(t *testing.T) {
 	f.ResetCalls()
 
 	e.press("?")
-	if s := e.screen(); !strings.Contains(s, "t          ports") {
+	if s := e.screen(); !hasHelpEntry(s, "t", "ports") {
 		t.Errorf("help lacks t:\n%s", s)
 	}
 	e.press("esc")

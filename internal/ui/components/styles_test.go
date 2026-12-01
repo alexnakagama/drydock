@@ -181,3 +181,60 @@ func TestFooterKeycap(t *testing.T) {
 		t.Error("FooterKey is the same on both palettes")
 	}
 }
+
+// The help overlay's styles: a dimmed key is padded like a keycap but has no
+// background, so it reads as "not available" and still separates from its
+// description without color; section titles and the dialog border use the
+// accent color, and the section rules the muted color, like the frame.
+func TestHelpStyles(t *testing.T) {
+	for _, tc := range []struct {
+		dark bool
+		p    palette
+	}{{true, darkPalette}, {false, lightPalette}} {
+		s := NewStyles(tc.dark)
+
+		out := s.HelpKeyDim.Render("x")
+		if got := ansi.Strip(out); got != " x " {
+			t.Errorf("dark=%v: HelpKeyDim text %q, want %q", tc.dark, got, " x ")
+		}
+		if out == " x " {
+			t.Errorf("dark=%v: HelpKeyDim renders plain text", tc.dark)
+		}
+		if got := s.HelpKeyDim.GetBackground(); got != (lipgloss.NoColor{}) {
+			t.Errorf("dark=%v: HelpKeyDim has background %v, want none", tc.dark, got)
+		}
+		if got := s.HelpKeyDim.GetForeground(); got != tc.p.muted {
+			t.Errorf("dark=%v: HelpKeyDim foreground %v, want the muted color %v", tc.dark, got, tc.p.muted)
+		}
+		// Padded exactly like the enabled keycap, so both line up.
+		if ansi.StringWidth(out) != ansi.StringWidth(s.FooterKey.Render("x")) {
+			t.Errorf("dark=%v: HelpKeyDim is not as wide as FooterKey", tc.dark)
+		}
+
+		if got := s.HelpSection.GetForeground(); got != tc.p.accent {
+			t.Errorf("dark=%v: HelpSection foreground %v, want the accent color %v", tc.dark, got, tc.p.accent)
+		}
+		if !s.HelpSection.GetBold() || s.HelpSection.GetUnderline() {
+			t.Errorf("dark=%v: HelpSection must be bold and not underlined", tc.dark)
+		}
+		if got := s.HelpRule.GetForeground(); got != tc.p.muted {
+			t.Errorf("dark=%v: HelpRule foreground %v, want the muted color %v", tc.dark, got, tc.p.muted)
+		}
+		if got, want := s.DialogBorder.GetForeground(), s.Dialog.GetBorderTopForeground(); got != want || got != tc.p.accent {
+			t.Errorf("dark=%v: DialogBorder foreground %v, want Dialog's border color %v", tc.dark, got, want)
+		}
+		for name, st := range map[string]lipgloss.Style{
+			"HelpSection": s.HelpSection, "HelpRule": s.HelpRule, "DialogBorder": s.DialogBorder,
+		} {
+			if st.Render("x") == "x" {
+				t.Errorf("dark=%v: %s renders plain text", tc.dark, name)
+			}
+			if st.GetHorizontalFrameSize() != 0 || st.GetVerticalFrameSize() != 0 {
+				t.Errorf("dark=%v: %s adds padding, margin or border", tc.dark, name)
+			}
+			if st.GetBackground() != (lipgloss.NoColor{}) {
+				t.Errorf("dark=%v: %s sets a background", tc.dark, name)
+			}
+		}
+	}
+}
