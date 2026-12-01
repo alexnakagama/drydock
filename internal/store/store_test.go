@@ -401,6 +401,14 @@ func TestNetworkConnectRefreshesUsers(t *testing.T) {
 		t.Errorf("connect took %v to show, want well under maxWait (%v); debounce is %v",
 			waited, cfg.maxWait, cfg.debounce)
 	}
+	// The use count comes from the container list, so the snapshot above can
+	// arrive before the network re-list scheduled by the same event has run.
+	// Image events refreshed one after the other are sentinels: by the second
+	// refresh, every re-list the connect scheduled has run.
+	for range 2 {
+		f.Emit(events.Message{Type: events.ImageEventType, Action: events.ActionTag})
+		rec.snapshot(t, "sentinel", nil)
+	}
 	if n := len(f.CallsTo(dockerfake.MethodContainerList)); n != 1 {
 		t.Errorf("ContainerList calls after connect = %d, want 1", n)
 	}
