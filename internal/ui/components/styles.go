@@ -17,6 +17,7 @@ type palette struct {
 	onAccent  color.Color // text drawn on an accent background
 	bar       color.Color // header bar background
 	selection color.Color // selected-row background, a subtle accent tint
+	keycap    color.Color // footer keycap background, a few steps from bar
 
 	matchBg color.Color // search-match highlight background
 	matchFg color.Color // text drawn on matchBg
@@ -33,6 +34,7 @@ var darkPalette = palette{
 	onAccent:  lipgloss.Color("16"),
 	bar:       lipgloss.Color("235"),
 	selection: lipgloss.Color("24"),
+	keycap:    lipgloss.Color("238"),
 	matchBg:   lipgloss.Color("220"),
 	matchFg:   lipgloss.Color("16"),
 }
@@ -48,6 +50,7 @@ var lightPalette = palette{
 	onAccent:  lipgloss.Color("231"),
 	bar:       lipgloss.Color("255"),
 	selection: lipgloss.Color("153"),
+	keycap:    lipgloss.Color("252"),
 	matchBg:   lipgloss.Color("222"),
 	matchFg:   lipgloss.Color("16"),
 }
@@ -70,7 +73,7 @@ type StyleSet struct {
 	Connected    lipgloss.Style
 	Connecting   lipgloss.Style
 	Disconnected lipgloss.Style
-	FooterKey    lipgloss.Style
+	FooterKey    lipgloss.Style // a keycap: the key padded by one cell on a subtle background
 	FooterDesc   lipgloss.Style
 
 	// Resource tab strip, the rule or frame below it, and list position.
@@ -144,7 +147,7 @@ func NewStyles(dark bool) StyleSet {
 		Connected:    lipgloss.NewStyle().Foreground(p.success).Background(p.bar),
 		Connecting:   lipgloss.NewStyle().Foreground(p.warn).Background(p.bar),
 		Disconnected: lipgloss.NewStyle().Bold(true).Foreground(p.error).Background(p.bar),
-		FooterKey:    lipgloss.NewStyle().Bold(true).Foreground(p.accent),
+		FooterKey:    lipgloss.NewStyle().Bold(true).Foreground(p.accent).Background(p.keycap).Padding(0, 1),
 		FooterDesc:   lipgloss.NewStyle().Foreground(p.muted),
 
 		TabPillActive: lipgloss.NewStyle().Bold(true).Foreground(p.onAccent).Background(p.accent).Padding(0, 1),

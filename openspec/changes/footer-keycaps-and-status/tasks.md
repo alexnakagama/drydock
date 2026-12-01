@@ -2,7 +2,7 @@
 
 ## 1. Keycap style
 
-- [ ] 1.1 Add `keycap` to `palette` (dark `238`, light `252`). Give `FooterKey` that background and `Padding(0, 1)` (design D5). Verify with `styles_test.go`: both palettes define a keycap color that differs from `bar` and `selection`, and `ansi.Strip(FooterKey.Render("l")) == " l "` in both palettes, so a palette change does not change the text.
+- [x] 1.1 Add `keycap` to `palette` (dark `238`, light `252`). Give `FooterKey` that background and `Padding(0, 1)` (design D5). Verify with `styles_test.go`: both palettes define a keycap color that differs from `bar` and `selection`, and `ansi.Strip(FooterKey.Render("l")) == " l "` in both palettes, so a palette change does not change the text.
 
 ## 2. Footer layout and merged status
 

@@ -136,3 +136,48 @@ func TestFrameStyles(t *testing.T) {
 		}
 	}
 }
+
+// Both palettes define a keycap background that stands apart from the header
+// bar and the selection, FooterKey draws the key on it padded by one cell on
+// each side, and only colors differ between palettes, so the text is the
+// same in both and without color.
+func TestFooterKeycap(t *testing.T) {
+	for _, tc := range []struct {
+		dark bool
+		p    palette
+	}{{true, darkPalette}, {false, lightPalette}} {
+		if tc.p.keycap == nil {
+			t.Fatalf("dark=%v: palette has no keycap color", tc.dark)
+		}
+		if tc.p.keycap == tc.p.bar {
+			t.Errorf("dark=%v: keycap color %v equals the bar color", tc.dark, tc.p.keycap)
+		}
+		if tc.p.keycap == tc.p.selection {
+			t.Errorf("dark=%v: keycap color %v equals the selection color", tc.dark, tc.p.keycap)
+		}
+		s := NewStyles(tc.dark)
+		if got := s.FooterKey.GetBackground(); got != tc.p.keycap {
+			t.Errorf("dark=%v: FooterKey background %v, want the keycap color %v", tc.dark, got, tc.p.keycap)
+		}
+		if got := s.FooterKey.GetForeground(); got != tc.p.accent {
+			t.Errorf("dark=%v: FooterKey foreground %v, want the accent color %v", tc.dark, got, tc.p.accent)
+		}
+		if !s.FooterKey.GetBold() {
+			t.Errorf("dark=%v: FooterKey is not bold", tc.dark)
+		}
+		out := s.FooterKey.Render("l")
+		if got := ansi.Strip(out); got != " l " {
+			t.Errorf("dark=%v: FooterKey text %q, want %q", tc.dark, got, " l ")
+		}
+		if out == " l " {
+			t.Errorf("dark=%v: FooterKey renders plain text", tc.dark)
+		}
+		// The description is unchanged: foreground only, no padding.
+		if s.FooterDesc.GetBackground() != (lipgloss.NoColor{}) || s.FooterDesc.GetHorizontalFrameSize() != 0 {
+			t.Errorf("dark=%v: FooterDesc sets a background or padding", tc.dark)
+		}
+	}
+	if NewStyles(true).FooterKey.Render("l") == NewStyles(false).FooterKey.Render("l") {
+		t.Error("FooterKey is the same on both palettes")
+	}
+}
