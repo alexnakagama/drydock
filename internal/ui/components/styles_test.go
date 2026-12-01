@@ -238,3 +238,64 @@ func TestHelpStyles(t *testing.T) {
 		}
 	}
 }
+
+// The refined dialogs' styles: a confirmation's edges in the error color,
+// body notes in the muted color and a prompt's field on the keycap
+// background. Each sets only that one color, so the text is unchanged
+// without color and the styles add no width.
+func TestDialogStyles(t *testing.T) {
+	for _, tc := range []struct {
+		dark bool
+		p    palette
+	}{{true, darkPalette}, {false, lightPalette}} {
+		s := NewStyles(tc.dark)
+		if got := s.ConfirmBorder.GetForeground(); got != tc.p.error {
+			t.Errorf("dark=%v: ConfirmBorder foreground %v, want the error color %v", tc.dark, got, tc.p.error)
+		}
+		if got := s.DialogNote.GetForeground(); got != tc.p.muted {
+			t.Errorf("dark=%v: DialogNote foreground %v, want the muted color %v", tc.dark, got, tc.p.muted)
+		}
+		if got := s.DialogField.GetBackground(); got != tc.p.keycap {
+			t.Errorf("dark=%v: DialogField background %v, want the keycap color %v", tc.dark, got, tc.p.keycap)
+		}
+		for name, st := range map[string]lipgloss.Style{"ConfirmBorder": s.ConfirmBorder, "DialogNote": s.DialogNote} {
+			if st.GetBackground() != (lipgloss.NoColor{}) {
+				t.Errorf("dark=%v: %s sets a background", tc.dark, name)
+			}
+		}
+		if s.DialogField.GetForeground() != (lipgloss.NoColor{}) {
+			t.Errorf("dark=%v: DialogField sets a foreground", tc.dark)
+		}
+		for name, st := range map[string]lipgloss.Style{
+			"ConfirmBorder": s.ConfirmBorder, "DialogNote": s.DialogNote, "DialogField": s.DialogField,
+		} {
+			out := st.Render("x y")
+			if out == "x y" {
+				t.Errorf("dark=%v: %s renders plain text", tc.dark, name)
+			}
+			if got := ansi.Strip(out); got != "x y" {
+				t.Errorf("dark=%v: %s text %q, want %q", tc.dark, name, got, "x y")
+			}
+			if st.GetHorizontalFrameSize() != 0 || st.GetVerticalFrameSize() != 0 {
+				t.Errorf("dark=%v: %s adds padding, margin or border", tc.dark, name)
+			}
+			if st.GetBold() || st.GetItalic() || st.GetUnderline() || st.GetReverse() {
+				t.Errorf("dark=%v: %s sets a text attribute", tc.dark, name)
+			}
+		}
+		// The destructive border stands apart from the prompt and help border.
+		if s.ConfirmBorder.GetForeground() == s.DialogBorder.GetForeground() {
+			t.Errorf("dark=%v: ConfirmBorder has DialogBorder's color", tc.dark)
+		}
+	}
+	dark, light := NewStyles(true), NewStyles(false)
+	for name, pair := range map[string][2]lipgloss.Style{
+		"ConfirmBorder": {dark.ConfirmBorder, light.ConfirmBorder},
+		"DialogNote":    {dark.DialogNote, light.DialogNote},
+		"DialogField":   {dark.DialogField, light.DialogField},
+	} {
+		if pair[0].Render("x") == pair[1].Render("x") {
+			t.Errorf("%s is the same on both palettes", name)
+		}
+	}
+}

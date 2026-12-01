@@ -8,8 +8,8 @@
 
 ## 2. Styles
 
-- [ ] 2.1 In `internal/ui/components/styles.go`, add `ConfirmBorder` (error-color foreground), `DialogNote` (muted foreground) and `DialogField` (keycap background) for both palettes. Verify with `styles_test.go` cases checking each color in dark and light.
-- [ ] 2.2 Add `StyleField(in *textinput.Model)` in `internal/ui/components/text.go` (design §7): `StyleInput` plus the keycap background on the prompt, text, placeholder and cursor-text styles, focused and blurred. Verify with a test that renders a field's input and finds the keycap background on the prompt, the placeholder and typed text.
+- [x] 2.1 In `internal/ui/components/styles.go`, add `ConfirmBorder` (error-color foreground), `DialogNote` (muted foreground) and `DialogField` (keycap background) for both palettes. Verify with `styles_test.go` cases checking each color in dark and light.
+- [x] 2.2 Add `StyleField(in *textinput.Model)` in `internal/ui/components/text.go` (design §7): `StyleInput` plus the keycap background on the prompt, text, placeholder and cursor-text styles, focused and blurred. Verify with a test that renders a field's input and finds the keycap background on the prompt, the placeholder and typed text.
 
 ## 3. Confirmation dialog
 
