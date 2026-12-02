@@ -9,7 +9,7 @@
 
 ## 2. Table: empty-list keycap
 
-- [ ] 2.1 Add `Table.SetEmptyHint(before, key, after string)`, and make `SetEmptyText(s)` call `SetEmptyHint(s, "", "")`. In `emptyLines`, render `Styles.Empty(before) + Styles.FooterKey(key) + Styles.Empty(after)` when `key != ""` and the padded plain width fits the table. Otherwise fall back to the truncated plain `before+key+after` (design §4). The filter no-match message keeps its path. Verify with tests: a hint at width 100 is centered (using `messageAt` on the stripped text `press  a  to`), and `a` carries the keycap background. At width 30 the plain text is truncated with no keycap padding. Every line is exactly the table width in both cases. `TestTableEmptyMessageCentered` still passes unchanged.
+- [x] 2.1 Add `Table.SetEmptyHint(before, key, after string)`, and make `SetEmptyText(s)` call `SetEmptyHint(s, "", "")`. In `emptyLines`, render `Styles.Empty(before) + Styles.FooterKey(key) + Styles.Empty(after)` when `key != ""` and the padded plain width fits the table. Otherwise fall back to the truncated plain `before+key+after` (design §4). The filter no-match message keeps its path. Verify with tests: a hint at width 100 is centered (using `messageAt` on the stripped text `press  a  to`), and `a` carries the keycap background. At width 30 the plain text is truncated with no keycap padding. Every line is exactly the table width in both cases. `TestTableEmptyMessageCentered` still passes unchanged.
 
 ## 3. Views
 

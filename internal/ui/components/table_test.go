@@ -939,6 +939,137 @@ func TestTableEmptyMessageCentered(t *testing.T) {
 	}
 }
 
+// checkWidths fails t unless v has n lines, each exactly w cells wide.
+func checkWidths(t *testing.T, v string, n, w int) {
+	t.Helper()
+	lines := strings.Split(v, "\n")
+	if len(lines) != n {
+		t.Fatalf("view has %d lines, want %d", len(lines), n)
+	}
+	for i, l := range lines {
+		if lw := ansi.StringWidth(l); lw != w {
+			t.Errorf("line %d is %d cells wide, want %d", i, lw, w)
+		}
+	}
+}
+
+func TestTableEmptyHintKeycap(t *testing.T) {
+	const (
+		before = "No running containers (2 stopped; press "
+		key    = "a"
+		after  = " to show all)."
+		plain  = before + key + after             // 55 cells
+		padded = before + " " + key + " " + after // 57 cells: the keycap's padding
+	)
+	keycap := Styles.FooterKey.Render(key)
+	newHint := func(width int) Table {
+		tb := newTestTable()
+		tb.SetSize(width, 9) // header + 8 body lines
+		tb.SetEmptyHint(before, key, after)
+		return tb
+	}
+
+	t.Run("fits", func(t *testing.T) {
+		for _, w := range []int{100, len(padded)} {
+			tb := newHint(w)
+			v := tb.View()
+			if r, c := messageAt(v, padded); r != 1+3 || c != (w-len(padded))/2 {
+				t.Errorf("width %d: message at row %d column %d, want row 4 column %d:\n%s", w, r, c, (w-len(padded))/2, ansi.Strip(v))
+			}
+			if r, _ := messageAt(v, "press  a  to"); r < 0 {
+				t.Errorf("width %d: keycap padding missing:\n%s", w, ansi.Strip(v))
+			}
+			if !strings.Contains(v, keycap) {
+				t.Errorf("width %d: key not drawn as a keycap: %q", w, v)
+			}
+			if !strings.Contains(v, Styles.Empty.Render(before)) || !strings.Contains(v, Styles.Empty.Render(after)) {
+				t.Errorf("width %d: words around the key not drawn in the empty style: %q", w, v)
+			}
+			checkWidths(t, v, 9, w)
+		}
+	})
+
+	t.Run("too narrow for the keycap", func(t *testing.T) {
+		// One cell short of the keycap version: the plain text still fits
+		// whole, without the keycap's padding.
+		tb := newHint(len(padded) - 1)
+		v := tb.View()
+		if r, _ := messageAt(v, plain); r != 1+3 {
+			t.Errorf("plain message not shown on row 4:\n%s", ansi.Strip(v))
+		}
+		if strings.Contains(v, keycap) {
+			t.Errorf("keycap drawn although it does not fit: %q", v)
+		}
+		checkWidths(t, v, 9, len(padded)-1)
+	})
+
+	t.Run("truncated", func(t *testing.T) {
+		tb := newHint(30)
+		v := tb.View()
+		want := Truncate(plain, 30)
+		if r, c := messageAt(v, want); r != 1+3 || c != 0 {
+			t.Errorf("truncated message at row %d column %d, want row 4 column 0:\n%s", r, c, ansi.Strip(v))
+		}
+		if strings.Contains(v, keycap) {
+			t.Errorf("keycap drawn in a truncated message: %q", v)
+		}
+		checkWidths(t, v, 9, 30)
+	})
+
+	t.Run("no-match message has no keycap", func(t *testing.T) {
+		tb := newTestTable(row("1", "web", "nginx", ""))
+		tb.SetSize(100, 10)
+		tb.SetEmptyHint(before, key, after)
+		press(t, &tb, "/")
+		typeText(&tb, "zzz")
+		press(t, &tb, "enter")
+		v := tb.View()
+		if r, _ := messageAt(v, `No rows match the filter "zzz".`); r < 0 {
+			t.Errorf("no-match message not shown:\n%s", ansi.Strip(v))
+		}
+		if r, _ := messageAt(v, "press"); r >= 0 || strings.Contains(v, keycap) {
+			t.Errorf("hint shown under an active filter:\n%s", ansi.Strip(v))
+		}
+	})
+
+	t.Run("blank key draws no keycap", func(t *testing.T) {
+		tb := newTestTable()
+		tb.SetSize(100, 9)
+		tb.SetEmptyHint("press ", "\t", " to go")
+		v := tb.View()
+		if strings.Contains(v, Styles.FooterKey.Render(" ")) {
+			t.Errorf("blank key drawn as an empty keycap: %q", v)
+		}
+		if r, _ := messageAt(v, "press   to go"); r < 0 {
+			t.Errorf("plain message not shown:\n%s", ansi.Strip(v))
+		}
+		checkWidths(t, v, 9, 100)
+	})
+
+	t.Run("key alone", func(t *testing.T) {
+		tb := newTestTable()
+		tb.SetSize(20, 3)
+		tb.SetEmptyHint("", key, "")
+		v := tb.View()
+		if !strings.Contains(v, keycap) {
+			t.Errorf("lone key not drawn as a keycap: %q", v)
+		}
+		if strings.Contains(v, Styles.Empty.Render("")) && Styles.Empty.Render("") != "" {
+			t.Errorf("empty parts rendered as bare escape sequences: %q", v)
+		}
+		checkWidths(t, v, 3, 20)
+	})
+
+	t.Run("SetEmptyText clears the key", func(t *testing.T) {
+		tb := newHint(100)
+		tb.SetEmptyText("No containers.")
+		v := tb.View()
+		if r, _ := messageAt(v, "No containers."); r < 0 || strings.Contains(v, keycap) {
+			t.Errorf("SetEmptyText did not replace the hint:\n%s", ansi.Strip(v))
+		}
+	})
+}
+
 func TestTableNoMatchMessageCentered(t *testing.T) {
 	tb := newTestTable(row("1", "web", "nginx", ""))
 	press(t, &tb, "/")
@@ -1097,6 +1228,24 @@ func TestTableEmptyMessagesSanitized(t *testing.T) {
 	tb := newTestTable()
 	tb.SetEmptyText(hostile)
 	check("empty text", &tb)
+
+	// Short enough that the keycap fits in 60 cells, so the keycap path is
+	// the one sanitizing all three parts.
+	const short = "evil\x1b]0;p\x07\u202e\x1b[2J"
+	tb = newTestTable()
+	tb.SetEmptyHint(short, short, short)
+	if v := tb.View(); !strings.Contains(v, Styles.FooterKey.Render(Clean(short))) {
+		t.Errorf("empty hint: keycap path not taken: %q", ansi.Strip(v))
+	}
+	check("empty hint", &tb)
+
+	tb = newTestTable()
+	tb.SetEmptyHint(hostile, hostile, hostile)
+	check("empty hint, too wide for the keycap", &tb)
+
+	tb = newTestTable()
+	tb.SetEmptyHint("", "evil\x1b[2J", "")
+	check("empty hint key", &tb)
 
 	tb = newTestTable(row("a", "db", "postgres", "up"))
 	press(t, &tb, "/")

@@ -144,7 +144,12 @@ type Table struct {
 	offset    int
 	width     int
 	height    int
-	emptyText string
+
+	// The empty-list message: emptyBefore, then emptyKey drawn as a keycap
+	// when it is set, then emptyAfter (see SetEmptyHint).
+	emptyBefore string
+	emptyKey    string
+	emptyAfter  string
 
 	filter    string // applied filter, as typed
 	filtering bool   // filter input focused
@@ -171,15 +176,24 @@ type Table struct {
 // NewTable returns an empty table with the given columns.
 func NewTable(cols []Column) Table {
 	return Table{
-		cols:      slices.Clone(cols),
-		emptyText: "No items.",
-		input:     NewInput("/", "filter"),
+		cols:        slices.Clone(cols),
+		emptyBefore: "No items.",
+		input:       NewInput("/", "filter"),
 	}
 }
 
 // SetEmptyText sets the message shown when the table has no rows and no
-// filter is active.
-func (t *Table) SetEmptyText(s string) { t.emptyText = s }
+// filter is active. It is SetEmptyHint(s, "", "").
+func (t *Table) SetEmptyText(s string) { t.SetEmptyHint(s, "", "") }
+
+// SetEmptyHint sets the message shown when the table has no rows and no
+// filter is active to before, key and after, in that order. A non-empty key
+// is drawn as a footer keycap (Styles.FooterKey) between the muted words
+// around it, as long as the whole message fits the table width; otherwise
+// the plain text before+key+after is shown, truncated, with no keycap.
+func (t *Table) SetEmptyHint(before, key, after string) {
+	t.emptyBefore, t.emptyKey, t.emptyAfter = before, key, after
+}
 
 // SetSize sets the area the table renders into, including its header line
 // and, while filtering, the filter input line.
@@ -950,21 +964,50 @@ func (t *Table) View() string {
 }
 
 // emptyLines renders the body area of a table with no visible rows: the
-// empty-list or no-match message, truncated to the table width and centered
-// in body lines of the full table width.
+// empty-list or no-match message, centered in body lines of the full table
+// width. An empty-list hint's key is drawn as a keycap when the message
+// fits; any other message, or a hint too wide for the table, is drawn as
+// plain muted text truncated to the table width.
 func (t *Table) emptyLines(body int) []string {
-	msg := t.emptyText
+	var msg string
 	// A whitespace-only filter is not applied (see refilter), so the list
 	// is empty for the same reason as without one.
 	if strings.TrimSpace(t.filter) != "" {
-		msg = "No rows match the filter " + Quote(t.filter) + "."
+		msg = Styles.Empty.Render(Truncate(Clean("No rows match the filter "+Quote(t.filter)+"."), t.width))
+	} else {
+		msg = t.emptyHint()
 	}
-	msg = Styles.Empty.Render(Truncate(Clean(msg), t.width))
 	placed := strings.Split(lipgloss.Place(t.width, body, lipgloss.Center, lipgloss.Center, msg), "\n")
 	for i, l := range placed {
 		placed[i] = Fit(l, t.width) // Place leaves the width alone if nothing is to be added
 	}
 	return placed
+}
+
+// emptyHint renders the empty-list message for the table width: before and
+// after in Styles.Empty around key in Styles.FooterKey, or, when there is no
+// key or the keycap version is wider than the table, the plain message
+// truncated in Styles.Empty. A keycap cut in half would read as broken.
+func (t *Table) emptyHint() string {
+	before, key, after := Clean(t.emptyBefore), Clean(t.emptyKey), Clean(t.emptyAfter)
+	// A blank key (Clean turns tabs and line breaks into spaces) would be an
+	// empty keycap: draw the message as plain text instead.
+	if strings.TrimSpace(key) != "" {
+		keycap := Styles.FooterKey.Render(key)
+		if ansi.StringWidth(before)+ansi.StringWidth(keycap)+ansi.StringWidth(after) <= t.width {
+			return renderEmpty(before) + keycap + renderEmpty(after)
+		}
+	}
+	return renderEmpty(Truncate(before+key+after, t.width))
+}
+
+// renderEmpty draws s in Styles.Empty, and an empty s as nothing rather
+// than as a bare pair of escape sequences.
+func renderEmpty(s string) string {
+	if s == "" {
+		return ""
+	}
+	return Styles.Empty.Render(s)
 }
 
 // kind returns the span kind an unselected row or cell of this tone is
