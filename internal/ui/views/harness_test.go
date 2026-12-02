@@ -308,6 +308,10 @@ func (e *env) location() string { return uitest.Location(e.screen()) }
 // pills returns the top view's mode indicators the header shows, in order
 // and without brackets or padding (see uitest.Pills).
 func (e *env) pills() []string {
+	e.t.Helper()
+	if st := components.Styles; st.HeaderPill.GetBackground() == st.HeaderBar.GetBackground() {
+		e.t.Fatal("HeaderPill is on the bar's background: pills could not be told apart, so no pill would be found")
+	}
 	header, _, _ := strings.Cut(e.m.View().Content, "\n")
 	return uitest.Pills(header, components.Styles.HeaderBar.Render(" "))
 }

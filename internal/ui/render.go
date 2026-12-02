@@ -158,27 +158,24 @@ func (m *Model) render() string {
 	return strings.Join(lines[:min(len(lines), m.height)], "\n")
 }
 
-// headerView renders the breadcrumb, the top view's indicators, the
-// active context (unless it is the default one) and the connection state
-// on the header bar, which spans the full width. While the breadcrumb's
-// gap is under 10 cells, the right side shrinks in steps: first the
-// context indicator is dropped, then the connection state is shortened to
-// its symbol, and as a last resort the breadcrumb goes. Every
-// span in the line, padding included, carries the bar background: each
-// styled span ends with a full reset, so an unstyled space would leave a
-// hole in the bar.
+// headerView renders the header bar, which spans the full width: at its
+// left the brand mark, followed by the rest of the breadcrumb while no
+// frame is drawn (the frame title shows it otherwise, see headerLocation),
+// then the top view's indicators as pills (see headerPills); at its right
+// the active context (unless it is the default one) and the connection
+// state. While the left side's gap is under 10 cells, the right side
+// shrinks in steps: first the context indicator is dropped, then the
+// connection state is shortened to its symbol, and as a last resort the
+// left side goes. The left side fits its gap by dropping whole pills first,
+// and only then is the brand mark or breadcrumb cut.
+//
+// Every span in the line, padding included, carries the bar background,
+// except the pills, which are drawn on their own (HeaderPill); the spaces
+// around and between them are on the bar. Each styled span ends with a
+// full reset, so an unstyled space would leave a hole in the bar.
 func (m *Model) headerView() string {
 	st := components.Styles
 	sp := st.HeaderBar.Render(" ")
-	crumbs := append([]string{"drydock"}, m.crumbs()...)
-	last := len(crumbs) - 1
-	left := st.Breadcrumb.Render(strings.Join(crumbs[:last], " > ")+" > ") + st.Crumb.Render(crumbs[last])
-	if last == 0 {
-		left = st.Crumb.Render(crumbs[0])
-	}
-	for _, ind := range m.top().Indicators() {
-		left += sp + st.Indicator.Render("["+components.Truncate(components.Clean(ind), 30)+"]")
-	}
 
 	state := m.connectionView(false)
 	right := state
@@ -199,11 +196,87 @@ func (m *Model) headerView() string {
 			return fitBar(right, m.width)
 		}
 	}
-	return fitBar(sp+left, gap) + right + sp
+	left := sp + m.headerLocation()
+	left += headerPills(m.top().Indicators(), gap-ansi.StringWidth(left))
+	return fitBar(left, gap) + right + sp
 }
 
-// fitBar is components.Fit for the header line: s, made only of spans
-// carrying the bar background, is cut or padded to exactly width cells,
+// brandMark is the breadcrumb's first segment, drawn in the header
+// whether or not the rest of the breadcrumb follows it.
+const brandMark = "drydock"
+
+// headerLocation renders the header's share of the breadcrumb: only the
+// brand mark while the frame is drawn, since the frame title shows the
+// rest (see frameTop), and otherwise the whole breadcrumb, the brand mark
+// and the last segment bold in the accent color and the segments between
+// them muted.
+func (m *Model) headerLocation() string {
+	st := components.Styles
+	brand := st.Crumb.Render(brandMark)
+	crumbs := m.crumbs()
+	if m.showFrame() || len(crumbs) == 0 {
+		return brand
+	}
+	last := len(crumbs) - 1
+	between := " > "
+	if last > 0 {
+		between = " > " + strings.Join(crumbs[:last], " > ") + " > "
+	}
+	return brand + st.Breadcrumb.Render(between) + st.Crumb.Render(crumbs[last])
+}
+
+// maxPillWidth is the most cells one pill's text takes; a longer one is
+// shortened with an ellipsis.
+const maxPillWidth = 30
+
+// headerPills renders inds, a view's indicators, as the header's mode
+// pills, each preceded by a space on the bar, in at most room cells. A
+// pill is never cut: while they do not fit, whole pills are dropped from
+// the last one, except that an applied filter's pill (its indicator starts
+// with "/", see View.Indicators) is dropped only once it is the only one
+// left. An indicator is cleaned and trimmed, and one left empty gets no
+// pill.
+func headerPills(inds []string, room int) string {
+	st := components.Styles
+	sp := st.HeaderBar.Render(" ")
+	type pill struct {
+		text   string
+		filter bool
+		width  int
+	}
+	pills := make([]pill, 0, len(inds))
+	total := 0
+	for _, ind := range inds {
+		text := components.Truncate(strings.TrimSpace(components.Clean(ind)), maxPillWidth)
+		if text == "" {
+			continue
+		}
+		p := pill{text: st.HeaderPill.Render(text), filter: strings.HasPrefix(text, "/")}
+		p.width = 1 + ansi.StringWidth(p.text)
+		pills = append(pills, p)
+		total += p.width
+	}
+	for len(pills) > 0 && total > room {
+		drop := len(pills) - 1
+		for i := len(pills) - 1; i >= 0; i-- {
+			if !pills[i].filter {
+				drop = i
+				break
+			}
+		}
+		total -= pills[drop].width
+		pills = slices.Delete(pills, drop, drop+1)
+	}
+	var b strings.Builder
+	for _, p := range pills {
+		b.WriteString(sp + p.text)
+	}
+	return b.String()
+}
+
+// fitBar is components.Fit for the header line: s, made of spans carrying
+// the bar background (and of pills, which are dropped before s is ever cut,
+// see headerPills), is cut or padded to exactly width cells,
 // with the padding drawn on the bar too. A cut keeps the escape sequences
 // after it, so the ellipsis lands inside the span that was cut.
 func fitBar(s string, width int) string {

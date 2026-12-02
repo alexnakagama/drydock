@@ -112,6 +112,7 @@ func (v *listView) Indicators() []string {
 // detailView is a pushed view with no input of its own.
 type detailView struct {
 	crumbs []string
+	inds   []string // its indicators
 	closed int
 	w, h   int
 }
@@ -121,7 +122,7 @@ func (v *detailView) Update(tea.Msg) tea.Cmd { return nil }
 func (v *detailView) View() string           { return "detail" }
 func (v *detailView) SetSize(w, h int)       { v.w, v.h = w, h }
 func (v *detailView) Crumbs() []string       { return v.crumbs }
-func (v *detailView) Indicators() []string   { return nil }
+func (v *detailView) Indicators() []string   { return v.inds }
 func (v *detailView) KeyHelp() []key.Binding { return nil }
 func (v *detailView) InputFocused() bool     { return false }
 func (v *detailView) Back() bool             { return false }
@@ -288,6 +289,10 @@ func (h *harness) location() string { return uitest.Location(h.screen()) }
 // pills returns the top view's mode indicators the header shows, in order
 // and without brackets or padding (see uitest.Pills).
 func (h *harness) pills() []string {
+	h.t.Helper()
+	if st := components.Styles; st.HeaderPill.GetBackground() == st.HeaderBar.GetBackground() {
+		h.t.Fatal("HeaderPill is on the bar's background: pills could not be told apart, so no pill would be found")
+	}
 	header, _, _ := strings.Cut(h.m.render(), "\n")
 	return uitest.Pills(header, components.Styles.HeaderBar.Render(" "))
 }
@@ -479,7 +484,7 @@ func TestContextIndicator(t *testing.T) {
 	t.Run("named context", func(t *testing.T) {
 		h := newHarnessAt(t, "containers", WithContext("colima"))
 		h.update(store.ConnectionMsg{State: store.StateConnected})
-		want := " drydock > containers" + strings.Repeat(" ", 56) + "ctx:colima ● connected "
+		want := " drydock" + strings.Repeat(" ", 69) + "ctx:colima ● connected "
 		if got := h.headerAt(100); got != want {
 			t.Errorf("header %q, want %q", got, want)
 		}
@@ -489,7 +494,7 @@ func TestContextIndicator(t *testing.T) {
 		for _, name := range []string{"", "default"} {
 			h := newHarnessAt(t, "containers", WithContext(name))
 			h.update(store.ConnectionMsg{State: store.StateConnected})
-			want := " drydock > containers" + strings.Repeat(" ", 67) + "● connected "
+			want := " drydock" + strings.Repeat(" ", 80) + "● connected "
 			if got := h.headerAt(100); got != want {
 				t.Errorf("WithContext(%q): header %q, want %q", name, got, want)
 			}
@@ -573,8 +578,10 @@ func sgrParams(s string) (string, bool) {
 }
 
 // TestHeaderBar checks that the header line is drawn on the bar background
-// across its full width, with no unstyled run, and that its text is what
-// it was before the bar.
+// across its full width, with no unstyled run and nothing off the bar but
+// the pills, and that it fits: framed, only the brand mark and the pill;
+// unframed (under minFrameWidth columns), the whole breadcrumb, the pill
+// dropped whole before the breadcrumb is cut.
 func TestHeaderBar(t *testing.T) {
 	bar, ok := sgrParams(components.Styles.HeaderBar.Render(" "))
 	if !ok || bar == "" {
@@ -584,15 +591,21 @@ func TestHeaderBar(t *testing.T) {
 	h.update(store.ConnectionMsg{State: store.StateConnected})
 	h.press("/")
 	h.typeText("w")
-	h.press("enter") // a filter indicator: [/w]
+	h.press("enter") // a filter pill: /w
 	for _, tc := range []struct {
 		width int
 		want  string
 	}{
-		{100, " drydock > containers [/w]" + strings.Repeat(" ", 62) + "● connected "},
-		{36, " drydock > containers […● connected "}, // cut inside the indicator
-		{20, " drydock > contai…● "},                 // compact indicator, breadcrumb cut
-		{3, "…● "},                                   // as before the bar: no room for any breadcrumb
+		{100, " drydock  /w " + strings.Repeat(" ", 75) + "● connected "},
+		{minFrameWidth, " drydock  /w " + strings.Repeat(" ", 15) + "● connected "},
+		// Unframed: the breadcrumb (21 cells) and the pill (5) fill the
+		// gap the connection state leaves (width - 12).
+		{39, " drydock > containers  /w  ● connected "},
+		{38, " drydock > containers  /w ● connected "},
+		// One cell short: the pill is dropped whole, not cut.
+		{37, " drydock > containers    ● connected "},
+		{20, " drydock > contai…● "}, // compact indicator, breadcrumb cut
+		{3, "…● "},                   // no room for any breadcrumb
 		{1, "●"},
 	} {
 		h.update(tea.WindowSizeMsg{Width: tc.width, Height: 30})
@@ -607,22 +620,91 @@ func TestHeaderBar(t *testing.T) {
 	}
 }
 
-// checkOnBar fails the test if any run of the rendered header line, between
-// the full resets each styled span ends with, does not set the header bar
-// background itself.
+// checkOnBar fails the test with every complaint barErrors has about the
+// rendered header line.
 func checkOnBar(t *testing.T, line string, width int) {
+	t.Helper()
+	for _, e := range barErrors(t, line) {
+		t.Errorf("width %d: %s", width, e)
+	}
+}
+
+// barErrors checks the header bar invariant on a rendered header line: each
+// run between the full resets each styled span ends with either sets the
+// header bar background itself or belongs to a whole HeaderPill (the runs
+// HeaderPill renders, in order), and each pill follows a space on the bar,
+// not the breadcrumb or another pill right away. It returns a complaint
+// per break.
+func barErrors(t *testing.T, line string) []string {
 	t.Helper()
 	bar, ok := sgrParams(components.Styles.HeaderBar.Render(" "))
 	if !ok || bar == "" {
 		t.Fatalf("HeaderBar renders no SGR sequence: %q", components.Styles.HeaderBar.Render(" "))
 	}
-	for i, seg := range strings.Split(line, "\x1b[m") {
-		if seg == "" {
+	// The SGR parameters of a pill's runs, in order: its padding and its
+	// text.
+	var pill []string
+	for _, seg := range strings.Split(components.Styles.HeaderPill.Render("x"), ansi.ResetStyle) {
+		if params, ok := sgrParams(seg); ok {
+			pill = append(pill, params)
+		}
+	}
+	if len(pill) == 0 || slices.Contains(pill, bar) {
+		t.Fatalf("HeaderPill renders no SGR sequence of its own: %q", components.Styles.HeaderPill.Render("x"))
+	}
+	var runs []string
+	for _, seg := range strings.Split(line, ansi.ResetStyle) {
+		if seg != "" {
+			runs = append(runs, seg)
+		}
+	}
+	var errs []string
+	afterBarSpace := false // the previous run is on the bar and ends with a space
+	for i := 0; i < len(runs); i++ {
+		params, ok := sgrParams(runs[i])
+		if ok && strings.Contains(";"+params+";", ";"+bar+";") {
+			afterBarSpace = strings.HasSuffix(ansi.Strip(runs[i]), " ")
 			continue
 		}
-		params, ok := sgrParams(seg)
-		if !ok || !strings.Contains(";"+params+";", ";"+bar+";") {
-			t.Errorf("width %d: header segment %d %q is not on the bar background (%s)", width, i, seg, bar)
+		if !ok || params != pill[0] || i+len(pill) > len(runs) {
+			errs = append(errs, fmt.Sprintf("run %d %q is neither on the bar background (%s) nor a pill", i, runs[i], bar))
+			afterBarSpace = false
+			continue
+		}
+		for j, want := range pill {
+			if got, _ := sgrParams(runs[i+j]); got != want {
+				errs = append(errs, fmt.Sprintf("run %d %q breaks the pill starting at run %d", i+j, runs[i+j], i))
+			}
+		}
+		if !afterBarSpace {
+			errs = append(errs, fmt.Sprintf("pill at run %d %q does not follow a space on the bar", i, runs[i]))
+		}
+		i += len(pill) - 1
+		afterBarSpace = false
+	}
+	return errs
+}
+
+// The header bar invariant holds for a header with pills, and still
+// catches a run on another background, an unstyled run and a pill glued to
+// what comes before it.
+func TestBarErrors(t *testing.T) {
+	st := components.Styles
+	sp := st.HeaderBar.Render(" ")
+	brand := st.Crumb.Render("drydock")
+	pills := sp + st.HeaderPill.Render("all") + sp + st.HeaderPill.Render("sort mem")
+	if errs := barErrors(t, sp+brand+pills+st.HeaderBar.Render("   ")); len(errs) != 0 {
+		t.Errorf("a header with pills breaks the invariant: %q", errs)
+	}
+	for name, line := range map[string]string{
+		"keycap":           sp + brand + sp + st.FooterKey.Render("q"),
+		"unstyled gap":     sp + brand + " " + st.HeaderPill.Render("all"),
+		"off-bar padding":  sp + brand + pills + st.Position.Render("  "),
+		"pill after crumb": sp + brand + st.HeaderPill.Render("all"),
+		"pill after pill":  sp + brand + pills + st.HeaderPill.Render("stats"),
+	} {
+		if errs := barErrors(t, line); len(errs) == 0 {
+			t.Errorf("%s: barErrors(%q) found nothing", name, line)
 		}
 	}
 }

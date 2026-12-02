@@ -38,8 +38,12 @@ type View interface {
 	// cleaned before rendering.
 	Crumbs() []string
 
-	// Indicators returns short state flags shown in the header next to the
-	// breadcrumb, for example "all" or the active filter.
+	// Indicators returns short state flags shown in the header as pills
+	// after the breadcrumb, most important first, for example "all" or the
+	// applied filter. The indicator of an applied filter or search starts
+	// with "/" (as in "/pos"), and no other does: when the header is short
+	// of room, pills are dropped from the last one, but that one only once
+	// it is the last pill left.
 	Indicators() []string
 
 	// KeyHelp returns the view's own key bindings, for the footer and the
