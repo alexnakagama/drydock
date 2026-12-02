@@ -19,7 +19,7 @@
 
 ## 4. Integration check
 
-- [ ] 4.1 Run `go vet ./...` and `go test ./...`. Then launch drydock against a local engine at 100x30 with a running container that publishes a port, an exited container, a dangling image and stats on (`t`). Check by eye on a dark and a light terminal, and with `NO_COLOR=1`: muted PORTS/ID/CREATED/DRIVER/MOUNTPOINT/SUBNET/WORKING DIR, muted units in CPU/MEM/SIZE, a loud warning-level cell, an unchanged selected row, and the `a` keycap in the empty containers and images lists.
+- [x] 4.1 Run `go vet ./...` and `go test ./...`. Then launch drydock against a local engine at 100x30 with a running container that publishes a port, an exited container, a dangling image and stats on (`t`). Check by eye on a dark and a light terminal, and with `NO_COLOR=1`: muted PORTS/ID/CREATED/DRIVER/MOUNTPOINT/SUBNET/WORKING DIR, muted units in CPU/MEM/SIZE, a loud warning-level cell, an unchanged selected row, and the `a` keycap in the empty containers and images lists.
 
 ## Workflow follow-up
 
