@@ -120,10 +120,21 @@ func (m *Model) render() string {
 		// Every content line is exactly cw cells (padLines), so the sides
 		// line up. A full reset after each line keeps any style a view
 		// left open from reaching the right side.
+		// The right side is the scroll track: the thumb on the lines it
+		// covers (none while everything fits), the plain side elsewhere.
 		side := st.FrameBorder.Render("│")
+		var top, size int
+		if w, ok := m.scrollWindow(); ok {
+			top, size = thumb(len(content), w.first, w.shown, w.total)
+		}
+		knob := st.ScrollThumb.Render("┃")
 		body = append(body, m.frameTop())
-		for _, l := range content {
-			body = append(body, side+l+ansi.ResetStyle+side)
+		for i, l := range content {
+			right := side
+			if i >= top && i < top+size {
+				right = knob
+			}
+			body = append(body, side+l+ansi.ResetStyle+right)
 		}
 		body = append(body, st.FrameBorder.Render("╰"+strings.Repeat("─", m.width-2)+"╯"))
 	case m.showRule():
@@ -322,13 +333,91 @@ func (m *Model) positionText() string {
 		return formatPosition(selected, listed, total, filtered, marked, hidden)
 	}
 	if s, ok := top.(Scroller); ok {
-		// An empty window (no lines, or last before first) shows nothing,
-		// whatever ok says.
-		if first, last, total, ok := s.ScrollPosition(); ok && total > 0 && last >= max(first, 1) {
+		if first, last, total, ok := scrollLines(s); ok {
 			return formatScroll(first, last, total)
 		}
 	}
 	return ""
+}
+
+// scrollLines returns s's scroll position, with ok false while it shows no
+// line: when s says so, has no lines, or reports its last shown line before
+// its first (or before line 1), whatever its own ok says. The scroll
+// position text and the scrollbar both read it, so they agree on when a
+// Scroller shows lines.
+func scrollLines(s Scroller) (first, last, total int, ok bool) {
+	first, last, total, ok = s.ScrollPosition()
+	if !ok || total <= 0 || last < max(first, 1) {
+		return 0, 0, 0, false
+	}
+	return first, last, total, true
+}
+
+// scrollWin is the part of the top view's lines that is shown, for the
+// frame's scrollbar: the 1-based first shown line, how many are shown, and
+// how many there are.
+type scrollWin struct{ first, shown, total int }
+
+// scrollWindow returns the top view's scroll window, from its Window if it
+// is a Windower, else from its scroll position (see scrollLines) if it is a
+// Scroller. It reports false when the view is neither, shows no line, or
+// shows every line, so that no thumb is drawn. first is clamped into
+// [1, total-shown+1], so a view reporting it out of range still gets a
+// thumb within the track.
+func (m *Model) scrollWindow() (scrollWin, bool) {
+	var first, shown, total int
+	switch v := m.top().(type) {
+	case Windower:
+		first, shown, total = v.Window()
+	case Scroller:
+		f, last, t, ok := scrollLines(v)
+		if !ok {
+			return scrollWin{}, false
+		}
+		// Clamped as formatScroll clamps them, so the thumb and the
+		// position text describe the same window.
+		first, total = max(f, 1), t
+		shown = min(last, total) - first + 1
+	default:
+		return scrollWin{}, false
+	}
+	if total <= 0 || shown <= 0 || shown >= total {
+		return scrollWin{}, false
+	}
+	first = min(max(first, 1), total-shown+1)
+	return scrollWin{first, shown, total}, true
+}
+
+// thumb returns the first line and the length of a scrollbar thumb on a
+// track of h lines, for a view showing shown of total lines from the
+// 1-based line first. It returns 0, 0 (no thumb) when h is not positive,
+// nothing is shown, or every line is shown.
+//
+// The length is h*shown/total, rounded down, at least 1. The thumb is at
+// the track's top end exactly when the first line is shown and at its
+// bottom end exactly when the last line is, as long as the track has at
+// least two lines more than the thumb; in between, it follows the scroll
+// offset, rounded to the nearest line, and never moves up while the offset
+// grows.
+func thumb(h, first, shown, total int) (top, size int) {
+	if h <= 0 || shown <= 0 || shown >= total {
+		return 0, 0
+	}
+	size = min(max(h*shown/total, 1), h)
+	room := h - size
+	maxOff := total - shown
+	off := min(max(first-1, 0), maxOff)
+	switch {
+	case room == 0 || off == 0:
+		return 0, size
+	case off == maxOff:
+		return room, size
+	}
+	top = (2*off*room + maxOff) / (2 * maxOff)
+	if room >= 2 {
+		top = min(max(top, 1), room-1)
+	}
+	return top, size
 }
 
 // formatScroll formats a scroll position as "13-24/40 · 60%": the 1-based

@@ -726,3 +726,64 @@ func TestLogsScrollPositionWhenLinesAreDropped(t *testing.T) {
 		t.Errorf("first shown line %q, want line 23 to stay in place", got)
 	}
 }
+
+// Spec "Following logs" (scrollbar): while following, the thumb ends on the
+// content area's last line, also after new lines arrive.
+func TestLogsScrollbarFollowing(t *testing.T) {
+	e, f, id := logEnv(t, 500, nil)
+	e.resize(100, 30)
+	e.openLogs()
+	e.until("backlog", func() bool { return e.lastContentLine() == "line 499" })
+	ch := len(e.content())
+	top, size := e.thumbLines()
+	if size < 1 || top+size != ch {
+		t.Errorf("following 500 lines: thumb at line %d, %d long, want it to end on line %d", top, size, ch)
+	}
+	for i := range 50 {
+		f.WriteLog(id, false, fmt.Sprintf("more %d\n", i))
+	}
+	e.until("new lines", func() bool { return e.lastContentLine() == "more 49" })
+	if top, size := e.thumbLines(); size < 1 || top+size != ch {
+		t.Errorf("after new lines: thumb at line %d, %d long, want it to end on line %d", top, size, ch)
+	}
+	// Scrolled to the top, following pauses and the thumb moves to the top.
+	e.press("g")
+	if top, size := e.thumbLines(); size < 1 || top != 0 {
+		t.Errorf("at the top: thumb at line %d, %d long, want it at line 0", top, size)
+	}
+}
+
+// Spec "Searching logs": a search matching 7 of 500 lines, all shown, draws
+// no thumb; clearing it brings the thumb back.
+func TestLogsScrollbarSearch(t *testing.T) {
+	f := dockerfake.New()
+	id := f.AddContainer(ctr(cid(0), "web", "nginx", container.StateRunning, "Up"))
+	for i := range 500 {
+		l := fmt.Sprintf("line %d", i)
+		if i%70 == 0 && i > 0 {
+			l += " needle"
+		}
+		f.WriteLog(id, false, l+"\n")
+	}
+	e := newEnv(t, f, 100, 30)
+	e.openLogs()
+	e.until("backlog", func() bool { return e.lastContentLine() == "line 499" })
+	if _, size := e.thumbLines(); size == 0 {
+		t.Fatal("setup: 500 lines draw no thumb")
+	}
+	e.press("/")
+	e.typeText("needle")
+	e.press("enter")
+	e.until("search applied", func() bool { return e.lastContentLine() == "line 490 needle" })
+	if pos := e.positionLine(); !strings.HasSuffix(pos, " 1-7/7 · 100%") {
+		t.Fatalf("setup: position %q, want 7 matches", pos)
+	}
+	if _, size := e.thumbLines(); size != 0 {
+		t.Errorf("search matching 7 lines: thumb %d long, want none", size)
+	}
+	e.press("esc")
+	e.until("search cleared", func() bool { return e.lastContentLine() == "line 499" })
+	if _, size := e.thumbLines(); size == 0 {
+		t.Error("search cleared: no thumb")
+	}
+}

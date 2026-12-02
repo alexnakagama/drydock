@@ -1,6 +1,9 @@
 package views
 
 import (
+	"context"
+	"encoding/json"
+	"fmt"
 	"image/color"
 	"regexp"
 	"slices"
@@ -12,6 +15,7 @@ import (
 	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/api/types/volume"
 
+	"github.com/alexnakagama/drydock/internal/docker"
 	"github.com/alexnakagama/drydock/internal/docker/dockerfake"
 	"github.com/alexnakagama/drydock/internal/ui/components"
 )
@@ -503,4 +507,172 @@ func TestHelpSectionsRealViews(t *testing.T) {
 	if got, want := helpSectionTitles(s), []string{"Global", "Navigation"}; !slices.Equal(got, want) {
 		t.Errorf("inspect sections %v, want %v:\n%s", got, want, s)
 	}
+}
+
+// longContainers returns an engine with n running containers, c000 to
+// c<n-1>.
+func longContainers(n int) *dockerfake.Service {
+	f := dockerfake.New()
+	for i := range n {
+		f.AddContainer(ctr(fmt.Sprintf("%064x", i+1), fmt.Sprintf("c%03d", i), "alpine", container.StateRunning, "Up"))
+	}
+	return f
+}
+
+// rightEdge returns the last cell of every line between the frame's top
+// and bottom edges, or fails if the screen has no frame.
+func (e *env) rightEdge() []string {
+	e.t.Helper()
+	ls := e.lines()
+	if !framed(ls) {
+		e.t.Fatalf("screen has no frame:\n%s", e.screen())
+	}
+	var out []string
+	for _, l := range ls[3 : len(ls)-2] {
+		r := []rune(l)
+		out = append(out, string(r[len(r)-1]))
+	}
+	return out
+}
+
+// thumbLines returns the 0-based first content line of the thumb on the
+// frame's right side and its length, and fails unless the thumb is one
+// run of ┃ with the plain border on every other line.
+func (e *env) thumbLines() (top, size int) {
+	e.t.Helper()
+	top = -1
+	for i, c := range e.rightEdge() {
+		switch c {
+		case "┃":
+			if top < 0 {
+				top = i
+			} else if top+size != i {
+				e.t.Fatalf("thumb is not one run of lines:\n%s", e.screen())
+			}
+			size++
+		case "│":
+		default:
+			e.t.Fatalf("content line %d ends with %q, not a frame side:\n%s", i+1, c, e.screen())
+		}
+	}
+	return max(top, 0), size
+}
+
+// Spec "Frame scrollbar": a long list in the frame at 100x30 (content area
+// 25 lines, table body 24 rows) has a thumb on its right side that follows
+// the scroll and touches each end only there.
+func TestFrameScrollbarLongList(t *testing.T) {
+	e := newEnv(t, longContainers(100), 100, 30)
+	e.until("rows listed", func() bool { return strings.HasSuffix(e.positionLine(), " 1/100") })
+	if n := len(e.rightEdge()); n != 25 {
+		t.Fatalf("content area of %d lines, want 25", n)
+	}
+	// 25 × 24 ÷ 100 = 6 lines, at the top.
+	if top, size := e.thumbLines(); top != 0 || size != 6 {
+		t.Errorf("at the top: thumb at line %d, %d long, want 0 and 6", top, size)
+	}
+	// The left side is never the thumb.
+	for i, l := range e.lines()[3 : len(e.lines())-2] {
+		if !strings.HasPrefix(l, "│") {
+			t.Errorf("content line %d %q does not start with the plain side", i+1, l)
+		}
+	}
+	// One row past the first page: off the top end.
+	for range 24 {
+		e.press("j")
+	}
+	if top, _ := e.thumbLines(); top < 1 {
+		t.Errorf("one row scrolled: thumb at line %d, want it off the top end", top)
+	}
+	e.press("G")
+	if top, size := e.thumbLines(); top != 19 || size != 6 {
+		t.Errorf("at the end: thumb at line %d, %d long, want 19 and 6", top, size)
+	}
+	e.press("k")
+	if top, _ := e.thumbLines(); top != 19 {
+		t.Errorf("selection moved within the page: thumb at line %d, want 19", top)
+	}
+	e.press("g")
+	if top, _ := e.thumbLines(); top != 0 {
+		t.Errorf("back at the top: thumb at line %d, want 0", top)
+	}
+
+	// Styled, the thumb is the ScrollThumb glyph; with the color stripped,
+	// the ┃ is still there, apart from the border's │.
+	raw := strings.Split(e.m.View().Content, "\n")
+	if knob := components.Styles.ScrollThumb.Render("┃"); !strings.HasSuffix(raw[3], knob) {
+		t.Errorf("thumb line %q does not end with the ScrollThumb glyph %q", raw[3], knob)
+	}
+	if !strings.HasSuffix(e.lines()[3], "┃") {
+		t.Errorf("plain thumb line %q lacks the ┃", e.lines()[3])
+	}
+}
+
+// Spec "Filter narrows a long list" and "Filtered list": the thumb counts
+// the rows listed after the filter.
+func TestFrameScrollbarFilteredList(t *testing.T) {
+	f := dockerfake.New()
+	for i := range 200 {
+		name := fmt.Sprintf("db-%03d", i)
+		if i < 40 {
+			name = fmt.Sprintf("web-%02d", i)
+		}
+		f.AddContainer(ctr(fmt.Sprintf("%064x", i+1), name, "alpine", container.StateRunning, "Up"))
+	}
+	e := newEnv(t, f, 100, 30)
+	e.until("rows listed", func() bool { return strings.HasSuffix(e.positionLine(), " 1/200") })
+	e.press("/")
+	e.typeText("web-")
+	e.press("enter")
+	e.until("filter applied", func() bool { return strings.HasSuffix(e.positionLine(), " 1/40 of 200") })
+	// 25 × 24 ÷ 40 = 15 lines.
+	if top, size := e.thumbLines(); top != 0 || size != 15 {
+		t.Errorf("200 rows filtered to 40: thumb at line %d, %d long, want 0 and 15", top, size)
+	}
+	e.press("esc")
+	e.press("/")
+	e.typeText("web-0")
+	e.press("enter")
+	e.until("filter applied", func() bool { return strings.HasSuffix(e.positionLine(), " 1/10 of 200") })
+	if _, size := e.thumbLines(); size != 0 {
+		t.Errorf("filtered to 10 rows, all shown: thumb %d long, want none", size)
+	}
+}
+
+// Spec "Everything fits", "No lines yet" and the unframed screen: no thumb.
+func TestFrameScrollbarAbsent(t *testing.T) {
+	t.Run("short list", func(t *testing.T) {
+		e := newEnv(t, longContainers(3), 100, 30)
+		e.until("rows listed", func() bool { return strings.HasSuffix(e.positionLine(), " 1/3") })
+		if _, size := e.thumbLines(); size != 0 {
+			t.Errorf("3 rows: thumb %d long, want none", size)
+		}
+	})
+	t.Run("inspect loading", func(t *testing.T) {
+		e := newEnv(t, longContainers(100), 100, 30)
+		e.until("rows listed", func() bool { return strings.HasSuffix(e.positionLine(), " 1/100") })
+		release := make(chan struct{})
+		t.Cleanup(func() { close(release) })
+		v := newInspectView(e.st, "doc", func(context.Context, docker.Service) (json.RawMessage, error) {
+			<-release
+			return json.RawMessage("{}"), nil
+		})
+		e.push(v)
+		if !v.loading {
+			t.Fatal("setup: the inspect view is not loading")
+		}
+		if _, size := e.thumbLines(); size != 0 {
+			t.Errorf("inspect loading: thumb %d long, want none", size)
+		}
+	})
+	t.Run("unframed", func(t *testing.T) {
+		e := newEnv(t, longContainers(100), 100, 10)
+		e.until("rows listed", func() bool { return strings.HasSuffix(e.positionLine(), " 1/100") })
+		if framed(e.lines()) {
+			t.Fatal("setup: 100x10 is framed")
+		}
+		if s := e.screen(); strings.Contains(s, "┃") {
+			t.Errorf("unframed screen shows a thumb:\n%s", s)
+		}
+	})
 }

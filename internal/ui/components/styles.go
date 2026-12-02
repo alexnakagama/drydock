@@ -82,6 +82,7 @@ type StyleSet struct {
 	Rule          lipgloss.Style
 	FrameBorder   lipgloss.Style // the content frame's edges and sides
 	FrameTitle    lipgloss.Style // the top view's title in the frame's top edge
+	ScrollThumb   lipgloss.Style // the scrollbar thumb on the frame's right side; its ┃ glyph shows without color
 	Position      lipgloss.Style
 
 	// Status area (the footer line's left part).
@@ -153,6 +154,7 @@ func NewStyles(dark bool) StyleSet {
 		Rule:          lipgloss.NewStyle().Foreground(p.muted),
 		FrameBorder:   lipgloss.NewStyle().Foreground(p.muted),
 		FrameTitle:    lipgloss.NewStyle().Bold(true).Foreground(p.accent),
+		ScrollThumb:   lipgloss.NewStyle().Foreground(p.accent),
 		Position:      lipgloss.NewStyle().Foreground(p.muted),
 
 		StatusSuccess:  lipgloss.NewStyle().Foreground(p.success),

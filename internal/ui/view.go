@@ -90,7 +90,9 @@ type Scroller interface {
 type Windower interface {
 	// Window returns the 1-based index of the first shown row among the
 	// listed rows, how many rows are shown, and how many are listed (after
-	// any filter). It returns 0, 0, 0 while nothing is listed.
+	// any filter). It returns 0, 0, 0 while nothing is listed. The root
+	// draws no thumb when shown is 0 or at least listed, so a view with no
+	// window to report returns 0 shown rather than shown == listed.
 	Window() (first, shown, listed int)
 }
 
