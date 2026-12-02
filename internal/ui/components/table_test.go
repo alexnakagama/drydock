@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"image/color"
 	"math/rand/v2"
+	"regexp"
 	"slices"
 	"strings"
 	"testing"
@@ -719,6 +720,155 @@ func TestTablePosition(t *testing.T) {
 	press(t, &unfiltered, "G")
 	if got, want := get(&unfiltered), (pos{12, 12, 12, false}); got != want {
 		t.Errorf("after G: Position() = %+v, want %+v", got, want)
+	}
+}
+
+func TestTableWindow(t *testing.T) {
+	type win struct{ first, shown, listed int }
+	get := func(tb *Table) win {
+		f, s, l := tb.Window()
+		return win{f, s, l}
+	}
+	// sized returns a table of the given height listing rows 0..n-1, named
+	// "row-<i>" so that a filter can narrow them.
+	sized := func(height, n int) *Table {
+		rows := make([]Row, n)
+		for i := range rows {
+			rows[i] = row(fmt.Sprintf("k%d", i), fmt.Sprintf("row-%d", i), "img", "up")
+		}
+		tb := newTestTable(rows...)
+		tb.SetSize(60, height)
+		return &tb
+	}
+
+	// A 21-line table: one column header line and a body of 20 rows.
+	top := sized(21, 100)
+	if got, want := get(top), (win{1, 20, 100}); got != want {
+		t.Errorf("100 rows at the top: Window() = %+v, want %+v", got, want)
+	}
+	press(t, top, "G")
+	if got, want := get(top), (win{81, 20, 100}); got != want {
+		t.Errorf("100 rows after G: Window() = %+v, want %+v", got, want)
+	}
+	press(t, top, "k")
+	if got, want := get(top), (win{81, 20, 100}); got != want {
+		t.Errorf("after G then k (the body does not scroll): Window() = %+v, want %+v", got, want)
+	}
+	press(t, top, "g")
+	if got, want := get(top), (win{1, 20, 100}); got != want {
+		t.Errorf("after g: Window() = %+v, want %+v", got, want)
+	}
+
+	if got, want := get(sized(21, 3)), (win{1, 3, 3}); got != want {
+		t.Errorf("3 rows: Window() = %+v, want %+v", got, want)
+	}
+	if got, want := get(sized(21, 20)), (win{1, 20, 20}); got != want {
+		t.Errorf("exactly a body of rows: Window() = %+v, want %+v", got, want)
+	}
+
+	// The filter input takes the body's last line.
+	filtering := sized(21, 100)
+	press(t, filtering, "/")
+	if !filtering.InputFocused() {
+		t.Fatal("setup: / did not open the filter input")
+	}
+	if got, want := get(filtering), (win{1, 19, 100}); got != want {
+		t.Errorf("filter input open at the top: Window() = %+v, want %+v", got, want)
+	}
+	atEnd := sized(21, 100)
+	press(t, atEnd, "G", "/")
+	if got, want := get(atEnd), (win{82, 19, 100}); got != want {
+		t.Errorf("filter input open after G: Window() = %+v, want %+v", got, want)
+	}
+	press(t, atEnd, "esc")
+	if got, want := get(atEnd), (win{81, 20, 100}); got != want {
+		t.Errorf("filter input closed again: Window() = %+v, want %+v", got, want)
+	}
+
+	// listed counts the rows after the filter: row-1 and row-10..row-19.
+	narrowed := sized(21, 100)
+	press(t, narrowed, "/")
+	typeText(narrowed, "row-1")
+	press(t, narrowed, "enter")
+	if got, want := get(narrowed), (win{1, 11, 11}); got != want {
+		t.Errorf("filter narrowing to 11 rows: Window() = %+v, want %+v", got, want)
+	}
+	nothing := sized(21, 100)
+	press(t, nothing, "/")
+	typeText(nothing, "zzz")
+	press(t, nothing, "enter")
+	if got, want := get(nothing), (win{}); got != want {
+		t.Errorf("filter matching nothing: Window() = %+v, want %+v", got, want)
+	}
+
+	empty := newTestTable()
+	if got, want := get(&empty), (win{}); got != want {
+		t.Errorf("empty list: Window() = %+v, want %+v", got, want)
+	}
+
+	// SetColumns drops the rows until the next SetRows.
+	cleared := sized(21, 100)
+	press(t, cleared, "G")
+	cleared.SetColumns(cleared.cols)
+	if got, want := get(cleared), (win{}); got != want {
+		t.Errorf("after SetColumns, before SetRows: Window() = %+v, want %+v", got, want)
+	}
+
+	// No room for a row: nothing is shown, and the window stays in range.
+	for _, h := range []int{0, 1} {
+		tiny := sized(h, 5)
+		press(t, tiny, "G")
+		f, s, l := tiny.Window()
+		if s != 0 || l != 5 || f < 1 || f > l {
+			t.Errorf("height %d: Window() = %d, %d, %d, want 0 shown of 5 with first in [1, 5]", h, f, s, l)
+		}
+	}
+
+	// The window always matches the rows the body draws, with the filter
+	// input closed and open: the rows View draws are exactly rows f-1 to
+	// f-2+s, and the body shows as many rows as fit.
+	rowName := regexp.MustCompile(`\brow-(\d+) `)
+	for _, filter := range []bool{false, true} {
+		for _, h := range []int{2, 3, 5, 21} {
+			tb := sized(h, 30)
+			if filter {
+				press(t, tb, "/")
+			}
+			body := h - 1
+			if filter {
+				body--
+			}
+			for step := range 40 {
+				f, s, l := tb.Window()
+				if f < 1 || f > l || s < 0 || f-1+s > l || l != 30 {
+					t.Fatalf("filter %v, height %d, step %d: Window() = %d, %d, %d out of range", filter, h, step, f, s, l)
+				}
+				if want := max(min(body, 30), 0); s != want {
+					t.Fatalf("filter %v, height %d, step %d: shown %d, want %d", filter, h, step, s, want)
+				}
+				var drawn []string
+				for _, line := range strings.Split(ansi.Strip(tb.View()), "\n")[1:] {
+					if m := rowName.FindStringSubmatch(line); m != nil {
+						drawn = append(drawn, m[1])
+					}
+				}
+				var want []string
+				for i := f - 1; i < f-1+s; i++ {
+					want = append(want, fmt.Sprint(i))
+				}
+				if !slices.Equal(drawn, want) {
+					t.Fatalf("filter %v, height %d, step %d: View draws rows %v, Window() = %d, %d, %d says %v", filter, h, step, drawn, f, s, l, want)
+				}
+				if filter {
+					// While filtering, keys are filter text: move with the
+					// table's selection instead.
+					tb.cursor = min(tb.cursor+1, l-1)
+					tb.clampOffset()
+				} else {
+					press(t, tb, "j")
+				}
+			}
+		}
 	}
 }
 

@@ -15,8 +15,12 @@ import (
 	"github.com/alexnakagama/drydock/internal/docker"
 	"github.com/alexnakagama/drydock/internal/docker/dockerfake"
 	"github.com/alexnakagama/drydock/internal/store"
+	"github.com/alexnakagama/drydock/internal/ui"
 	"github.com/alexnakagama/drydock/internal/ui/components"
 )
+
+// containersView reports its window for the frame's scrollbar.
+var _ ui.Windower = (*containersView)(nil)
 
 func pub(ip string, public, private uint16, proto string) container.PortSummary {
 	return container.PortSummary{IP: netip.MustParseAddr(ip), PublicPort: public, PrivatePort: private, Type: proto}

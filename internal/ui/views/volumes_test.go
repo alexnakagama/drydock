@@ -17,8 +17,12 @@ import (
 	"github.com/alexnakagama/drydock/internal/docker"
 	"github.com/alexnakagama/drydock/internal/docker/dockerfake"
 	"github.com/alexnakagama/drydock/internal/store"
+	"github.com/alexnakagama/drydock/internal/ui"
 	"github.com/alexnakagama/drydock/internal/ui/components"
 )
+
+// volumesView reports its window for the frame's scrollbar.
+var _ ui.Windower = (*volumesView)(nil)
 
 // anonVolume is the generated name of an anonymous volume.
 var anonVolume = strings.Repeat("7", 64)

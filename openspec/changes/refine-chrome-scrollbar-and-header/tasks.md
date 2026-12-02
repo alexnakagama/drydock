@@ -2,8 +2,8 @@
 
 ## 1. Scroll window reporting
 
-- [ ] 1.1 Add the `Windower` interface to `internal/ui/view.go` next to `Positioner` and `Scroller`, with the doc comment from design §1. Add `Table.Window() (first, shown, listed int)` in `internal/ui/components/table.go`, returning `offset+1`, `min(bodyHeight(), len(visible)-offset)` and `len(visible)`, and `0, 0, 0` while nothing is listed. Verify with table tests: 100 rows in a 21-line table at the top (`1, 20, 100`) and after `G` (`81, 20, 100`), a 3-row list (`1, 3, 3`), the filter input open (body one line shorter), and an empty list.
-- [ ] 1.2 Implement `Window()` in the five list views (`containers.go`, `images.go`, `volumes.go`, `networks.go`, `projects.go`) by delegating to their table. Verify with `go build ./...` and a compile-time assertion per view (`var _ ui.Windower = (*containersView)(nil)`, and so on) in the views' tests.
+- [x] 1.1 Add the `Windower` interface to `internal/ui/view.go` next to `Positioner` and `Scroller`, with the doc comment from design §1. Add `Table.Window() (first, shown, listed int)` in `internal/ui/components/table.go`, returning `offset+1`, `min(bodyHeight(), len(visible)-offset)` and `len(visible)`, and `0, 0, 0` while nothing is listed. Verify with table tests: 100 rows in a 21-line table at the top (`1, 20, 100`) and after `G` (`81, 20, 100`), a 3-row list (`1, 3, 3`), the filter input open (body one line shorter), and an empty list.
+- [x] 1.2 Implement `Window()` in the five list views (`containers.go`, `images.go`, `volumes.go`, `networks.go`, `projects.go`) by delegating to their table. Verify with `go build ./...` and a compile-time assertion per view (`var _ ui.Windower = (*containersView)(nil)`, and so on) in the views' tests.
 
 ## 2. Thumb geometry and drawing
 

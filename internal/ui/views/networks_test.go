@@ -21,6 +21,9 @@ import (
 	"github.com/alexnakagama/drydock/internal/ui/components"
 )
 
+// networksView reports its window for the frame's scrollbar.
+var _ ui.Windower = (*networksView)(nil)
+
 // netCreated is the creation time of the sample networks, fixed so that
 // inspection output is stable.
 var netCreated = time.Date(2026, time.November, 20, 10, 0, 0, 0, time.UTC)

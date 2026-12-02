@@ -378,6 +378,11 @@ func (v *containersView) Position() (selected, listed, total int, filtered bool)
 	return v.table.Position()
 }
 
+// Window reports which listed rows the table shows (ui.Windower).
+func (v *containersView) Window() (first, shown, listed int) {
+	return v.table.Window()
+}
+
 // Marks reports how many containers are marked and how many of those are
 // not listed (ui.Marker).
 func (v *containersView) Marks() (marked, hidden int) { return v.table.MarkCounts() }

@@ -113,6 +113,11 @@ func (v *volumesView) Position() (selected, listed, total int, filtered bool) {
 	return v.table.Position()
 }
 
+// Window reports which listed rows the table shows (ui.Windower).
+func (v *volumesView) Window() (first, shown, listed int) {
+	return v.table.Window()
+}
+
 // Marks reports how many volumes are marked and how many of those are not
 // listed (ui.Marker).
 func (v *volumesView) Marks() (marked, hidden int) { return v.table.MarkCounts() }

@@ -10,9 +10,13 @@ import (
 
 	"github.com/alexnakagama/drydock/internal/docker/dockerfake"
 	"github.com/alexnakagama/drydock/internal/store"
+	"github.com/alexnakagama/drydock/internal/ui"
 	"github.com/alexnakagama/drydock/internal/ui/components"
 	"github.com/alexnakagama/drydock/internal/ui/uitest"
 )
+
+// projectsView reports its window for the frame's scrollbar.
+var _ ui.Windower = (*projectsView)(nil)
 
 // composeCtr builds a container labeled by Compose as described by cmp.
 func composeCtr(n int, name, img string, state container.ContainerState, status string, cmp dockerfake.Compose) container.Summary {

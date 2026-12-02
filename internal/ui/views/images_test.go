@@ -16,8 +16,12 @@ import (
 	"github.com/alexnakagama/drydock/internal/docker"
 	"github.com/alexnakagama/drydock/internal/docker/dockerfake"
 	"github.com/alexnakagama/drydock/internal/store"
+	"github.com/alexnakagama/drydock/internal/ui"
 	"github.com/alexnakagama/drydock/internal/ui/components"
 )
+
+// imagesView reports its window for the frame's scrollbar.
+var _ ui.Windower = (*imagesView)(nil)
 
 // imgID returns a full image ID made of one repeated hex digit.
 func imgID(digit byte) string { return "sha256:" + strings.Repeat(string(digit), 64) }

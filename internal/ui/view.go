@@ -81,6 +81,19 @@ type Scroller interface {
 	ScrollPosition() (first, last, total int, ok bool)
 }
 
+// Windower is implemented by list views that can report which of their
+// listed rows are shown. first is 1-based; shown is 0 while nothing is listed,
+// and also when the list's area has no room for a row (first and listed are
+// then still set).
+// The root detects it with a type assertion, before Scroller, and uses it
+// only to draw the frame's scrollbar.
+type Windower interface {
+	// Window returns the 1-based index of the first shown row among the
+	// listed rows, how many rows are shown, and how many are listed (after
+	// any filter). It returns 0, 0, 0 while nothing is listed.
+	Window() (first, shown, listed int)
+}
+
 // Marker is implemented by list views whose rows can be marked. The root
 // detects it with a type assertion: it shows the mark count after the list
 // position and lists the marking keys in the help overlay (never in the
