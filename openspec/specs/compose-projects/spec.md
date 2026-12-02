@@ -82,11 +82,11 @@ A project's STATE SHALL be `exited` when it has no service container or every se
 - **THEN** its STATE cell reads `○ exited`
 
 ### Requirement: Project rows colored by state
-The projects view SHALL color each row by the project's state: running projects in the success color, partial projects in the warning color and exited projects dimmed. The selected row SHALL be rendered with the selection highlight alone, without its state color.
+The projects view SHALL color each row by the project's state: running projects in the success color, partial projects in the warning color and exited projects dimmed. The WORKING DIR cell SHALL be muted instead (see "Muted secondary columns"). The selected row SHALL be rendered with the selection highlight alone, without its state color.
 
 #### Scenario: Exited project dimmed
 - **WHEN** the projects view lists `blog`, whose state is exited, and `myapp`, whose state is running
-- **THEN** the `blog` row is dimmed and the `myapp` row is rendered in the success color
+- **THEN** the `blog` row is dimmed and the `myapp` row is rendered in the success color, apart from its muted WORKING DIR cell
 
 ### Requirement: Working directory
 A project's WORKING DIR cell SHALL show the `com.docker.compose.project.working_dir` label of its containers, shown as `~` when it equals the user's home directory and with the home directory replaced by `~` when it lies inside it; any other path is shown unchanged. When its containers record different directories, the cell SHALL show the one recorded by the first container in name order. When none records one, the cell SHALL show `-`.

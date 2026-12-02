@@ -505,19 +505,19 @@ On a terminal 100 columns wide, every column of a containers view SHALL be shown
 - **THEN** the NAME, PROJECT, IMAGE, STATUS and PORTS headers are all shown in full
 
 ### Requirement: Stats usage colors
-While stats are shown, a CPU or MEM cell SHALL be drawn in the warning color when its usage level (see "CPU usage level" and "Memory usage level") is at least 70%, and in the error color when it is at least 90%. Below 70%, or when the cell has no usage level, it SHALL keep its row's color. Only that cell changes color; the rest of the row keeps the row's color. A cell showing `-` SHALL have no usage color.
+While stats are shown, a CPU or MEM cell SHALL be drawn in the warning color when its usage level (see "CPU usage level" and "Memory usage level") is at least 70%, and in the error color when it is at least 90%. Below 70%, or when the cell has no usage level, it SHALL keep its row's color, units aside (see "Muted units in number columns"). Only that cell changes color; the rest of the row keeps the row's color. A cell showing `-` SHALL have no usage color.
 
 #### Scenario: Normal usage keeps the row color
 - **WHEN** running `web` has a memory usage level of 25%
-- **THEN** its MEM cell is drawn in the same color as the rest of its row
+- **THEN** the digits of its MEM cell are drawn in the same color as the NAME cell of its row, and its units are muted
 
 #### Scenario: Warning threshold
 - **WHEN** running `api` has a memory usage level of exactly 70%
-- **THEN** its MEM cell is drawn in the warning color and its other cells keep the row's color
+- **THEN** its MEM cell, units included, is drawn in the warning color and its other cells keep the row's color
 
 #### Scenario: Error threshold
 - **WHEN** running `db` has a CPU usage level of 95%
-- **THEN** its CPU cell is drawn in the error color
+- **THEN** its CPU cell, `%` included, is drawn in the error color
 
 #### Scenario: Placeholder cells
 - **WHEN** stats are on, "all" mode is active, and `old` is exited
