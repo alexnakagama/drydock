@@ -138,6 +138,11 @@ func (v *projectsView) Position() (selected, listed, total int, filtered bool) {
 	return v.table.Position()
 }
 
+// Window reports which listed rows the table shows (ui.Windower).
+func (v *projectsView) Window() (first, shown, listed int) {
+	return v.table.Window()
+}
+
 func (v *projectsView) InputFocused() bool { return v.table.InputFocused() }
 
 func (v *projectsView) Back() bool { return v.table.Back() }

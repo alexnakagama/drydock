@@ -101,7 +101,7 @@ func (e *env) openLogs() *logsView {
 	e.t.Helper()
 	e.selectRow("web")
 	e.press("l")
-	e.until("logs view", func() bool { return len(e.logs) > 0 && strings.Contains(e.header(), "web > logs") })
+	e.until("logs view", func() bool { return len(e.logs) > 0 && strings.Contains(e.location(), "web > logs") })
 	return e.logs[len(e.logs)-1]
 }
 
@@ -119,8 +119,8 @@ func TestLogsShowBacklogAndFollow(t *testing.T) {
 	e, f, id := logEnv(t, 30, nil)
 	lv := e.openLogs()
 	e.until("backlog", func() bool { return e.lastContentLine() == "line 29" })
-	if h := e.header(); !strings.HasPrefix(h, "drydock > containers > web > logs [following]") {
-		t.Errorf("header = %q", h)
+	if l, p := e.location(), e.pills(); l != "drydock > containers > web > logs" || !uitest.HasPills(p, "following") {
+		t.Errorf("location %q, pills %q; want the logs of web, following", l, p)
 	}
 	// stdout and stderr both shown, demultiplexed (no frame headers).
 	if got := e.content()[len(e.content())-2]; strings.TrimSpace(got) != "line 28" {
@@ -251,8 +251,8 @@ func TestLogsScrollPausesFollow(t *testing.T) {
 	e.until("backlog", func() bool { return e.lastContentLine() == "line 49" })
 
 	e.press("k", "k")
-	if !strings.Contains(e.header(), "[paused]") {
-		t.Errorf("header after scrolling up = %q", e.header())
+	if !slices.Contains(e.pills(), "paused") {
+		t.Errorf("pills after scrolling up = %q", e.pills())
 	}
 	top := e.content()[0]
 	f.WriteLog(id, false, "while paused\n")
@@ -262,7 +262,7 @@ func TestLogsScrollPausesFollow(t *testing.T) {
 	}
 
 	e.press("G")
-	if !strings.Contains(e.header(), "[following]") || e.lastContentLine() != "while paused" {
+	if !slices.Contains(e.pills(), "following") || e.lastContentLine() != "while paused" {
 		t.Errorf("after G:\n%s", e.screen())
 	}
 	f.WriteLog(id, false, "following again\n")
@@ -309,8 +309,8 @@ func TestLogsSearchAndEscOrdering(t *testing.T) {
 	if want := []string{"ERROR: disk", "an error here"}; !slices.Equal(shown, want) {
 		t.Errorf("shown with search = %q, want %q", shown, want)
 	}
-	if !strings.Contains(e.header(), "[/error]") {
-		t.Errorf("header = %q", e.header())
+	if !slices.Contains(e.pills(), "/error") {
+		t.Errorf("pills = %q", e.pills())
 	}
 	// New lines are searched too.
 	f.WriteLog(id, false, "another Error\n")
@@ -319,16 +319,16 @@ func TestLogsSearchAndEscOrdering(t *testing.T) {
 
 	// Esc clears the search first; the view stays open and streaming.
 	e.press("esc")
-	if !strings.Contains(e.header(), "web > logs") || strings.Contains(e.header(), "/error") {
-		t.Errorf("after first esc header = %q", e.header())
+	if !strings.Contains(e.location(), "web > logs") || slices.Contains(e.pills(), "/error") {
+		t.Errorf("after first esc: location %q, pills %q", e.location(), e.pills())
 	}
 	f.WriteLog(id, false, "still streaming\n")
 	e.until("streaming", func() bool { return e.lastContentLine() == "still streaming" })
 
 	// Esc again closes the view and stops the stream.
 	e.press("esc")
-	if h := e.header(); !strings.HasPrefix(h, "drydock > containers [") {
-		t.Errorf("after second esc header = %q", h)
+	if l, p := e.location(), e.pills(); l != "drydock > containers" || len(p) == 0 {
+		t.Errorf("after second esc: location %q, pills %q", l, p)
 	}
 	select {
 	case <-lv.done:
@@ -350,8 +350,8 @@ func TestLogsSearchTypesGlobalKeys(t *testing.T) {
 	}
 	// Esc in the input clears the search and keeps the view.
 	e.press("esc")
-	if e.logs[0].search != "" || !strings.Contains(e.header(), "web > logs") {
-		t.Errorf("after esc: search %q, header %q", e.logs[0].search, e.header())
+	if e.logs[0].search != "" || !strings.Contains(e.location(), "web > logs") {
+		t.Errorf("after esc: search %q, location %q", e.logs[0].search, e.location())
 	}
 }
 
@@ -365,8 +365,8 @@ func TestLogsSearchTypesSwitchKeys(t *testing.T) {
 	if !e.logs[0].searching || e.logs[0].search != "31" {
 		t.Errorf("search = %q (focused %v), want 31", e.logs[0].search, e.logs[0].searching)
 	}
-	if h := e.header(); !strings.Contains(h, "web > logs") {
-		t.Errorf("header = %q, want the logs view still open", h)
+	if h := e.location(); !strings.Contains(h, "web > logs") {
+		t.Errorf("location = %q, want the logs view still open", h)
 	}
 }
 
@@ -394,7 +394,7 @@ func TestLogsStreamEndAndError(t *testing.T) {
 		if err := f.ContainerStop(t.Context(), id); err != nil {
 			t.Fatal(err)
 		}
-		e.until("ended", func() bool { return strings.Contains(e.header(), "[ended]") })
+		e.until("ended", func() bool { return slices.Contains(e.pills(), "ended") })
 		if strings.Contains(e.statusLine(), "✗") {
 			t.Errorf("status = %q, want no error for a normal end", e.statusLine())
 		}
@@ -519,12 +519,12 @@ func TestLogsReopenAfterRestart(t *testing.T) {
 	if err := f.ContainerStop(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
-	e.until("ended", func() bool { return strings.Contains(e.header(), "[ended]") })
+	e.until("ended", func() bool { return slices.Contains(e.pills(), "ended") })
 	if err := f.ContainerStart(t.Context(), id); err != nil {
 		t.Fatal(err)
 	}
 	e.press("r")
-	e.until("following again", func() bool { return strings.Contains(e.header(), "[following]") })
+	e.until("following again", func() bool { return slices.Contains(e.pills(), "following") })
 	f.WriteLog(id, false, "after restart\n")
 	e.until("new output", func() bool { return e.lastContentLine() == "after restart" })
 	var got []string
@@ -594,7 +594,7 @@ func TestLogsColorsTimestampLevelAndMatches(t *testing.T) {
 	e.press("/")
 	e.typeText("rro")
 	e.press("enter")
-	e.until("search applied", func() bool { return strings.Contains(e.header(), "[/rro]") })
+	e.until("search applied", func() bool { return slices.Contains(e.pills(), "/rro") })
 	raw = e.m.View().Content
 	want := s.LogTime.Render("2026-11-28T10:15:02Z") + " " +
 		s.LogError.Render("E") + styled("RRO", components.KindMatch) + s.LogError.Render("R") + " disk full"
@@ -604,7 +604,7 @@ func TestLogsColorsTimestampLevelAndMatches(t *testing.T) {
 
 	// Esc clears the search and its highlight.
 	e.press("esc")
-	e.until("search cleared", func() bool { return !strings.Contains(e.header(), "/rro") })
+	e.until("search cleared", func() bool { return !slices.Contains(e.pills(), "/rro") })
 	if raw := e.m.View().Content; strings.Contains(raw, matchOpen(t)) {
 		t.Errorf("match styling left after Esc:\n%q", raw)
 	}
@@ -724,5 +724,66 @@ func TestLogsScrollPositionWhenLinesAreDropped(t *testing.T) {
 	}
 	if got := lv.shown(lv.pager.Top()); got != "line 23" {
 		t.Errorf("first shown line %q, want line 23 to stay in place", got)
+	}
+}
+
+// Spec "Following logs" (scrollbar): while following, the thumb ends on the
+// content area's last line, also after new lines arrive.
+func TestLogsScrollbarFollowing(t *testing.T) {
+	e, f, id := logEnv(t, 500, nil)
+	e.resize(100, 30)
+	e.openLogs()
+	e.until("backlog", func() bool { return e.lastContentLine() == "line 499" })
+	ch := len(e.content())
+	top, size := e.thumbLines()
+	if size < 1 || top+size != ch {
+		t.Errorf("following 500 lines: thumb at line %d, %d long, want it to end on line %d", top, size, ch)
+	}
+	for i := range 50 {
+		f.WriteLog(id, false, fmt.Sprintf("more %d\n", i))
+	}
+	e.until("new lines", func() bool { return e.lastContentLine() == "more 49" })
+	if top, size := e.thumbLines(); size < 1 || top+size != ch {
+		t.Errorf("after new lines: thumb at line %d, %d long, want it to end on line %d", top, size, ch)
+	}
+	// Scrolled to the top, following pauses and the thumb moves to the top.
+	e.press("g")
+	if top, size := e.thumbLines(); size < 1 || top != 0 {
+		t.Errorf("at the top: thumb at line %d, %d long, want it at line 0", top, size)
+	}
+}
+
+// Spec "Searching logs": a search matching 7 of 500 lines, all shown, draws
+// no thumb; clearing it brings the thumb back.
+func TestLogsScrollbarSearch(t *testing.T) {
+	f := dockerfake.New()
+	id := f.AddContainer(ctr(cid(0), "web", "nginx", container.StateRunning, "Up"))
+	for i := range 500 {
+		l := fmt.Sprintf("line %d", i)
+		if i%70 == 0 && i > 0 {
+			l += " needle"
+		}
+		f.WriteLog(id, false, l+"\n")
+	}
+	e := newEnv(t, f, 100, 30)
+	e.openLogs()
+	e.until("backlog", func() bool { return e.lastContentLine() == "line 499" })
+	if _, size := e.thumbLines(); size == 0 {
+		t.Fatal("setup: 500 lines draw no thumb")
+	}
+	e.press("/")
+	e.typeText("needle")
+	e.press("enter")
+	e.until("search applied", func() bool { return e.lastContentLine() == "line 490 needle" })
+	if pos := e.positionLine(); !strings.HasSuffix(pos, " 1-7/7 · 100%") {
+		t.Fatalf("setup: position %q, want 7 matches", pos)
+	}
+	if _, size := e.thumbLines(); size != 0 {
+		t.Errorf("search matching 7 lines: thumb %d long, want none", size)
+	}
+	e.press("esc")
+	e.until("search cleared", func() bool { return e.lastContentLine() == "line 499" })
+	if _, size := e.thumbLines(); size == 0 {
+		t.Error("search cleared: no thumb")
 	}
 }

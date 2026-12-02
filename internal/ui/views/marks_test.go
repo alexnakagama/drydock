@@ -148,13 +148,13 @@ func TestContainersMarkDrillDownAndEsc(t *testing.T) {
 
 	e.press("esc")
 	wantMarks(t, "second esc", dd, 0, 0)
-	if h := e.header(); !strings.Contains(h, "nginx:1.27 > containers") {
-		t.Errorf("second esc left the drill-down: header %q", h)
+	if h := e.location(); !strings.Contains(h, "nginx:1.27 > containers") {
+		t.Errorf("second esc left the drill-down: location %q", h)
 	}
 
 	e.press("esc")
-	if h := e.header(); strings.Contains(h, "nginx:1.27") {
-		t.Errorf("third esc stayed in the drill-down: header %q", h)
+	if h := e.location(); strings.Contains(h, "nginx:1.27") {
+		t.Errorf("third esc stayed in the drill-down: location %q", h)
 	}
 	wantMarks(t, "root revealed", e.root(), 1, 0)
 	e.wantMarked("root revealed", "web")
@@ -163,8 +163,8 @@ func TestContainersMarkDrillDownAndEsc(t *testing.T) {
 	e.press("esc")
 	wantMarks(t, "esc at the root", e.root(), 0, 0)
 	e.press("esc")
-	if h := e.header(); !strings.HasPrefix(h, "drydock > containers") {
-		t.Errorf("esc at the root: header %q", h)
+	if h := e.location(); !strings.HasPrefix(h, "drydock > containers") {
+		t.Errorf("esc at the root: location %q", h)
 	}
 }
 
@@ -287,8 +287,8 @@ func TestImagesMarking(t *testing.T) {
 	e.wantMarked("ctrl+a", "alpine:3.20", "app:1.0", "app:latest", "nginx:1.27", "nginx:latest")
 	e.press("esc")
 	wantMarks(t, "esc", v, 0, 0)
-	if !strings.HasPrefix(e.header(), "drydock > images") {
-		t.Errorf("esc left the images view: header %q", e.header())
+	if !strings.HasPrefix(e.location(), "drydock > images") {
+		t.Errorf("esc left the images view: location %q", e.location())
 	}
 
 	// A dangling row marked while shown stays marked while `a` hides it, and
@@ -311,10 +311,10 @@ func TestImagesMarking(t *testing.T) {
 	e.press("space")
 	e.selectImage("nginx:1.27")
 	e.press("enter")
-	e.until("drill-down", func() bool { return strings.Contains(e.header(), "nginx:1.27 > containers") })
+	e.until("drill-down", func() bool { return strings.Contains(e.location(), "nginx:1.27 > containers") })
 	e.wantMarked("drill-down")
 	e.press("esc")
-	e.until("images again", func() bool { return strings.HasPrefix(e.header(), "drydock > images") })
+	e.until("images again", func() bool { return strings.HasPrefix(e.location(), "drydock > images") })
 	wantMarks(t, "back from drill-down", v, 2, 0)
 	e.wantMarked("back from drill-down", "app:latest", "nginx:1.27")
 }
@@ -349,9 +349,9 @@ func TestVolumesMarking(t *testing.T) {
 	e.wantMarked("tmp1 removed", "cache-data")
 
 	e.press("1")
-	e.until("containers", func() bool { return strings.HasPrefix(e.header(), "drydock > containers") })
+	e.until("containers", func() bool { return strings.HasPrefix(e.location(), "drydock > containers") })
 	e.press("3")
-	e.until("volumes", func() bool { return strings.HasPrefix(e.header(), "drydock > volumes") })
+	e.until("volumes", func() bool { return strings.HasPrefix(e.location(), "drydock > volumes") })
 	if e.volumesView() == v {
 		t.Fatal("switching resources reused the volumes view")
 	}

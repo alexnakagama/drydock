@@ -158,6 +158,11 @@ func (v *networksView) Position() (selected, listed, total int, filtered bool) {
 	return v.table.Position()
 }
 
+// Window reports which listed rows the table shows (ui.Windower).
+func (v *networksView) Window() (first, shown, listed int) {
+	return v.table.Window()
+}
+
 // Marks reports how many networks are marked and how many of those are not
 // listed (ui.Marker).
 func (v *networksView) Marks() (marked, hidden int) { return v.table.MarkCounts() }

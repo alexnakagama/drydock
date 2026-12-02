@@ -283,6 +283,24 @@ func (t *Table) Position() (selected, listed, total int, filtered bool) {
 	return selected, listed, len(t.all), strings.TrimSpace(t.filter) != ""
 }
 
+// Window reports which listed rows the body shows: first is the 1-based
+// index of the first shown row, shown is how many rows the body shows, and
+// listed is the number of rows shown after filtering. The column header,
+// the filter input and the empty-list message are not rows. It returns
+// 0, 0, 0 while nothing is listed, and shown is 0 when the area has no room
+// for a row.
+func (t *Table) Window() (first, shown, listed int) {
+	listed = len(t.visible)
+	if listed == 0 {
+		return 0, 0, 0
+	}
+	// clampOffset keeps offset within [0, listed-1] after every change to
+	// the rows, the size or the filter; clamp again so a stale offset can
+	// never report rows that do not exist.
+	off := min(max(t.offset, 0), listed-1)
+	return off + 1, max(min(t.bodyHeight(), listed-off), 0), listed
+}
+
 // Filter returns the applied filter text, or "" if none.
 func (t *Table) Filter() string { return t.filter }
 

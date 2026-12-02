@@ -9,6 +9,7 @@ import (
 
 	"github.com/alexnakagama/drydock/internal/docker/dockerfake"
 	"github.com/alexnakagama/drydock/internal/store"
+	"github.com/alexnakagama/drydock/internal/ui/uitest"
 )
 
 // rowNames returns the names of the rows on screen, top to bottom.
@@ -128,8 +129,8 @@ func TestContainersSortCycle(t *testing.T) {
 	if ft := e.footer(); !strings.Contains(ft, " t  ports   o  sort mem") {
 		t.Errorf("CPU footer %q, want t ports then o sort mem", ft)
 	}
-	if h := e.header(); !strings.Contains(h, "[stats] [sort cpu]") {
-		t.Errorf("CPU header %q, want [stats] [sort cpu]", h)
+	if p := e.pills(); !uitest.HasPills(p, "stats", "sort cpu") {
+		t.Errorf("CPU pills %q, want stats, sort cpu", p)
 	}
 	// web uses less CPU but more memory than db.
 	f.SetStats(ids["web"], statsSample(1, 900*mib, 2*gib))
@@ -177,8 +178,8 @@ func TestContainersSortIndicatorBeforeFilter(t *testing.T) {
 	e.typeText("web")
 	e.press("enter")
 	checkIndicators(t, "CPU with a filter", e.root(), "running", "stats", "sort cpu", "/web")
-	if h := e.header(); !strings.Contains(h, "[stats] [sort cpu] [/web]") {
-		t.Errorf("header %q, want [stats] [sort cpu] [/web]", h)
+	if p := e.pills(); !uitest.HasPills(p, "stats", "sort cpu", "/web") {
+		t.Errorf("pills %q, want stats, sort cpu, /web", p)
 	}
 }
 
@@ -234,9 +235,9 @@ func TestContainersSortImageDrillDown(t *testing.T) {
 	e.command("images")
 	e.selectImage("nginx:1.27")
 	e.press("enter")
-	e.until("drill-down", func() bool { return strings.Contains(e.header(), "nginx:1.27 > containers") })
-	if h := e.header(); !strings.Contains(h, "[stats] [sort cpu]") {
-		t.Errorf("drill-down header %q, want [stats] [sort cpu]", h)
+	e.until("drill-down", func() bool { return strings.Contains(e.location(), "nginx:1.27 > containers") })
+	if p := e.pills(); !uitest.HasPills(p, "stats", "sort cpu") {
+		t.Errorf("drill-down pills %q, want stats, sort cpu", p)
 	}
 	if got := e.headerTitles(); !slices.Contains(got, "CPU") {
 		t.Errorf("drill-down columns %q, want stats", got)
@@ -276,13 +277,13 @@ func TestContainersSortChangedInDrillDown(t *testing.T) {
 
 	e.press("esc")
 	e.pushed = nil
-	e.until("root shown", func() bool { return !strings.Contains(e.header(), "x > containers") })
+	e.until("root shown", func() bool { return e.location() == "drydock > containers" })
 	root := e.root()
 	if root.sortApplied != sortMem {
 		t.Errorf("root sort %v after Esc, want MEM", root.sortApplied)
 	}
-	if h := e.header(); !strings.Contains(h, "[sort mem]") {
-		t.Errorf("root header %q, want [sort mem]", h)
+	if p := e.pills(); !slices.Contains(p, "sort mem") {
+		t.Errorf("root pills %q, want sort mem", p)
 	}
 	e.waitStreams(2)
 	f.SetStats(ids["web"], statsSample(1, 900*mib, 2*gib))
@@ -302,7 +303,7 @@ func TestContainersSortDrillDownTurnsStatsOn(t *testing.T) {
 	e.press("o")
 	e.press("esc")
 	e.pushed = nil
-	e.until("root shown", func() bool { return !strings.Contains(e.header(), "x > containers") })
+	e.until("root shown", func() bool { return e.location() == "drydock > containers" })
 	if root := e.root(); !root.statsCols || root.sortApplied != sortCPU {
 		t.Errorf("root stats %v sort %v, want stats on and CPU", root.statsCols, root.sortApplied)
 	}
@@ -324,8 +325,8 @@ func TestContainersSortReopened(t *testing.T) {
 	if !v.statsCols || v.sortApplied != sortMem {
 		t.Errorf("reopened view stats %v sort %v, want stats on and MEM", v.statsCols, v.sortApplied)
 	}
-	if h := e.header(); !strings.Contains(h, "[stats] [sort mem]") {
-		t.Errorf("reopened header %q, want [stats] [sort mem]", h)
+	if p := e.pills(); !uitest.HasPills(p, "stats", "sort mem") {
+		t.Errorf("reopened pills %q, want stats, sort mem", p)
 	}
 }
 

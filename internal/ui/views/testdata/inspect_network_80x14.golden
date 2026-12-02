@@ -1,8 +1,8 @@
- drydock > networks > myapp_default > inspect                       ● connected 
+ drydock                                                            ● connected 
   1 co (3)   2 im (0)   3 vol (0)   4 pr (0)   5 net (8)                        
-╭─ myapp_default > inspect ───────────────────────────────────── 1-9/36 · 25% ─╮
-│{                                                                             │
-│  "Name": "myapp_default",                                                    │
+╭─ networks > myapp_default > inspect ────────────────────────── 1-9/36 · 25% ─╮
+│{                                                                             ┃
+│  "Name": "myapp_default",                                                    ┃
 │  "Id": "0000000000000000000000000000000000000000000000000000000000000001",   │
 │  "Created": "2026-11-20T10:00:00Z",                                          │
 │  "Scope": "local",                                                           │

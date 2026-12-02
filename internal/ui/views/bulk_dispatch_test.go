@@ -258,14 +258,14 @@ func TestBulkContainersKeysIgnoreMarks(t *testing.T) {
 
 	// Spec "Logs with marks".
 	e.press("l")
-	e.until("logs of web", func() bool { return strings.Contains(e.header(), "web > logs") })
+	e.until("logs of web", func() bool { return strings.Contains(e.location(), "web > logs") })
 	e.press("esc")
-	e.until("back to the containers", func() bool { return strings.HasPrefix(e.header(), "drydock > containers") })
+	e.until("back to the containers", func() bool { return e.location() == "drydock > containers" })
 
 	e.press("i")
-	e.until("inspect of web", func() bool { return strings.Contains(e.header(), "web > inspect") })
+	e.until("inspect of web", func() bool { return strings.Contains(e.location(), "web > inspect") })
 	e.press("esc")
-	e.until("back to the containers", func() bool { return strings.HasPrefix(e.header(), "drydock > containers") })
+	e.until("back to the containers", func() bool { return e.location() == "drydock > containers" })
 
 	e.selectRow("web")
 	e.press("x")
@@ -300,7 +300,7 @@ func TestBulkImagesEnterIgnoresMarks(t *testing.T) {
 	e.press("space")
 	e.selectImage("nginx:1.27")
 	e.press("enter")
-	e.until("drill-down of nginx:1.27", func() bool { return strings.Contains(e.header(), "nginx:1.27 > containers") })
+	e.until("drill-down of nginx:1.27", func() bool { return strings.Contains(e.location(), "nginx:1.27 > containers") })
 }
 
 // Spec "Keys that ignore marks" in the images, volumes and networks views,
@@ -353,18 +353,18 @@ func TestBulkDeleteViewsKeysIgnoreMarks(t *testing.T) {
 			back := func() {
 				e.press("esc")
 				e.until("back to "+tc.name, func() bool {
-					return strings.HasPrefix(e.header(), root) && !strings.Contains(e.header(), " > "+tc.selected)
+					return strings.HasPrefix(e.location(), root) && !strings.Contains(e.location(), " > "+tc.selected)
 				})
 			}
 
 			tc.sel(e)
 			e.press("enter")
-			e.until("drill-down of "+tc.selected, func() bool { return strings.Contains(e.header(), tc.selected+" > containers") })
+			e.until("drill-down of "+tc.selected, func() bool { return strings.Contains(e.location(), tc.selected+" > containers") })
 			back()
 
 			tc.sel(e)
 			e.press("i")
-			e.until("inspect of "+tc.selected, func() bool { return strings.Contains(e.header(), tc.selected+" > inspect") })
+			e.until("inspect of "+tc.selected, func() bool { return strings.Contains(e.location(), tc.selected+" > inspect") })
 			back()
 
 			e.press("P")

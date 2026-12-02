@@ -16,8 +16,13 @@ import (
 	"github.com/alexnakagama/drydock/internal/docker"
 	"github.com/alexnakagama/drydock/internal/docker/dockerfake"
 	"github.com/alexnakagama/drydock/internal/store"
+	"github.com/alexnakagama/drydock/internal/ui"
 	"github.com/alexnakagama/drydock/internal/ui/components"
+	"github.com/alexnakagama/drydock/internal/ui/uitest"
 )
+
+// imagesView reports its window for the frame's scrollbar.
+var _ ui.Windower = (*imagesView)(nil)
 
 // imgID returns a full image ID made of one repeated hex digit.
 func imgID(digit byte) string { return "sha256:" + strings.Repeat(string(digit), 64) }
@@ -64,7 +69,7 @@ func imagesEnv(t *testing.T, f *dockerfake.Service, width, height int) *env {
 	t.Helper()
 	e := newEnv(t, f, width, height)
 	e.command("images")
-	if !strings.HasPrefix(e.header(), "drydock > images") {
+	if !strings.HasPrefix(e.location(), "drydock > images") {
 		t.Fatalf("images view not shown; screen:\n%s", e.screen())
 	}
 	return e
@@ -191,15 +196,15 @@ func TestImagesDanglingToggle(t *testing.T) {
 	if strings.Contains(e.screen(), "<none>:<none>") {
 		t.Fatalf("dangling images shown by default:\n%s", e.screen())
 	}
-	if !strings.Contains(e.header(), "[tagged]") {
-		t.Errorf("header %q, want the tagged indicator", e.header())
+	if !slices.Contains(e.pills(), "tagged") {
+		t.Errorf("pills %q, want the tagged indicator", e.pills())
 	}
 	e.press("a")
 	if n := strings.Count(e.screen(), "<none>:<none>"); n != 3 {
 		t.Errorf("%d dangling rows in all mode, want 3:\n%s", n, e.screen())
 	}
-	if !strings.Contains(e.header(), "[all]") {
-		t.Errorf("header %q, want the all indicator", e.header())
+	if !slices.Contains(e.pills(), "all") {
+		t.Errorf("pills %q, want the all indicator", e.pills())
 	}
 	// Dangling rows come after the tagged ones.
 	ls := e.labels()
@@ -566,8 +571,8 @@ func TestInspectImage(t *testing.T) {
 	if raw := e.m.View().Content; !strings.Contains(raw, components.Styles.JSONKey.Render(`"Id"`)) {
 		t.Errorf("image inspection not colored:\n%q", raw)
 	}
-	if h := e.header(); !strings.HasPrefix(h, "drydock > images > nginx:1.27 > inspect") {
-		t.Errorf("header %q", h)
+	if h := e.location(); !strings.HasPrefix(h, "drydock > images > nginx:1.27 > inspect") {
+		t.Errorf("location %q", h)
 	}
 	// Inspected by ID, so the view shows the image the row was listing.
 	calls := f.CallsTo(dockerfake.MethodImageInspect)
@@ -575,8 +580,8 @@ func TestInspectImage(t *testing.T) {
 		t.Errorf("ImageInspect calls %v, want one by ID", calls)
 	}
 	e.press("esc")
-	if h := e.header(); !strings.HasPrefix(h, "drydock > images") || strings.Contains(h, "inspect") {
-		t.Errorf("header after esc %q", h)
+	if h := e.location(); !strings.HasPrefix(h, "drydock > images") || strings.Contains(h, "inspect") {
+		t.Errorf("location after esc %q", h)
 	}
 }
 
@@ -587,15 +592,20 @@ func TestImageDrillDownToContainers(t *testing.T) {
 	e.selectImage("nginx:1.27")
 	e.press("enter")
 	e.settle()
-	if h := e.header(); !strings.HasPrefix(h, "drydock > images > nginx:1.27 > containers [all]") {
-		t.Fatalf("header %q", h)
+	if l, p := e.location(), e.pills(); l != "drydock > images > nginx:1.27 > containers" || !slices.Contains(p, "all") {
+		t.Fatalf("location %q, pills %q", l, p)
+	}
+	// Spec "Drill-down from another resource": the frame title is the
+	// whole path from the root resource.
+	if title, ok := uitest.FrameTitle(e.lines()[2]); !ok || title != "images > nginx:1.27 > containers" {
+		t.Errorf("frame title %q (framed %v), want images > nginx:1.27 > containers", title, ok)
 	}
 	if e.rowOf("web") == "" || e.rowOf("old") == "" || e.rowOf("other") != "" || e.rowOf("builder") != "" {
 		t.Errorf("drill-down lists the wrong containers:\n%s", e.screen())
 	}
 	e.press("esc")
-	if h := e.header(); !strings.HasPrefix(h, "drydock > images [tagged]") {
-		t.Errorf("header after esc %q", h)
+	if l, p := e.location(), e.pills(); l != "drydock > images" || !slices.Contains(p, "tagged") {
+		t.Errorf("location after esc %q, pills %q", l, p)
 	}
 	if r, _ := e.imagesView().selected(); r.label != "nginx:1.27" {
 		t.Errorf("selection after esc %q", r.label)

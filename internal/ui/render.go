@@ -120,10 +120,21 @@ func (m *Model) render() string {
 		// Every content line is exactly cw cells (padLines), so the sides
 		// line up. A full reset after each line keeps any style a view
 		// left open from reaching the right side.
+		// The right side is the scroll track: the thumb on the lines it
+		// covers (none while everything fits), the plain side elsewhere.
 		side := st.FrameBorder.Render("│")
+		var top, size int
+		if w, ok := m.scrollWindow(); ok {
+			top, size = thumb(len(content), w.first, w.shown, w.total)
+		}
+		knob := st.ScrollThumb.Render("┃")
 		body = append(body, m.frameTop())
-		for _, l := range content {
-			body = append(body, side+l+ansi.ResetStyle+side)
+		for i, l := range content {
+			right := side
+			if i >= top && i < top+size {
+				right = knob
+			}
+			body = append(body, side+l+ansi.ResetStyle+right)
 		}
 		body = append(body, st.FrameBorder.Render("╰"+strings.Repeat("─", m.width-2)+"╯"))
 	case m.showRule():
@@ -147,32 +158,24 @@ func (m *Model) render() string {
 	return strings.Join(lines[:min(len(lines), m.height)], "\n")
 }
 
-// headerView renders the breadcrumb, the top view's indicators, the
-// active context (unless it is the default one) and the connection state
-// on the header bar, which spans the full width. While the breadcrumb's
-// gap is under 10 cells, the right side shrinks in steps: first the
-// context indicator is dropped, then the connection state is shortened to
-// its symbol, and as a last resort the breadcrumb goes. Every
-// span in the line, padding included, carries the bar background: each
-// styled span ends with a full reset, so an unstyled space would leave a
-// hole in the bar.
+// headerView renders the header bar, which spans the full width: at its
+// left the brand mark, followed by the rest of the breadcrumb while no
+// frame is drawn (the frame title shows it otherwise, see headerLocation),
+// then the top view's indicators as pills (see headerPills); at its right
+// the active context (unless it is the default one) and the connection
+// state. While the left side's gap is under 10 cells, the right side
+// shrinks in steps: first the context indicator is dropped, then the
+// connection state is shortened to its symbol, and as a last resort the
+// left side goes. The left side fits its gap by dropping whole pills first,
+// and only then is the brand mark or breadcrumb cut.
+//
+// Every span in the line, padding included, carries the bar background,
+// except the pills, which are drawn on their own (HeaderPill); the spaces
+// around and between them are on the bar. Each styled span ends with a
+// full reset, so an unstyled space would leave a hole in the bar.
 func (m *Model) headerView() string {
 	st := components.Styles
 	sp := st.HeaderBar.Render(" ")
-	crumbs := []string{"drydock"}
-	for _, e := range m.stack {
-		for _, c := range e.view.Crumbs() {
-			crumbs = append(crumbs, components.Truncate(components.Clean(c), 40))
-		}
-	}
-	last := len(crumbs) - 1
-	left := st.Breadcrumb.Render(strings.Join(crumbs[:last], " > ")+" > ") + st.Crumb.Render(crumbs[last])
-	if last == 0 {
-		left = st.Crumb.Render(crumbs[0])
-	}
-	for _, ind := range m.top().Indicators() {
-		left += sp + st.Indicator.Render("["+components.Truncate(components.Clean(ind), 30)+"]")
-	}
 
 	state := m.connectionView(false)
 	right := state
@@ -193,11 +196,87 @@ func (m *Model) headerView() string {
 			return fitBar(right, m.width)
 		}
 	}
-	return fitBar(sp+left, gap) + right + sp
+	left := sp + m.headerLocation()
+	left += headerPills(m.top().Indicators(), gap-ansi.StringWidth(left))
+	return fitBar(left, gap) + right + sp
 }
 
-// fitBar is components.Fit for the header line: s, made only of spans
-// carrying the bar background, is cut or padded to exactly width cells,
+// brandMark is the breadcrumb's first segment, drawn in the header
+// whether or not the rest of the breadcrumb follows it.
+const brandMark = "drydock"
+
+// headerLocation renders the header's share of the breadcrumb: only the
+// brand mark while the frame is drawn, since the frame title shows the
+// rest (see frameTop), and otherwise the whole breadcrumb, the brand mark
+// and the last segment bold in the accent color and the segments between
+// them muted.
+func (m *Model) headerLocation() string {
+	st := components.Styles
+	brand := st.Crumb.Render(brandMark)
+	crumbs := m.crumbs()
+	if m.showFrame() || len(crumbs) == 0 {
+		return brand
+	}
+	last := len(crumbs) - 1
+	between := " > "
+	if last > 0 {
+		between = " > " + strings.Join(crumbs[:last], " > ") + " > "
+	}
+	return brand + st.Breadcrumb.Render(between) + st.Crumb.Render(crumbs[last])
+}
+
+// maxPillWidth is the most cells one pill's text takes; a longer one is
+// shortened with an ellipsis.
+const maxPillWidth = 30
+
+// headerPills renders inds, a view's indicators, as the header's mode
+// pills, each preceded by a space on the bar, in at most room cells. A
+// pill is never cut: while they do not fit, whole pills are dropped from
+// the last one, except that an applied filter's pill (its indicator starts
+// with "/", see View.Indicators) is dropped only once it is the only one
+// left. An indicator is cleaned and trimmed, and one left empty gets no
+// pill.
+func headerPills(inds []string, room int) string {
+	st := components.Styles
+	sp := st.HeaderBar.Render(" ")
+	type pill struct {
+		text   string
+		filter bool
+		width  int
+	}
+	pills := make([]pill, 0, len(inds))
+	total := 0
+	for _, ind := range inds {
+		text := components.Truncate(strings.TrimSpace(components.Clean(ind)), maxPillWidth)
+		if text == "" {
+			continue
+		}
+		p := pill{text: st.HeaderPill.Render(text), filter: strings.HasPrefix(text, "/")}
+		p.width = 1 + ansi.StringWidth(p.text)
+		pills = append(pills, p)
+		total += p.width
+	}
+	for len(pills) > 0 && total > room {
+		drop := len(pills) - 1
+		for i := len(pills) - 1; i >= 0; i-- {
+			if !pills[i].filter {
+				drop = i
+				break
+			}
+		}
+		total -= pills[drop].width
+		pills = slices.Delete(pills, drop, drop+1)
+	}
+	var b strings.Builder
+	for _, p := range pills {
+		b.WriteString(sp + p.text)
+	}
+	return b.String()
+}
+
+// fitBar is components.Fit for the header line: s, made of spans carrying
+// the bar background (and of pills, which are dropped before s is ever cut,
+// see headerPills), is cut or padded to exactly width cells,
 // with the padding drawn on the bar too. A cut keeps the escape sequences
 // after it, so the ellipsis lands inside the span that was cut.
 func fitBar(s string, width int) string {
@@ -213,16 +292,63 @@ func fitBar(s string, width int) string {
 	return s
 }
 
-// frameTop renders the frame's top edge for the top view: its title (the
-// view's own breadcrumb segments) at the left and its position at the
-// right.
-func (m *Model) frameTop() string {
-	crumbs := m.top().Crumbs()
-	parts := make([]string, 0, len(crumbs))
-	for _, c := range crumbs {
-		parts = append(parts, components.Truncate(components.Clean(c), 40))
+// maxCrumbWidth is the most cells one breadcrumb segment takes; a longer
+// one is shortened with an ellipsis.
+const maxCrumbWidth = 40
+
+// crumbs returns the breadcrumb without its leading `drydock` segment: the
+// breadcrumb segments of every view on the stack, bottom first, each
+// cleaned and shortened to maxCrumbWidth cells.
+func (m *Model) crumbs() []string {
+	var out []string
+	for _, e := range m.stack {
+		for _, c := range e.view.Crumbs() {
+			out = append(out, components.Truncate(components.Clean(c), maxCrumbWidth))
+		}
 	}
-	return frameTop(m.width, strings.Join(parts, " > "), m.positionText())
+	return out
+}
+
+// frameTop renders the frame's top edge: the breadcrumb without its
+// `drydock` segment (see crumbs) as its title at the left, shortened from
+// the front to the room the position leaves (see fitTitle), and the top
+// view's position at the right.
+func (m *Model) frameTop() string {
+	return framePathTop(m.width, m.crumbs(), m.positionText())
+}
+
+// framePathTop lays out a frame's top edge, exactly width cells wide, with
+// the path segs as its title, shortened from the front (see fitTitle) to
+// the room pos leaves, and pos at the right.
+func framePathTop(width int, segs []string, pos string) string {
+	return frameTop(width, fitTitle(segs, components.EdgeTitleRoom(width, pos, false)), pos)
+}
+
+// titleGap stands for the leading segments a frame title leaves out.
+const titleGap = "…"
+
+// fitTitle joins segs with " > " into a title of at most room cells, when
+// it can. While the whole path is too wide, its leading segments are
+// replaced, from the first one on, by a single titleGap segment, keeping at
+// least the last one: `… > web > logs`, then `… > logs`. If even that does
+// not fit, it returns it unshortened, for EdgeLine to cut at its end; when
+// that would leave the last segment fewer than components.EdgeMinTitle
+// cells (EdgeLine would show only `……` or `… >…`), it returns the last
+// segment alone instead. EdgeLine leaves the title out with fewer than
+// components.EdgeMinTitle cells.
+func fitTitle(segs []string, room int) string {
+	if len(segs) == 0 {
+		return ""
+	}
+	title := strings.Join(segs, " > ")
+	for k := 1; k < len(segs) && ansi.StringWidth(title) > room; k++ {
+		title = titleGap + " > " + strings.Join(segs[k:], " > ")
+	}
+	gap := ansi.StringWidth(titleGap + " > ")
+	if len(segs) > 1 && ansi.StringWidth(title) > room && room-gap < components.EdgeMinTitle {
+		return segs[len(segs)-1]
+	}
+	return title
 }
 
 // frameTop lays out a frame's top edge, exactly width cells wide, as
@@ -322,13 +448,102 @@ func (m *Model) positionText() string {
 		return formatPosition(selected, listed, total, filtered, marked, hidden)
 	}
 	if s, ok := top.(Scroller); ok {
-		// An empty window (no lines, or last before first) shows nothing,
-		// whatever ok says.
-		if first, last, total, ok := s.ScrollPosition(); ok && total > 0 && last >= max(first, 1) {
+		if first, last, total, ok := scrollLines(s); ok {
 			return formatScroll(first, last, total)
 		}
 	}
 	return ""
+}
+
+// scrollLines returns s's scroll position, with ok false while it shows no
+// line: when s says so, has no lines, or reports its last shown line before
+// its first (or before line 1), whatever its own ok says. The scroll
+// position text and the scrollbar both read it, so they agree on when a
+// Scroller shows lines.
+func scrollLines(s Scroller) (first, last, total int, ok bool) {
+	first, last, total, ok = s.ScrollPosition()
+	if !ok || total <= 0 || last < max(first, 1) {
+		return 0, 0, 0, false
+	}
+	return first, last, total, true
+}
+
+// scrollWin is the part of the top view's lines that is shown, for the
+// frame's scrollbar: the 1-based first shown line, how many are shown, and
+// how many there are.
+type scrollWin struct{ first, shown, total int }
+
+// scrollWindow returns the top view's scroll window, from its Window if it
+// is a Windower, else from its scroll position (see scrollLines) if it is a
+// Scroller. It reports false when the view is neither, shows no line, or
+// shows every line, so that no thumb is drawn. first is clamped into
+// [1, total-shown+1], so a view reporting it out of range still gets a
+// thumb within the track.
+func (m *Model) scrollWindow() (scrollWin, bool) {
+	var first, shown, total int
+	switch v := m.top().(type) {
+	case Windower:
+		first, shown, total = v.Window()
+	case Scroller:
+		f, last, t, ok := scrollLines(v)
+		if !ok {
+			return scrollWin{}, false
+		}
+		// Clamped by clampScroll, as formatScroll clamps them, so the
+		// thumb and the position text describe the same window.
+		f, last, total = clampScroll(f, last, t)
+		first, shown = f, last-f+1
+	default:
+		return scrollWin{}, false
+	}
+	if total <= 0 || shown <= 0 || shown >= total {
+		return scrollWin{}, false
+	}
+	first = min(max(first, 1), total-shown+1)
+	return scrollWin{first, shown, total}, true
+}
+
+// thumb returns the first line and the length of a scrollbar thumb on a
+// track of h lines, for a view showing shown of total lines from the
+// 1-based line first. It returns 0, 0 (no thumb) when h is not positive,
+// nothing is shown, or every line is shown.
+//
+// The length is h*shown/total, rounded down, at least 1. The thumb is at
+// the track's top end exactly when the first line is shown and at its
+// bottom end exactly when the last line is, as long as the track has at
+// least two lines more than the thumb; in between, it follows the scroll
+// offset, rounded to the nearest line, and never moves up while the offset
+// grows.
+func thumb(h, first, shown, total int) (top, size int) {
+	if h <= 0 || shown <= 0 || shown >= total {
+		return 0, 0
+	}
+	size = min(max(h*shown/total, 1), h)
+	room := h - size
+	maxOff := total - shown
+	off := min(max(first-1, 0), maxOff)
+	switch {
+	case room == 0 || off == 0:
+		return 0, size
+	case off == maxOff:
+		return room, size
+	}
+	top = (2*off*room + maxOff) / (2 * maxOff)
+	if room >= 2 {
+		top = min(max(top, 1), room-1)
+	}
+	return top, size
+}
+
+// clampScroll clamps a scroll position reported by a Scroller into range:
+// total to at least 0, last into [0, total] and first into [1, max(last, 1)].
+// formatScroll and scrollWindow both use it, so the position text and the
+// scrollbar thumb always describe the same window.
+func clampScroll(first, last, total int) (int, int, int) {
+	total = max(total, 0)
+	last = min(max(last, 0), total)
+	first = min(max(first, 1), max(last, 1))
+	return first, last, total
 }
 
 // formatScroll formats a scroll position as "13-24/40 · 60%": the 1-based
@@ -336,9 +551,7 @@ func (m *Model) positionText() string {
 // up to the last shown one, rounded down. Values are clamped into range, so
 // a misbehaving Scroller cannot produce a negative or oversized percentage.
 func formatScroll(first, last, total int) string {
-	total = max(total, 0)
-	last = min(max(last, 0), total)
-	first = min(max(first, 1), max(last, 1))
+	first, last, total = clampScroll(first, last, total)
 	pct := 100
 	if total > 0 {
 		pct = last * 100 / total

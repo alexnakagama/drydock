@@ -469,8 +469,8 @@ func TestShellNotOpenedWhenAnotherViewIsInFront(t *testing.T) {
 	if len(e.shells()) != 0 {
 		t.Error("the TUI was suspended behind the logs view")
 	}
-	if !strings.Contains(e.header(), "web > logs") {
-		t.Errorf("header = %q, want the logs view still in front", e.header())
+	if !strings.Contains(e.location(), "web > logs") {
+		t.Errorf("location = %q, want the logs view still in front", e.location())
 	}
 }
 

@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -88,7 +89,7 @@ func TestContainersStatsRemembered(t *testing.T) {
 
 	e2, _ := startSaved(t, f, 120, 12, path)
 	v := e2.root()
-	if !v.prefs.Stats || !v.statsCols || !strings.Contains(e2.header(), "[stats]") {
+	if !v.prefs.Stats || !v.statsCols || !slices.Contains(e2.pills(), "stats") {
 		t.Fatalf("stats not on after a restart; screen:\n%s", e2.screen())
 	}
 	if !strings.Contains(e2.content()[0], "CPU") || !strings.Contains(e2.content()[0], "MEM") {
@@ -112,8 +113,8 @@ func TestContainersSortRemembered(t *testing.T) {
 	if v.prefs.Sort != sortMem || v.sortApplied != sortMem || !v.statsCols {
 		t.Errorf("after a restart: sort %v applied %v stats %v, want MEM with stats", v.prefs.Sort, v.sortApplied, v.statsCols)
 	}
-	if h := e2.header(); !strings.Contains(h, "[sort mem]") || !strings.Contains(h, "[stats]") {
-		t.Errorf("header %q, want the stats and sort mem indicators", h)
+	if p := e2.pills(); !slices.Contains(p, "sort mem") || !slices.Contains(p, "stats") {
+		t.Errorf("pills %q, want the stats and sort mem indicators", p)
 	}
 }
 
@@ -141,7 +142,7 @@ func TestContainersRootModeRemembered(t *testing.T) {
 	e.quitSaved(saver)
 
 	e2, _ := startSaved(t, f, 100, 12, path)
-	if !strings.Contains(e2.header(), "[all]") || e2.rowOf("old") == "" {
+	if !slices.Contains(e2.pills(), "all") || e2.rowOf("old") == "" {
 		t.Fatalf("root view not in all mode after a restart; screen:\n%s", e2.screen())
 	}
 	// Back to running-only is remembered too.
@@ -158,13 +159,13 @@ func TestContainersDrillDownModeNotRemembered(t *testing.T) {
 	e.command("images")
 	e.selectImage("nginx:1.27")
 	e.press("enter")
-	e.until("drill-down shown", func() bool { return strings.Contains(e.header(), "nginx:1.27 > containers") })
-	if !strings.Contains(e.header(), "[all]") {
-		t.Fatalf("drill-down header %q, want all mode", e.header())
+	e.until("drill-down shown", func() bool { return strings.Contains(e.location(), "nginx:1.27 > containers") })
+	if !slices.Contains(e.pills(), "all") {
+		t.Fatalf("drill-down pills %q, want all mode", e.pills())
 	}
 	e.press("a")
-	if !strings.Contains(e.header(), "[running]") {
-		t.Fatalf("drill-down header %q after a, want running", e.header())
+	if !slices.Contains(e.pills(), "running") {
+		t.Fatalf("drill-down pills %q after a, want running", e.pills())
 	}
 	e.settle()
 	if e.prefs.ContainersAll {
@@ -174,15 +175,15 @@ func TestContainersDrillDownModeNotRemembered(t *testing.T) {
 	noStateFile(t, path)
 
 	e2, _ := startSaved(t, f, 120, 14, path)
-	if !strings.Contains(e2.header(), "[running]") || e2.rowOf("old") != "" {
+	if !slices.Contains(e2.pills(), "running") || e2.rowOf("old") != "" {
 		t.Fatalf("root view not running-only after a restart; screen:\n%s", e2.screen())
 	}
 	e2.command("images")
 	e2.selectImage("nginx:1.27")
 	e2.press("enter")
-	e2.until("drill-down shown", func() bool { return strings.Contains(e2.header(), "nginx:1.27 > containers") })
-	if !strings.Contains(e2.header(), "[all]") {
-		t.Errorf("drill-down header %q after a restart, want all mode", e2.header())
+	e2.until("drill-down shown", func() bool { return strings.Contains(e2.location(), "nginx:1.27 > containers") })
+	if !slices.Contains(e2.pills(), "all") {
+		t.Errorf("drill-down pills %q after a restart, want all mode", e2.pills())
 	}
 }
 
@@ -193,7 +194,7 @@ func TestContainersDrillDownStatsSaved(t *testing.T) {
 	e.command("images")
 	e.selectImage("nginx:1.27")
 	e.press("enter")
-	e.until("drill-down shown", func() bool { return strings.Contains(e.header(), "nginx:1.27 > containers") })
+	e.until("drill-down shown", func() bool { return strings.Contains(e.location(), "nginx:1.27 > containers") })
 	e.press("t")
 	e.waitSaved(path, settings.Settings{Stats: true, Sort: settings.SortName})
 }
@@ -208,13 +209,13 @@ func TestContainersReopenKeepsMode(t *testing.T) {
 	e.press("/")
 	e.typeText("old")
 	e.press("enter")
-	if !strings.Contains(e.header(), "[/old]") {
-		t.Fatalf("filter not applied; header %q", e.header())
+	if !slices.Contains(e.pills(), "/old") {
+		t.Fatalf("filter not applied; pills %q", e.pills())
 	}
 	e.command("images")
 	e.command("containers")
-	if h := e.header(); !strings.Contains(h, "[all]") || strings.Contains(h, "/old") {
-		t.Errorf("reopened header %q, want all mode and no filter", h)
+	if p := e.pills(); !slices.Contains(p, "all") || slices.Contains(p, "/old") {
+		t.Errorf("reopened pills %q, want all mode and no filter", p)
 	}
 	if e.rowOf("old") == "" || e.rowOf("web") == "" {
 		t.Errorf("reopened view does not list every container:\n%s", e.screen())
@@ -230,7 +231,7 @@ func TestContainersStatsOnAtStartupWhenSaved(t *testing.T) {
 	writeStateFile(t, path, `{"version":1,"containers":{"stats":true}}`)
 	f, _ := sample()
 	e, _ := startSaved(t, f, 120, 12, path)
-	if !e.root().statsCols || !strings.Contains(e.header(), "[stats]") {
+	if !e.root().statsCols || !slices.Contains(e.pills(), "stats") {
 		t.Fatalf("stats off at startup; screen:\n%s", e.screen())
 	}
 	if strings.Contains(e.content()[0], "PORTS") {
@@ -247,8 +248,8 @@ func TestContainersSavedOrderAtStartup(t *testing.T) {
 	writeStateFile(t, path, `{"version":1,"containers":{"stats":false,"sort":"cpu"}}`)
 	f, _ := sample()
 	e, _ := startSaved(t, f, 220, 12, path) // wide enough for the o hint
-	if h := e.header(); !strings.Contains(h, "[stats]") || !strings.Contains(h, "[sort cpu]") {
-		t.Errorf("header %q, want the stats and sort cpu indicators", h)
+	if p := e.pills(); !slices.Contains(p, "stats") || !slices.Contains(p, "sort cpu") {
+		t.Errorf("pills %q, want the stats and sort cpu indicators", p)
 	}
 	if ft := e.footer(); !strings.Contains(ft, "sort mem") {
 		t.Errorf("footer %q, want the o hint to read sort mem", ft)
@@ -291,12 +292,12 @@ func TestImagesModeRemembered(t *testing.T) {
 	e.quitSaved(saver)
 
 	e2, _ := startSaved(t, f, 100, 15, path)
-	if !strings.Contains(e2.header(), "[running]") {
-		t.Errorf("the images mode changed the containers mode: %q", e2.header())
+	if !slices.Contains(e2.pills(), "running") {
+		t.Errorf("the images mode changed the containers mode: %q", e2.pills())
 	}
 	e2.command("images")
-	if n := strings.Count(e2.screen(), "<none>:<none>"); n != 3 || !strings.Contains(e2.header(), "[all]") {
-		t.Errorf("images view after a restart: %d dangling rows, header %q; want 3 and all", n, e2.header())
+	if n := strings.Count(e2.screen(), "<none>:<none>"); n != 3 || !slices.Contains(e2.pills(), "all") {
+		t.Errorf("images view after a restart: %d dangling rows, pills %q; want 3 and all", n, e2.pills())
 	}
 }
 
@@ -308,14 +309,14 @@ func TestImagesReopenKeepsMode(t *testing.T) {
 	e.command("images")
 	e.press("a")
 	e.press("3")
-	e.until("volumes shown", func() bool { return strings.HasPrefix(e.header(), "drydock > volumes") })
+	e.until("volumes shown", func() bool { return strings.HasPrefix(e.location(), "drydock > volumes") })
 	e.press("2")
-	e.until("images shown", func() bool { return strings.HasPrefix(e.header(), "drydock > images") })
+	e.until("images shown", func() bool { return strings.HasPrefix(e.location(), "drydock > images") })
 	if len(e.images) < 2 {
 		t.Fatal("the images view was not rebuilt")
 	}
-	if n := strings.Count(e.screen(), "<none>:<none>"); n != 3 || !strings.Contains(e.header(), "[all]") {
-		t.Errorf("reopened images view: %d dangling rows, header %q; want 3 and all", n, e.header())
+	if n := strings.Count(e.screen(), "<none>:<none>"); n != 3 || !slices.Contains(e.pills(), "all") {
+		t.Errorf("reopened images view: %d dangling rows, pills %q; want 3 and all", n, e.pills())
 	}
 }
 
@@ -325,8 +326,8 @@ func TestImagesStartInSavedMode(t *testing.T) {
 	writeStateFile(t, path, `{"version":1,"images":{"all":true}}`)
 	e, _ := startSaved(t, imageSample(), 100, 15, path) // 15 lines: room for all 8 image rows inside the frame
 	e.command("images")
-	if n := strings.Count(e.screen(), "<none>:<none>"); n != 3 || !strings.Contains(e.header(), "[all]") {
-		t.Errorf("images view: %d dangling rows, header %q; want 3 and all", n, e.header())
+	if n := strings.Count(e.screen(), "<none>:<none>"); n != 3 || !slices.Contains(e.pills(), "all") {
+		t.Errorf("images view: %d dangling rows, pills %q; want 3 and all", n, e.pills())
 	}
 }
 
@@ -387,7 +388,7 @@ func TestFailedSaveReadOnlyDirectory(t *testing.T) {
 	e, _ := startSaved(t, f, 120, 12, path)
 	e.press("t")
 	e.waitStatus("settings not saved")
-	if !e.root().statsCols || !strings.Contains(e.header(), "[stats]") {
+	if !e.root().statsCols || !slices.Contains(e.pills(), "stats") {
 		t.Errorf("stats did not toggle; screen:\n%s", e.screen())
 	}
 	noStateFile(t, path)
@@ -403,7 +404,7 @@ func TestFailedSaveWarnsOnce(t *testing.T) {
 	block(t, path)
 	e.press("t")
 	e.waitStatus("settings not saved")
-	if !e.root().statsCols || !strings.Contains(e.header(), "[stats]") {
+	if !e.root().statsCols || !slices.Contains(e.pills(), "stats") {
 		t.Errorf("stats did not toggle; screen:\n%s", e.screen())
 	}
 	// The reason is checked on the full message in
@@ -418,8 +419,8 @@ func TestFailedSaveWarnsOnce(t *testing.T) {
 	if s := e.statusLine(); !strings.Contains(s, "marker") {
 		t.Errorf("status %q after a second failed save, want no new warning", s)
 	}
-	if !strings.Contains(e.header(), "[sort cpu]") {
-		t.Errorf("header %q, want the sort to change", e.header())
+	if !slices.Contains(e.pills(), "sort cpu") {
+		t.Errorf("pills %q, want the sort to change", e.pills())
 	}
 	// Deterministic check of what a further failed save reports.
 	if msg := e.saveNow(); msg != nil {
@@ -452,8 +453,8 @@ func TestSaveSucceedsAfterFailure(t *testing.T) {
 	if msg := e.saveNow(); msg != nil {
 		t.Errorf("a failure after a success reported %+v, want nothing", msg)
 	}
-	if !strings.Contains(e.header(), "[sort cpu]") {
-		t.Errorf("header %q, want the sort to change", e.header())
+	if !slices.Contains(e.pills(), "sort cpu") {
+		t.Errorf("pills %q, want the sort to change", e.pills())
 	}
 }
 

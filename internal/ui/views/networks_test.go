@@ -21,6 +21,9 @@ import (
 	"github.com/alexnakagama/drydock/internal/ui/components"
 )
 
+// networksView reports its window for the frame's scrollbar.
+var _ ui.Windower = (*networksView)(nil)
+
 // netCreated is the creation time of the sample networks, fixed so that
 // inspection output is stable.
 var netCreated = time.Date(2026, time.November, 20, 10, 0, 0, 0, time.UTC)
@@ -88,7 +91,7 @@ func networksEnv(t *testing.T, f *dockerfake.Service, width, height int) *env {
 	t.Helper()
 	e := newEnv(t, f, width, height)
 	e.command("networks")
-	if !strings.HasPrefix(e.header(), "drydock > networks") {
+	if !strings.HasPrefix(e.location(), "drydock > networks") {
 		t.Fatalf("networks view not shown; screen:\n%s", e.screen())
 	}
 	return e
@@ -322,8 +325,8 @@ func TestInspectNetwork(t *testing.T) {
 	if raw := e.m.View().Content; !strings.Contains(raw, components.Styles.JSONKey.Render(`"Name"`)) {
 		t.Errorf("network inspection not colored:\n%q", raw)
 	}
-	if h := e.header(); !strings.HasPrefix(h, "drydock > networks > myapp_default > inspect") {
-		t.Errorf("header %q", h)
+	if h := e.location(); !strings.HasPrefix(h, "drydock > networks > myapp_default > inspect") {
+		t.Errorf("location %q", h)
 	}
 	checkGolden(t, "inspect_network_80x14.golden", e.screen())
 	id, _ := f.NetworkID("myapp_default")
@@ -331,8 +334,8 @@ func TestInspectNetwork(t *testing.T) {
 		t.Errorf("NetworkInspect calls %v, want one by ID %s", calls, id)
 	}
 	e.press("esc")
-	if h := e.header(); !strings.HasPrefix(h, "drydock > networks") || strings.Contains(h, "inspect") {
-		t.Errorf("header after esc %q", h)
+	if h := e.location(); !strings.HasPrefix(h, "drydock > networks") || strings.Contains(h, "inspect") {
+		t.Errorf("location after esc %q", h)
 	}
 }
 
@@ -716,17 +719,17 @@ func TestNetworkDrillDownToContainers(t *testing.T) {
 	e := networksEnv(t, f, 100, 20)
 	e.selectNetwork("myapp_default")
 	e.press("enter")
-	e.until("drill-down", func() bool { return strings.Contains(e.header(), "myapp_default > containers") })
+	e.until("drill-down", func() bool { return strings.Contains(e.location(), "myapp_default > containers") })
 	// The drill-down starts in all mode, so the exited db is listed too.
-	if h := e.header(); !strings.HasPrefix(h, "drydock > networks > myapp_default > containers [all]") {
-		t.Fatalf("header %q", h)
+	if l, p := e.location(), e.pills(); l != "drydock > networks > myapp_default > containers" || !slices.Contains(p, "all") {
+		t.Fatalf("location %q, pills %q", l, p)
 	}
 	if e.rowOf("web") == "" || e.rowOf("db") == "" || e.rowOf("job") != "" || e.rowOf("other") != "" {
 		t.Errorf("drill-down lists the wrong containers:\n%s", e.screen())
 	}
 	e.press("esc")
-	if h := e.header(); !strings.HasPrefix(h, "drydock > networks") || strings.Contains(h, "containers") {
-		t.Errorf("header after esc %q", h)
+	if h := e.location(); !strings.HasPrefix(h, "drydock > networks") || strings.Contains(h, "containers") {
+		t.Errorf("location after esc %q", h)
 	}
 	if n, _ := e.networksView().selected(); n.Name != "myapp_default" {
 		t.Errorf("selection after esc %q", n.Name)
@@ -739,7 +742,7 @@ func TestNetworkDrillDownPruneScope(t *testing.T) {
 	e := networksEnv(t, f, 100, 24)
 	e.selectNetwork("myapp_default")
 	e.press("enter")
-	e.until("drill-down", func() bool { return strings.Contains(e.header(), "myapp_default > containers") })
+	e.until("drill-down", func() bool { return strings.Contains(e.location(), "myapp_default > containers") })
 	e.openPrune()
 	if got, want := e.pruneListed(), []string{"db exited"}; !slices.Equal(got, want) {
 		t.Errorf("listed %v, want %v", got, want)
@@ -766,7 +769,7 @@ func TestNetworkDrillDownListsCreatedContainer(t *testing.T) {
 	e := networksEnv(t, f, 100, 20)
 	e.selectNetwork("old-net")
 	e.press("enter")
-	e.until("drill-down", func() bool { return strings.Contains(e.header(), "old-net > containers") })
+	e.until("drill-down", func() bool { return strings.Contains(e.location(), "old-net > containers") })
 	if e.rowOf("fresh") == "" || e.rowOf("web") != "" || e.rowOf("db") != "" {
 		t.Errorf("drill-down lists the wrong containers:\n%s", e.screen())
 	}
@@ -790,7 +793,7 @@ func TestNetworkDrillDownRecreatedNetwork(t *testing.T) {
 	e := networksEnv(t, f, 100, 20)
 	e.selectNetwork("app")
 	e.press("enter")
-	e.until("drill-down", func() bool { return strings.Contains(e.header(), "app > containers") })
+	e.until("drill-down", func() bool { return strings.Contains(e.location(), "app > containers") })
 	e.until("empty drill-down", func() bool { return strings.Contains(e.screen(), "No containers are attached to app.") })
 	if e.rowOf("stale") != "" {
 		t.Errorf("container of the removed network listed:\n%s", e.screen())
@@ -806,7 +809,7 @@ func TestNetworkDrillDownFollowsStatsSetting(t *testing.T) {
 	e.waitStreams(0)
 	e.selectNetwork("myapp_default")
 	e.press("enter")
-	e.until("drill-down", func() bool { return strings.Contains(e.header(), "myapp_default > containers") })
+	e.until("drill-down", func() bool { return strings.Contains(e.location(), "myapp_default > containers") })
 	if got := e.headerTitles(); !slices.Contains(got, "CPU") || !slices.Contains(got, "MEM") {
 		t.Errorf("drill-down columns %q, want CPU and MEM", got)
 	}
@@ -846,8 +849,8 @@ func TestNetworkDrillDownHostileName(t *testing.T) {
 
 	e.selectNetwork(hostile)
 	e.press("enter")
-	e.until("drill-down", func() bool { return strings.Contains(e.header(), " > containers") })
-	if h, want := e.header(), "drydock > networks > "+networkName(network.Summary{Name: hostile})+" > containers"; !strings.HasPrefix(h, want) {
+	e.until("drill-down", func() bool { return strings.Contains(e.location(), " > containers") })
+	if h, want := e.location(), "drydock > networks > "+networkName(network.Summary{Name: hostile})+" > containers"; !strings.HasPrefix(h, want) {
 		t.Errorf("header %q, want prefix %q", h, want)
 	}
 	if e.rowOf("fresh") == "" {

@@ -1,4 +1,4 @@
- drydock > containers [all] [stats] [sort cpu]                                          ● connected 
+ drydock > containers  all   stats   sort cpu                                           ● connected 
   1 containers (4)   2 images (0)   3 volumes (0)   4 projects (0)   5 networks (3)             2/4 
   NAME                IMAGE                 STATUS                        CPU  MEM                  
   web                 nginx:1.27            ● Up 5 minutes            1600.0%  999.9MiB / 15.52GiB  

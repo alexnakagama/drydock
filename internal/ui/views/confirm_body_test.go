@@ -3,6 +3,7 @@ package views
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"testing"
 
@@ -178,7 +179,7 @@ func TestConfirmBodiesIndentItems(t *testing.T) {
 		names := append([]string{"web", "old", "tmp", "fresh"}, many...)
 		e := newEnv(t, f, 100, 40)
 		e.press("a") // list stopped containers too
-		e.until("all containers listed", func() bool { return strings.Contains(e.header(), "[all]") })
+		e.until("all containers listed", func() bool { return slices.Contains(e.pills(), "all") })
 
 		e.selectRow("web")
 		checkConfirmBody(t, "delete", e.openConfirmBody("Delete container web?", "d"), names, 0, 0)

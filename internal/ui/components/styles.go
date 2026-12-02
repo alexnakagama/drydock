@@ -64,12 +64,14 @@ type StyleSet struct {
 
 	// Header and footer.
 	// Every style drawn inside the header line carries the bar background,
-	// because each styled span ends with a full attribute reset.
+	// because each styled span ends with a full attribute reset, except
+	// HeaderPill: a mode pill is the one span drawn on its own background.
 	Header       lipgloss.Style
 	HeaderBar    lipgloss.Style // the header line's background, alone
 	Breadcrumb   lipgloss.Style
-	Crumb        lipgloss.Style // the last (current) breadcrumb segment
-	Indicator    lipgloss.Style
+	Crumb        lipgloss.Style // the brand mark and the last (current) breadcrumb segment
+	Indicator    lipgloss.Style // the active context's label
+	HeaderPill   lipgloss.Style // a mode indicator: padded by one cell on the keycap background, so it stays apart without color
 	Connected    lipgloss.Style
 	Connecting   lipgloss.Style
 	Disconnected lipgloss.Style
@@ -82,6 +84,7 @@ type StyleSet struct {
 	Rule          lipgloss.Style
 	FrameBorder   lipgloss.Style // the content frame's edges and sides
 	FrameTitle    lipgloss.Style // the top view's title in the frame's top edge
+	ScrollThumb   lipgloss.Style // the scrollbar thumb on the frame's right side; its ┃ glyph shows without color
 	Position      lipgloss.Style
 
 	// Status area (the footer line's left part).
@@ -142,6 +145,7 @@ func NewStyles(dark bool) StyleSet {
 		Breadcrumb:   lipgloss.NewStyle().Foreground(p.muted).Background(p.bar),
 		Crumb:        lipgloss.NewStyle().Bold(true).Foreground(p.accent).Background(p.bar),
 		Indicator:    lipgloss.NewStyle().Foreground(p.warn).Background(p.bar),
+		HeaderPill:   lipgloss.NewStyle().Foreground(p.warn).Background(p.keycap).Padding(0, 1),
 		Connected:    lipgloss.NewStyle().Foreground(p.success).Background(p.bar),
 		Connecting:   lipgloss.NewStyle().Foreground(p.warn).Background(p.bar),
 		Disconnected: lipgloss.NewStyle().Bold(true).Foreground(p.error).Background(p.bar),
@@ -153,6 +157,7 @@ func NewStyles(dark bool) StyleSet {
 		Rule:          lipgloss.NewStyle().Foreground(p.muted),
 		FrameBorder:   lipgloss.NewStyle().Foreground(p.muted),
 		FrameTitle:    lipgloss.NewStyle().Bold(true).Foreground(p.accent),
+		ScrollThumb:   lipgloss.NewStyle().Foreground(p.accent),
 		Position:      lipgloss.NewStyle().Foreground(p.muted),
 
 		StatusSuccess:  lipgloss.NewStyle().Foreground(p.success),

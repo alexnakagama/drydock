@@ -112,6 +112,7 @@ func (v *listView) Indicators() []string {
 // detailView is a pushed view with no input of its own.
 type detailView struct {
 	crumbs []string
+	inds   []string // its indicators
 	closed int
 	w, h   int
 }
@@ -121,7 +122,7 @@ func (v *detailView) Update(tea.Msg) tea.Cmd { return nil }
 func (v *detailView) View() string           { return "detail" }
 func (v *detailView) SetSize(w, h int)       { v.w, v.h = w, h }
 func (v *detailView) Crumbs() []string       { return v.crumbs }
-func (v *detailView) Indicators() []string   { return nil }
+func (v *detailView) Indicators() []string   { return v.inds }
 func (v *detailView) KeyHelp() []key.Binding { return nil }
 func (v *detailView) InputFocused() bool     { return false }
 func (v *detailView) Back() bool             { return false }
@@ -272,8 +273,28 @@ func (h *harness) typeText(s string) {
 
 func (h *harness) screen() string { return ansi.Strip(h.m.render()) }
 
+// header returns the header line as plain text. Checks of the location
+// use location and checks of the mode indicators use pills, which read
+// them wherever they are drawn; header is for the line itself (the
+// context, the connection state, how it fits).
 func (h *harness) header() string {
 	return strings.TrimSpace(strings.SplitN(h.screen(), "\n", 2)[0])
+}
+
+// location returns the breadcrumb the screen shows, from the header or,
+// while the header shows only the brand mark, from the frame title (see
+// uitest.Location), such as `drydock > containers > web > logs`.
+func (h *harness) location() string { return uitest.Location(h.screen()) }
+
+// pills returns the top view's mode indicators the header shows, in order
+// and without brackets or padding (see uitest.Pills).
+func (h *harness) pills() []string {
+	h.t.Helper()
+	if st := components.Styles; st.HeaderPill.GetBackground() == st.HeaderBar.GetBackground() {
+		h.t.Fatal("HeaderPill is on the bar's background: pills could not be told apart, so no pill would be found")
+	}
+	header, _, _ := strings.Cut(h.m.render(), "\n")
+	return uitest.Pills(header, components.Styles.HeaderBar.Render(" "))
 }
 
 // statusLine returns the footer line's status area: its left part, with
@@ -409,8 +430,8 @@ func TestGoldenRootViewNarrow(t *testing.T) {
 
 func TestLayoutStartsOnContainers(t *testing.T) {
 	h := newHarness(t)
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > containers") {
-		t.Errorf("header %q, want breadcrumb drydock > containers", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > containers") {
+		t.Errorf("location %q, want breadcrumb drydock > containers", hd)
 	}
 	lines := strings.Split(h.screen(), "\n")
 	footer := lines[len(lines)-1]
@@ -463,7 +484,7 @@ func TestContextIndicator(t *testing.T) {
 	t.Run("named context", func(t *testing.T) {
 		h := newHarnessAt(t, "containers", WithContext("colima"))
 		h.update(store.ConnectionMsg{State: store.StateConnected})
-		want := " drydock > containers" + strings.Repeat(" ", 56) + "ctx:colima ● connected "
+		want := " drydock" + strings.Repeat(" ", 69) + "ctx:colima ● connected "
 		if got := h.headerAt(100); got != want {
 			t.Errorf("header %q, want %q", got, want)
 		}
@@ -473,7 +494,7 @@ func TestContextIndicator(t *testing.T) {
 		for _, name := range []string{"", "default"} {
 			h := newHarnessAt(t, "containers", WithContext(name))
 			h.update(store.ConnectionMsg{State: store.StateConnected})
-			want := " drydock > containers" + strings.Repeat(" ", 67) + "● connected "
+			want := " drydock" + strings.Repeat(" ", 80) + "● connected "
 			if got := h.headerAt(100); got != want {
 				t.Errorf("WithContext(%q): header %q, want %q", name, got, want)
 			}
@@ -557,8 +578,10 @@ func sgrParams(s string) (string, bool) {
 }
 
 // TestHeaderBar checks that the header line is drawn on the bar background
-// across its full width, with no unstyled run, and that its text is what
-// it was before the bar.
+// across its full width, with no unstyled run and nothing off the bar but
+// the pills, and that it fits: framed, only the brand mark and the pill;
+// unframed (under minFrameWidth columns), the whole breadcrumb, the pill
+// dropped whole before the breadcrumb is cut.
 func TestHeaderBar(t *testing.T) {
 	bar, ok := sgrParams(components.Styles.HeaderBar.Render(" "))
 	if !ok || bar == "" {
@@ -568,15 +591,21 @@ func TestHeaderBar(t *testing.T) {
 	h.update(store.ConnectionMsg{State: store.StateConnected})
 	h.press("/")
 	h.typeText("w")
-	h.press("enter") // a filter indicator: [/w]
+	h.press("enter") // a filter pill: /w
 	for _, tc := range []struct {
 		width int
 		want  string
 	}{
-		{100, " drydock > containers [/w]" + strings.Repeat(" ", 62) + "● connected "},
-		{36, " drydock > containers […● connected "}, // cut inside the indicator
-		{20, " drydock > contai…● "},                 // compact indicator, breadcrumb cut
-		{3, "…● "},                                   // as before the bar: no room for any breadcrumb
+		{100, " drydock  /w " + strings.Repeat(" ", 75) + "● connected "},
+		{minFrameWidth, " drydock  /w " + strings.Repeat(" ", 15) + "● connected "},
+		// Unframed: the breadcrumb (21 cells) and the pill (5) fill the
+		// gap the connection state leaves (width - 12).
+		{39, " drydock > containers  /w  ● connected "},
+		{38, " drydock > containers  /w ● connected "},
+		// One cell short: the pill is dropped whole, not cut.
+		{37, " drydock > containers    ● connected "},
+		{20, " drydock > contai…● "}, // compact indicator, breadcrumb cut
+		{3, "…● "},                   // no room for any breadcrumb
 		{1, "●"},
 	} {
 		h.update(tea.WindowSizeMsg{Width: tc.width, Height: 30})
@@ -591,22 +620,91 @@ func TestHeaderBar(t *testing.T) {
 	}
 }
 
-// checkOnBar fails the test if any run of the rendered header line, between
-// the full resets each styled span ends with, does not set the header bar
-// background itself.
+// checkOnBar fails the test with every complaint barErrors has about the
+// rendered header line.
 func checkOnBar(t *testing.T, line string, width int) {
+	t.Helper()
+	for _, e := range barErrors(t, line) {
+		t.Errorf("width %d: %s", width, e)
+	}
+}
+
+// barErrors checks the header bar invariant on a rendered header line: each
+// run between the full resets each styled span ends with either sets the
+// header bar background itself or belongs to a whole HeaderPill (the runs
+// HeaderPill renders, in order), and each pill follows a space on the bar,
+// not the breadcrumb or another pill right away. It returns a complaint
+// per break.
+func barErrors(t *testing.T, line string) []string {
 	t.Helper()
 	bar, ok := sgrParams(components.Styles.HeaderBar.Render(" "))
 	if !ok || bar == "" {
 		t.Fatalf("HeaderBar renders no SGR sequence: %q", components.Styles.HeaderBar.Render(" "))
 	}
-	for i, seg := range strings.Split(line, "\x1b[m") {
-		if seg == "" {
+	// The SGR parameters of a pill's runs, in order: its padding and its
+	// text.
+	var pill []string
+	for _, seg := range strings.Split(components.Styles.HeaderPill.Render("x"), ansi.ResetStyle) {
+		if params, ok := sgrParams(seg); ok {
+			pill = append(pill, params)
+		}
+	}
+	if len(pill) == 0 || slices.Contains(pill, bar) {
+		t.Fatalf("HeaderPill renders no SGR sequence of its own: %q", components.Styles.HeaderPill.Render("x"))
+	}
+	var runs []string
+	for _, seg := range strings.Split(line, ansi.ResetStyle) {
+		if seg != "" {
+			runs = append(runs, seg)
+		}
+	}
+	var errs []string
+	afterBarSpace := false // the previous run is on the bar and ends with a space
+	for i := 0; i < len(runs); i++ {
+		params, ok := sgrParams(runs[i])
+		if ok && strings.Contains(";"+params+";", ";"+bar+";") {
+			afterBarSpace = strings.HasSuffix(ansi.Strip(runs[i]), " ")
 			continue
 		}
-		params, ok := sgrParams(seg)
-		if !ok || !strings.Contains(";"+params+";", ";"+bar+";") {
-			t.Errorf("width %d: header segment %d %q is not on the bar background (%s)", width, i, seg, bar)
+		if !ok || params != pill[0] || i+len(pill) > len(runs) {
+			errs = append(errs, fmt.Sprintf("run %d %q is neither on the bar background (%s) nor a pill", i, runs[i], bar))
+			afterBarSpace = false
+			continue
+		}
+		for j, want := range pill {
+			if got, _ := sgrParams(runs[i+j]); got != want {
+				errs = append(errs, fmt.Sprintf("run %d %q breaks the pill starting at run %d", i+j, runs[i+j], i))
+			}
+		}
+		if !afterBarSpace {
+			errs = append(errs, fmt.Sprintf("pill at run %d %q does not follow a space on the bar", i, runs[i]))
+		}
+		i += len(pill) - 1
+		afterBarSpace = false
+	}
+	return errs
+}
+
+// The header bar invariant holds for a header with pills, and still
+// catches a run on another background, an unstyled run and a pill glued to
+// what comes before it.
+func TestBarErrors(t *testing.T) {
+	st := components.Styles
+	sp := st.HeaderBar.Render(" ")
+	brand := st.Crumb.Render("drydock")
+	pills := sp + st.HeaderPill.Render("all") + sp + st.HeaderPill.Render("sort mem")
+	if errs := barErrors(t, sp+brand+pills+st.HeaderBar.Render("   ")); len(errs) != 0 {
+		t.Errorf("a header with pills breaks the invariant: %q", errs)
+	}
+	for name, line := range map[string]string{
+		"keycap":           sp + brand + sp + st.FooterKey.Render("q"),
+		"unstyled gap":     sp + brand + " " + st.HeaderPill.Render("all"),
+		"off-bar padding":  sp + brand + pills + st.Position.Render("  "),
+		"pill after crumb": sp + brand + st.HeaderPill.Render("all"),
+		"pill after pill":  sp + brand + pills + st.HeaderPill.Render("stats"),
+	} {
+		if errs := barErrors(t, line); len(errs) == 0 {
+			t.Errorf("%s: barErrors(%q) found nothing", name, line)
 		}
 	}
 }
@@ -864,32 +962,51 @@ func TestFrameTitleListView(t *testing.T) {
 	}
 }
 
-// Spec "Detail view": the title is the top view's own crumbs.
+// Spec "Detail view": the title is the breadcrumb of every view on the
+// stack, without its drydock segment.
 func TestFrameTitleDetailView(t *testing.T) {
 	h := newHarness(t)
 	h.press("j", "l") // web's logs
-	if top := h.frameTopLine(); !strings.HasPrefix(top, "╭─ web > logs ──") || !strings.HasSuffix(top, "───╮") {
-		t.Errorf("top edge %q, want the title web > logs and no position", top)
+	if top := h.frameTopLine(); !strings.HasPrefix(top, "╭─ containers > web > logs ──") || !strings.HasSuffix(top, "───╮") {
+		t.Errorf("top edge %q, want the title containers > web > logs and no position", top)
+	}
+	if got, want := h.location(), "drydock > containers > web > logs"; got != want {
+		t.Errorf("location %q, want %q", got, want)
+	}
+}
+
+// Spec "Drill-down from another resource": the title starts at the root
+// resource the drill-down was opened from.
+func TestFrameTitleDrillDown(t *testing.T) {
+	h := newHarnessAt(t, "images")
+	h.loaded()
+	h.send(Push(&detailView{crumbs: []string{"nginx:1.27", "containers"}}))
+	if top := h.frameTopLine(); !strings.HasPrefix(top, "╭─ images > nginx:1.27 > containers ──") {
+		t.Errorf("top edge %q, want the title images > nginx:1.27 > containers", top)
 	}
 }
 
 // The title is cleaned and each crumb shortened, as in the header.
 func TestFrameTitleCleansCrumbs(t *testing.T) {
 	h := newHarness(t)
+	h.update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	h.send(Push(&detailView{crumbs: []string{"evil\x1b[31mred\nname" + strings.Repeat("x", 60), "logs"}}))
 	raw := strings.Split(h.m.render(), "\n")[2]
 	if strings.Contains(raw, "\x1b[31m") || strings.Contains(raw, "\n") {
 		t.Errorf("top edge %q carries the crumb's control sequences", raw)
 	}
-	top := h.frameTopLine()
-	title := strings.TrimPrefix(top, "╭─ ")
-	title = title[:strings.Index(title, " > logs")]
-	if w := ansi.StringWidth(title); w != 40 || !strings.HasSuffix(title, "…") {
-		t.Errorf("crumb %q is %d cells, want it shortened to 40", title, w)
+	title, ok := uitest.FrameTitle(h.frameTopLine())
+	crumb, rest, cut := strings.Cut(strings.TrimPrefix(title, "containers > "), " > ")
+	if !ok || !cut || rest != "logs" {
+		t.Fatalf("frame title %q, want containers > <crumb> > logs", title)
+	}
+	if w := ansi.StringWidth(crumb); w != maxCrumbWidth || !strings.HasSuffix(crumb, "…") {
+		t.Errorf("crumb %q is %d cells, want it shortened to %d", crumb, w, maxCrumbWidth)
 	}
 }
 
-// Spec "Position wins over the title".
+// Spec "Position wins over the title": the position is shown in full, and
+// the title gives way from the front, then is cut at its end.
 func TestFramePositionWinsOverTitle(t *testing.T) {
 	h := newHarness(t)
 	h.loaded()
@@ -899,11 +1016,136 @@ func TestFramePositionWinsOverTitle(t *testing.T) {
 	if !strings.HasSuffix(top, " 0/0 ─╮") {
 		t.Errorf("top edge %q lacks the full position", top)
 	}
-	if !strings.HasPrefix(top, "╭─ a-very-long-project-name-") || !strings.Contains(top, "… ─") {
-		t.Errorf("top edge %q, want the title shortened with an ellipsis", top)
+	if !strings.HasPrefix(top, "╭─ … > a-very-long-") || !strings.Contains(top, "… ─") {
+		t.Errorf("top edge %q, want the title shortened from the front, then with an ellipsis", top)
 	}
 	if w := ansi.StringWidth(top); w != minFrameWidth {
 		t.Errorf("top edge is %d cells", w)
+	}
+}
+
+func TestFitTitle(t *testing.T) {
+	path := []string{"containers", "web", "logs"}
+	full := "containers > web > logs" // 23 cells
+	for _, tc := range []struct {
+		name string
+		segs []string
+		room int
+		want string
+	}{
+		{"fits", path, 60, full},
+		{"just fits", path, 23, full},
+		// Spec "Leading segments give way first".
+		{"one cell short", path, 22, "… > web > logs"},
+		{"only the last two", path, 14, "… > web > logs"},
+		{"only the last", path, 13, "… > logs"},
+		{"the last just fits", path, 8, "… > logs"},
+		// Spec "Last segment shortened": EdgeLine cuts what is left, as
+		// long as the last segment keeps 2 cells after `… > `; otherwise
+		// the last segment alone is cut.
+		{"not even the last", path, 7, "… > logs"},
+		{"two cells for the last", path, 6, "… > logs"},
+		{"one cell for the last", path, 5, "logs"},
+		{"no room", path, 0, "logs"},
+		{"one segment fits", []string{"containers"}, 10, "containers"},
+		{"one segment too wide", []string{"containers"}, 5, "containers"},
+		{"two segments", []string{"web", "logs"}, 7, "… > logs"},
+		{"two segments, last cut alone", []string{"web", "logs"}, 3, "logs"},
+		{"no segment", nil, 10, ""},
+		// Widths are cells, not bytes.
+		{"wide runes", []string{"日本語", "ログ"}, 13, "日本語 > ログ"},
+		{"wide runes, front shortened", []string{"日本語", "ログ"}, 12, "… > ログ"},
+	} {
+		if got := fitTitle(tc.segs, tc.room); got != tc.want {
+			t.Errorf("%s: fitTitle(%q, %d) = %q, want %q", tc.name, tc.segs, tc.room, got, tc.want)
+		}
+	}
+}
+
+// Spec "Frame title shortening", at every width: the position is always
+// shown in full, the title is the whole path when it fits, then `… > ` and
+// as many trailing segments as fit, then `… > ` and the last segment cut
+// with an ellipsis, and is left out with fewer than 2 cells for it.
+func TestFrameTitleShortening(t *testing.T) {
+	segs := []string{"containers", "web", "logs"}
+	const pos = "1-8/40 · 20%"
+	candidates := []string{"containers > web > logs", "… > web > logs", "… > logs"}
+	seen := map[string]bool{}
+	for w := ansi.StringWidth(pos) + 6; w <= 60; w++ {
+		top := ansi.Strip(framePathTop(w, segs, pos))
+		if n := ansi.StringWidth(top); n != w {
+			t.Fatalf("width %d: top edge %q is %d cells", w, top, n)
+		}
+		if !strings.HasSuffix(top, " "+pos+" ─╮") {
+			t.Errorf("width %d: top edge %q lacks the full position", w, top)
+		}
+		room := components.EdgeTitleRoom(w, pos, false)
+		title, _ := uitest.FrameTitle(top)
+		step := ""
+		for _, c := range candidates {
+			if ansi.StringWidth(c) <= room {
+				step = c
+				break
+			}
+		}
+		// Below the last candidate, `… > logs` is cut while logs keeps 2
+		// cells after `… > `, and logs alone is shown (cut if need be)
+		// below that.
+		whole := candidates[len(candidates)-1]
+		if room < ansi.StringWidth("… > ")+components.EdgeMinTitle {
+			whole = "logs"
+			if step == "" && room >= ansi.StringWidth(whole) {
+				step = whole
+			}
+		}
+		switch {
+		case step != "":
+			if title != step {
+				t.Errorf("width %d (room %d): title %q, want %q", w, room, title, step)
+			}
+		case room >= components.EdgeMinTitle:
+			step = "cut " + whole
+			if !strings.HasSuffix(title, "…") || ansi.StringWidth(title) != room ||
+				!strings.HasPrefix(whole, strings.TrimSuffix(title, "…")) {
+				t.Errorf("width %d (room %d): title %q, want %s cut to %d cells", w, room, title, whole, room)
+			}
+		default:
+			step = "none"
+			if title != "" {
+				t.Errorf("width %d (room %d): title %q, want none", w, room, title)
+			}
+		}
+		seen[step] = true
+	}
+	// The sweep goes through every step.
+	for _, step := range append(candidates, "cut … > logs", "logs", "cut logs", "none") {
+		if !seen[step] {
+			t.Errorf("no width shows the step %q", step)
+		}
+	}
+}
+
+// The model's frame title is the stack's path, shortened from the front to
+// the room its position leaves, at every framed width.
+func TestFrameTitleShorteningOnScreen(t *testing.T) {
+	h := newHarness(t)
+	h.loaded()
+	v := &scrollView{detailView: detailView{crumbs: []string{"web", "logs"}}, first: 1, last: 8, total: 40, ok: true}
+	h.send(Push(v))
+	const pos = "1-8/40 · 20%"
+	var shortened bool
+	for w := minFrameWidth; w <= 100; w++ {
+		h.update(tea.WindowSizeMsg{Width: w, Height: 30})
+		top := h.frameTopLine()
+		if want := ansi.Strip(framePathTop(w, []string{"containers", "web", "logs"}, pos)); top != want {
+			t.Errorf("width %d: top edge %q, want %q", w, top, want)
+		}
+		if title, _ := uitest.FrameTitle(top); title == "… > web > logs" {
+			shortened = true
+		}
+	}
+	if !shortened {
+		t.Error("no framed width shortens the title from the front")
 	}
 }
 
@@ -954,8 +1196,8 @@ func TestResizePreservesSelectionAndFilter(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(h.header(), "[/w]") {
-		t.Errorf("header %q does not show the active filter", h.header())
+	if !slices.Contains(h.pills(), "/w") {
+		t.Errorf("pills %q does not show the active filter", h.pills())
 	}
 }
 
@@ -981,8 +1223,8 @@ func TestDrillIntoLogsAndBack(t *testing.T) {
 	if !ok {
 		t.Fatalf("top view is %T after l, want the pushed detail view", h.top())
 	}
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > containers > web > logs") {
-		t.Errorf("header %q, want drydock > containers > web > logs", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > containers > web > logs") {
+		t.Errorf("location %q, want drydock > containers > web > logs", hd)
 	}
 	if want := 30 - baseChromeLines - 3; d.w != 98 || d.h != want { // tabs and the frame's edges and sides
 		t.Errorf("pushed view sized %dx%d, want 98x%d", d.w, d.h, want)
@@ -997,8 +1239,8 @@ func TestDrillIntoLogsAndBack(t *testing.T) {
 	if d.closed != 1 {
 		t.Errorf("popped view closed %d times, want 1", d.closed)
 	}
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > containers") || strings.Contains(hd, "logs") {
-		t.Errorf("header after pop %q", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > containers") || strings.Contains(hd, "logs") {
+		t.Errorf("location after pop %q", hd)
 	}
 }
 
@@ -1073,8 +1315,8 @@ func TestCommandReplacesStack(t *testing.T) {
 	if d.closed != 1 || h.containers().closed != 1 {
 		t.Errorf("replaced views closed: detail %d, containers %d; want 1 each", d.closed, h.containers().closed)
 	}
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > images") || strings.Contains(hd, "containers") {
-		t.Errorf("header %q, want drydock > images", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > images") || strings.Contains(hd, "containers") {
+		t.Errorf("location %q, want drydock > images", hd)
 	}
 	img := h.views["images"][0]
 	if img.table.Len() != 1 {
@@ -1106,8 +1348,8 @@ func TestCommandBar(t *testing.T) {
 			}
 			h.typeText(c.input)
 			h.press("enter")
-			if hd := h.header(); !strings.HasPrefix(hd, "drydock > "+c.want) {
-				t.Errorf("header %q, want drydock > %s", hd, c.want)
+			if hd := h.location(); !strings.HasPrefix(hd, "drydock > "+c.want) {
+				t.Errorf("location %q, want drydock > %s", hd, c.want)
 			}
 			if h.m.overlay != overlayNone {
 				t.Error("command bar still open")
@@ -1954,8 +2196,8 @@ func (h *harness) onlyView(name string) *listView {
 func TestNewWithAliasSetsActiveTab(t *testing.T) {
 	h := newHarnessAt(t, "im")
 	h.onlyView("images")
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > images") {
-		t.Errorf("header %q", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > images") {
+		t.Errorf("location %q", hd)
 	}
 }
 
@@ -1963,8 +2205,8 @@ func TestDigitSwitchesResource(t *testing.T) {
 	h := newHarness(t)
 	h.press("2")
 	h.onlyView("images")
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > images") {
-		t.Errorf("header %q, want drydock > images", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > images") {
+		t.Errorf("location %q, want drydock > images", hd)
 	}
 	if h.containers().closed != 1 {
 		t.Errorf("containers view closed %d times, want 1", h.containers().closed)
@@ -1973,13 +2215,13 @@ func TestDigitSwitchesResource(t *testing.T) {
 	h.onlyView("volumes")
 	h.press("4")
 	h.onlyView("projects")
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > projects") {
-		t.Errorf("header %q, want drydock > projects", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > projects") {
+		t.Errorf("location %q, want drydock > projects", hd)
 	}
 	h.press("5")
 	h.onlyView("networks")
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > networks") {
-		t.Errorf("header %q, want drydock > networks", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > networks") {
+		t.Errorf("location %q, want drydock > networks", hd)
 	}
 	h.press("1")
 	h.onlyView("containers")

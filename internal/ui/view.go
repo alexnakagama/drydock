@@ -38,8 +38,12 @@ type View interface {
 	// cleaned before rendering.
 	Crumbs() []string
 
-	// Indicators returns short state flags shown in the header next to the
-	// breadcrumb, for example "all" or the active filter.
+	// Indicators returns short state flags shown in the header as pills
+	// after the breadcrumb, most important first, for example "all" or the
+	// applied filter. The indicator of an applied filter or search starts
+	// with "/" (as in "/pos"), and no other does: when the header is short
+	// of room, pills are dropped from the last one, but that one only once
+	// it is the last pill left.
 	Indicators() []string
 
 	// KeyHelp returns the view's own key bindings, for the footer and the
@@ -79,6 +83,21 @@ type Scroller interface {
 	// ScrollPosition returns the 1-based first and last shown lines and the
 	// number of lines, or ok false while no line is shown.
 	ScrollPosition() (first, last, total int, ok bool)
+}
+
+// Windower is implemented by list views that can report which of their
+// listed rows are shown. first is 1-based; shown is 0 while nothing is listed,
+// and also when the list's area has no room for a row (first and listed are
+// then still set).
+// The root detects it with a type assertion, before Scroller, and uses it
+// only to draw the frame's scrollbar.
+type Windower interface {
+	// Window returns the 1-based index of the first shown row among the
+	// listed rows, how many rows are shown, and how many are listed (after
+	// any filter). It returns 0, 0, 0 while nothing is listed. The root
+	// draws no thumb when shown is 0 or at least listed, so a view with no
+	// window to report returns 0 shown rather than shown == listed.
+	Window() (first, shown, listed int)
 }
 
 // Marker is implemented by list views whose rows can be marked. The root

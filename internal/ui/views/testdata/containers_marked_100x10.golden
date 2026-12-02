@@ -1,4 +1,4 @@
- drydock > containers [running]                                                         ● connected 
+ drydock > containers  running                                                          ● connected 
   1 containers (4)   2 images (0)   3 volumes (0)   4 projects (0)   5 networks (3)  2/3 · 3 marked 
   NAME                IMAGE                     STATUS                    PORTS                     
  ✓db                  postgres:16               ● Up 2 hours              5432/tcp                  
