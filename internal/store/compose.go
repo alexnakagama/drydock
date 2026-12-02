@@ -124,7 +124,7 @@ func buildProjects(containers []container.Summary) (projects map[string][]contai
 }
 
 // summarizeProject classifies a project's containers, already sorted by
-// name then ID, and derives its running count, state and working dir.
+// name then ID, and derives its running count, state and working dir..
 func summarizeProject(name string, cs []container.Summary) Project {
 	p := Project{Name: name}
 	var stopped int // service containers that are exited, created or dead
