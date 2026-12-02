@@ -42,7 +42,7 @@ var containerColumns = []components.Column{
 	{Title: "NAME", Width: 18, Flex: true, Filter: true},
 	{Title: "IMAGE", Width: 24, Flex: true, Filter: true},
 	{Title: "STATUS", Width: 24}, // a state glyph, a space, then the status
-	{Title: "PORTS", Width: 24, Flex: true},
+	{Title: "PORTS", Width: 24, Flex: true, Muted: true},
 }
 
 // statsColumns replace PORTS with the live CPU and MEM columns while stats
@@ -55,8 +55,8 @@ var statsColumns = []components.Column{
 	{Title: "NAME", Width: 18, Flex: true, Filter: true},
 	{Title: "IMAGE", Width: 20, Flex: true, Filter: true},
 	{Title: "STATUS", Width: 24},
-	{Title: "CPU", Width: 7, Align: components.AlignRight},
-	{Title: "MEM", Width: 19, Flex: true, Meter: true},
+	{Title: "CPU", Width: 7, Align: components.AlignRight, MuteUnits: true},
+	{Title: "MEM", Width: 19, Flex: true, Meter: true, MuteUnits: true},
 }
 
 // composeColumnWidth is the minimum width of the Compose column (PROJECT or
@@ -74,15 +74,15 @@ var (
 		{Width: composeColumnWidth, Flex: true, Filter: true},
 		{Title: "IMAGE", Width: 18, Flex: true, Filter: true},
 		{Title: "STATUS", Width: 24},
-		{Title: "PORTS", Width: 18, Flex: true},
+		{Title: "PORTS", Width: 18, Flex: true, Muted: true},
 	}
 	composeStatsColumns = []components.Column{
 		{Title: "NAME", Width: 16, Flex: true, Filter: true},
 		{Width: composeColumnWidth, Flex: true, Filter: true},
 		{Title: "IMAGE", Width: 12, Flex: true, Filter: true},
 		{Title: "STATUS", Width: 24},
-		{Title: "CPU", Width: 7, Align: components.AlignRight},
-		{Title: "MEM", Width: 15, Flex: true, Meter: true},
+		{Title: "CPU", Width: 7, Align: components.AlignRight, MuteUnits: true},
+		{Title: "MEM", Width: 15, Flex: true, Meter: true, MuteUnits: true},
 	}
 )
 
@@ -962,7 +962,11 @@ func (v *containersView) refresh() {
 	case !v.snap.Loaded():
 		v.table.SetEmptyText("Loading containers…")
 	case !v.all && hidden > 0:
-		v.table.SetEmptyText(fmt.Sprintf("No running containers (%d stopped; press a to show all).", hidden))
+		v.table.SetEmptyHint(
+			fmt.Sprintf("No running containers (%d stopped; press ", hidden),
+			keys.Containers.ToggleAll.Help().Key,
+			" to show all).",
+		)
 	case !v.all && v.match == nil:
 		v.table.SetEmptyText("No running containers.")
 	default:

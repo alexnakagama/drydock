@@ -43,9 +43,9 @@ var (
 // the filter.
 var imageColumns = []components.Column{
 	{Title: "REPOSITORY:TAG", Width: 30, Flex: true, Filter: true},
-	{Title: "ID", Width: 12},
-	{Title: "SIZE", Width: 9, Align: components.AlignRight},
-	{Title: "CREATED", Width: 16},
+	{Title: "ID", Width: 12, Muted: true},
+	{Title: "SIZE", Width: 9, Align: components.AlignRight, MuteUnits: true},
+	{Title: "CREATED", Width: 16, Muted: true},
 	{Title: "IN USE", Width: 6, Align: components.AlignRight},
 }
 
@@ -313,7 +313,11 @@ func (v *imagesView) refresh() {
 	case !v.snap.Loaded():
 		v.table.SetEmptyText("Loading images…")
 	case !v.all && hidden > 0:
-		v.table.SetEmptyText(fmt.Sprintf("No tagged images (%d dangling; press a to show all).", hidden))
+		v.table.SetEmptyHint(
+			fmt.Sprintf("No tagged images (%d dangling; press ", hidden),
+			keys.Images.ToggleAll.Help().Key,
+			" to show all).",
+		)
 	default:
 		v.table.SetEmptyText("No images.")
 	}
