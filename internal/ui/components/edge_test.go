@@ -152,3 +152,35 @@ func TestEdgeKeysNeverCut(t *testing.T) {
 		}
 	}
 }
+
+// EdgeTitleRoom is the widest title EdgeLine shows whole, for plain and
+// pre-styled right texts, including ones EdgeLine shortens or leaves out.
+func TestEdgeTitleRoom(t *testing.T) {
+	st := Styles
+	for _, rc := range []struct {
+		text     string
+		rendered bool
+	}{
+		{"", false},
+		{"3/12", false},
+		{"14-20/80 · 25%", false},
+		{"1-20/2000 · 1% · a very long position", false},
+		{closeHint(), true},
+	} {
+		for w := 0; w <= 60; w++ {
+			// The widest title of x's that EdgeLine draws whole, between a
+			// space after the left corner's dash and a space before a dash.
+			widest := 0
+			for n := 1; n <= w; n++ {
+				title := strings.Repeat("x", n)
+				plain := ansi.Strip(EdgeLine(w, "╭", "╮", title, rc.text, rc.rendered, st.FrameBorder, st.FrameTitle))
+				if strings.HasPrefix(plain, "╭─ "+title+" ─") {
+					widest = n
+				}
+			}
+			if got := EdgeTitleRoom(w, rc.text, rc.rendered); got != widest {
+				t.Errorf("width %d, right %q: EdgeTitleRoom = %d, EdgeLine shows titles up to %d", w, ansi.Strip(rc.text), got, widest)
+			}
+		}
+	}
+}

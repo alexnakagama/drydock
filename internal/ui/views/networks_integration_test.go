@@ -159,7 +159,7 @@ func TestIntegrationNetworks(t *testing.T) {
 	// Wide enough for the network names and the outcome report.
 	e := newEnvOn(t, svc, nil, 200, 30)
 	e.command("networks")
-	if !strings.HasPrefix(e.header(), "drydock > networks") {
+	if !strings.HasPrefix(e.location(), "drydock > networks") {
 		t.Fatalf("networks view not shown; screen:\n%s", e.screen())
 	}
 

@@ -17,6 +17,7 @@ import (
 	"github.com/alexnakagama/drydock/internal/store"
 	"github.com/alexnakagama/drydock/internal/ui"
 	"github.com/alexnakagama/drydock/internal/ui/components"
+	"github.com/alexnakagama/drydock/internal/ui/uitest"
 )
 
 // containersView reports its window for the frame's scrollbar.
@@ -97,8 +98,8 @@ func TestContainersDefaultListsRunningSortedByName(t *testing.T) {
 	if want := []string{"db", "frozen", "web"}; !slices.Equal(names, want) {
 		t.Errorf("listed %v, want %v", names, want)
 	}
-	if !strings.Contains(e.header(), "drydock > containers [running]") {
-		t.Errorf("header = %q, want the running-only indicator", e.header())
+	if l, p := e.location(), e.pills(); l != "drydock > containers" || !uitest.HasPills(p, "running") {
+		t.Errorf("location %q, pills %q; want drydock > containers and the running-only indicator", l, p)
 	}
 	if row := e.rowOf("web"); !strings.Contains(row, "8080->80/tcp") || strings.Count(row, "8080->80/tcp") != 1 {
 		t.Errorf("web row = %q, want its port once", row)
@@ -115,11 +116,11 @@ func TestContainersToggleAll(t *testing.T) {
 	if row := e.rowOf("old"); !strings.Contains(row, "Exited (0)") {
 		t.Errorf("old row = %q, want its exited status", row)
 	}
-	if !strings.Contains(e.header(), "[all]") {
-		t.Errorf("header = %q, want the all indicator", e.header())
+	if !slices.Contains(e.pills(), "all") {
+		t.Errorf("pills = %q, want the all indicator", e.pills())
 	}
 	e.press("a")
-	if e.rowOf("old") != "" || !strings.Contains(e.header(), "[running]") {
+	if e.rowOf("old") != "" || !slices.Contains(e.pills(), "running") {
 		t.Errorf("after a second toggle:\n%s", e.screen())
 	}
 }
@@ -515,8 +516,8 @@ func TestInspectContainer(t *testing.T) {
 	e.selectRow("web")
 	e.press("i")
 	e.until("inspection shown", func() bool { return strings.Contains(e.screen(), `"Status": "running"`) })
-	if h := e.header(); !strings.HasPrefix(h, "drydock > containers > web > inspect") {
-		t.Errorf("header = %q", h)
+	if h := e.location(); !strings.HasPrefix(h, "drydock > containers > web > inspect") {
+		t.Errorf("location = %q", h)
 	}
 	checkGolden(t, "inspect_container_80x14.golden", e.screen())
 
@@ -532,8 +533,8 @@ func TestInspectContainer(t *testing.T) {
 	}
 
 	e.press("esc")
-	if h := e.header(); !strings.HasPrefix(h, "drydock > containers [") {
-		t.Errorf("after esc header = %q", h)
+	if l, p := e.location(), e.pills(); l != "drydock > containers" || len(p) == 0 {
+		t.Errorf("after esc: location %q, pills %q", l, p)
 	}
 	if r, _ := e.root().table.Selected(); r.Cells[0] != "web" {
 		t.Errorf("selection after esc = %v, want web", r.Cells)
@@ -584,8 +585,8 @@ func TestFilteredContainersView(t *testing.T) {
 		func(c container.Summary) bool { return c.ImageID == nginxID })
 	e.push(v)
 
-	if h := e.header(); !strings.HasPrefix(h, "drydock > containers > nginx:1.27 > containers [all]") {
-		t.Errorf("header = %q", h)
+	if l, p := e.location(), e.pills(); l != "drydock > containers > nginx:1.27 > containers" || !slices.Contains(p, "all") {
+		t.Errorf("location %q, pills %q", l, p)
 	}
 	var names []string
 	for _, l := range e.content()[1:] {
@@ -612,8 +613,8 @@ func TestFilteredContainersView(t *testing.T) {
 	}
 
 	e.press("esc")
-	if h := e.header(); !strings.HasPrefix(h, "drydock > containers [") {
-		t.Errorf("after esc header = %q", h)
+	if l, p := e.location(), e.pills(); l != "drydock > containers" || len(p) == 0 {
+		t.Errorf("after esc: location %q, pills %q", l, p)
 	}
 }
 

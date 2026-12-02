@@ -103,7 +103,7 @@ func TestIntegrationProjectStopStart(t *testing.T) {
 	// Wide enough for the outcome report on the status area.
 	e := newEnvOn(t, svc, nil, 200, 30)
 	e.command("projects")
-	if !strings.HasPrefix(e.header(), "drydock > projects") {
+	if !strings.HasPrefix(e.location(), "drydock > projects") {
 		t.Fatalf("projects view not shown; screen:\n%s", e.screen())
 	}
 	// The developer's own projects may fill the screen: list ours only.

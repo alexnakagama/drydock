@@ -272,8 +272,24 @@ func (h *harness) typeText(s string) {
 
 func (h *harness) screen() string { return ansi.Strip(h.m.render()) }
 
+// header returns the header line as plain text. Checks of the location
+// use location and checks of the mode indicators use pills, which read
+// them wherever they are drawn; header is for the line itself (the
+// context, the connection state, how it fits).
 func (h *harness) header() string {
 	return strings.TrimSpace(strings.SplitN(h.screen(), "\n", 2)[0])
+}
+
+// location returns the breadcrumb the screen shows, from the header or,
+// while the header shows only the brand mark, from the frame title (see
+// uitest.Location), such as `drydock > containers > web > logs`.
+func (h *harness) location() string { return uitest.Location(h.screen()) }
+
+// pills returns the top view's mode indicators the header shows, in order
+// and without brackets or padding (see uitest.Pills).
+func (h *harness) pills() []string {
+	header, _, _ := strings.Cut(h.m.render(), "\n")
+	return uitest.Pills(header, components.Styles.HeaderBar.Render(" "))
 }
 
 // statusLine returns the footer line's status area: its left part, with
@@ -409,8 +425,8 @@ func TestGoldenRootViewNarrow(t *testing.T) {
 
 func TestLayoutStartsOnContainers(t *testing.T) {
 	h := newHarness(t)
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > containers") {
-		t.Errorf("header %q, want breadcrumb drydock > containers", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > containers") {
+		t.Errorf("location %q, want breadcrumb drydock > containers", hd)
 	}
 	lines := strings.Split(h.screen(), "\n")
 	footer := lines[len(lines)-1]
@@ -864,32 +880,51 @@ func TestFrameTitleListView(t *testing.T) {
 	}
 }
 
-// Spec "Detail view": the title is the top view's own crumbs.
+// Spec "Detail view": the title is the breadcrumb of every view on the
+// stack, without its drydock segment.
 func TestFrameTitleDetailView(t *testing.T) {
 	h := newHarness(t)
 	h.press("j", "l") // web's logs
-	if top := h.frameTopLine(); !strings.HasPrefix(top, "╭─ web > logs ──") || !strings.HasSuffix(top, "───╮") {
-		t.Errorf("top edge %q, want the title web > logs and no position", top)
+	if top := h.frameTopLine(); !strings.HasPrefix(top, "╭─ containers > web > logs ──") || !strings.HasSuffix(top, "───╮") {
+		t.Errorf("top edge %q, want the title containers > web > logs and no position", top)
+	}
+	if got, want := h.location(), "drydock > containers > web > logs"; got != want {
+		t.Errorf("location %q, want %q", got, want)
+	}
+}
+
+// Spec "Drill-down from another resource": the title starts at the root
+// resource the drill-down was opened from.
+func TestFrameTitleDrillDown(t *testing.T) {
+	h := newHarnessAt(t, "images")
+	h.loaded()
+	h.send(Push(&detailView{crumbs: []string{"nginx:1.27", "containers"}}))
+	if top := h.frameTopLine(); !strings.HasPrefix(top, "╭─ images > nginx:1.27 > containers ──") {
+		t.Errorf("top edge %q, want the title images > nginx:1.27 > containers", top)
 	}
 }
 
 // The title is cleaned and each crumb shortened, as in the header.
 func TestFrameTitleCleansCrumbs(t *testing.T) {
 	h := newHarness(t)
+	h.update(tea.WindowSizeMsg{Width: 100, Height: 30})
 	h.send(Push(&detailView{crumbs: []string{"evil\x1b[31mred\nname" + strings.Repeat("x", 60), "logs"}}))
 	raw := strings.Split(h.m.render(), "\n")[2]
 	if strings.Contains(raw, "\x1b[31m") || strings.Contains(raw, "\n") {
 		t.Errorf("top edge %q carries the crumb's control sequences", raw)
 	}
-	top := h.frameTopLine()
-	title := strings.TrimPrefix(top, "╭─ ")
-	title = title[:strings.Index(title, " > logs")]
-	if w := ansi.StringWidth(title); w != 40 || !strings.HasSuffix(title, "…") {
-		t.Errorf("crumb %q is %d cells, want it shortened to 40", title, w)
+	title, ok := uitest.FrameTitle(h.frameTopLine())
+	crumb, rest, cut := strings.Cut(strings.TrimPrefix(title, "containers > "), " > ")
+	if !ok || !cut || rest != "logs" {
+		t.Fatalf("frame title %q, want containers > <crumb> > logs", title)
+	}
+	if w := ansi.StringWidth(crumb); w != maxCrumbWidth || !strings.HasSuffix(crumb, "…") {
+		t.Errorf("crumb %q is %d cells, want it shortened to %d", crumb, w, maxCrumbWidth)
 	}
 }
 
-// Spec "Position wins over the title".
+// Spec "Position wins over the title": the position is shown in full, and
+// the title gives way from the front, then is cut at its end.
 func TestFramePositionWinsOverTitle(t *testing.T) {
 	h := newHarness(t)
 	h.loaded()
@@ -899,11 +934,136 @@ func TestFramePositionWinsOverTitle(t *testing.T) {
 	if !strings.HasSuffix(top, " 0/0 ─╮") {
 		t.Errorf("top edge %q lacks the full position", top)
 	}
-	if !strings.HasPrefix(top, "╭─ a-very-long-project-name-") || !strings.Contains(top, "… ─") {
-		t.Errorf("top edge %q, want the title shortened with an ellipsis", top)
+	if !strings.HasPrefix(top, "╭─ … > a-very-long-") || !strings.Contains(top, "… ─") {
+		t.Errorf("top edge %q, want the title shortened from the front, then with an ellipsis", top)
 	}
 	if w := ansi.StringWidth(top); w != minFrameWidth {
 		t.Errorf("top edge is %d cells", w)
+	}
+}
+
+func TestFitTitle(t *testing.T) {
+	path := []string{"containers", "web", "logs"}
+	full := "containers > web > logs" // 23 cells
+	for _, tc := range []struct {
+		name string
+		segs []string
+		room int
+		want string
+	}{
+		{"fits", path, 60, full},
+		{"just fits", path, 23, full},
+		// Spec "Leading segments give way first".
+		{"one cell short", path, 22, "… > web > logs"},
+		{"only the last two", path, 14, "… > web > logs"},
+		{"only the last", path, 13, "… > logs"},
+		{"the last just fits", path, 8, "… > logs"},
+		// Spec "Last segment shortened": EdgeLine cuts what is left, as
+		// long as the last segment keeps 2 cells after `… > `; otherwise
+		// the last segment alone is cut.
+		{"not even the last", path, 7, "… > logs"},
+		{"two cells for the last", path, 6, "… > logs"},
+		{"one cell for the last", path, 5, "logs"},
+		{"no room", path, 0, "logs"},
+		{"one segment fits", []string{"containers"}, 10, "containers"},
+		{"one segment too wide", []string{"containers"}, 5, "containers"},
+		{"two segments", []string{"web", "logs"}, 7, "… > logs"},
+		{"two segments, last cut alone", []string{"web", "logs"}, 3, "logs"},
+		{"no segment", nil, 10, ""},
+		// Widths are cells, not bytes.
+		{"wide runes", []string{"日本語", "ログ"}, 13, "日本語 > ログ"},
+		{"wide runes, front shortened", []string{"日本語", "ログ"}, 12, "… > ログ"},
+	} {
+		if got := fitTitle(tc.segs, tc.room); got != tc.want {
+			t.Errorf("%s: fitTitle(%q, %d) = %q, want %q", tc.name, tc.segs, tc.room, got, tc.want)
+		}
+	}
+}
+
+// Spec "Frame title shortening", at every width: the position is always
+// shown in full, the title is the whole path when it fits, then `… > ` and
+// as many trailing segments as fit, then `… > ` and the last segment cut
+// with an ellipsis, and is left out with fewer than 2 cells for it.
+func TestFrameTitleShortening(t *testing.T) {
+	segs := []string{"containers", "web", "logs"}
+	const pos = "1-8/40 · 20%"
+	candidates := []string{"containers > web > logs", "… > web > logs", "… > logs"}
+	seen := map[string]bool{}
+	for w := ansi.StringWidth(pos) + 6; w <= 60; w++ {
+		top := ansi.Strip(framePathTop(w, segs, pos))
+		if n := ansi.StringWidth(top); n != w {
+			t.Fatalf("width %d: top edge %q is %d cells", w, top, n)
+		}
+		if !strings.HasSuffix(top, " "+pos+" ─╮") {
+			t.Errorf("width %d: top edge %q lacks the full position", w, top)
+		}
+		room := components.EdgeTitleRoom(w, pos, false)
+		title, _ := uitest.FrameTitle(top)
+		step := ""
+		for _, c := range candidates {
+			if ansi.StringWidth(c) <= room {
+				step = c
+				break
+			}
+		}
+		// Below the last candidate, `… > logs` is cut while logs keeps 2
+		// cells after `… > `, and logs alone is shown (cut if need be)
+		// below that.
+		whole := candidates[len(candidates)-1]
+		if room < ansi.StringWidth("… > ")+components.EdgeMinTitle {
+			whole = "logs"
+			if step == "" && room >= ansi.StringWidth(whole) {
+				step = whole
+			}
+		}
+		switch {
+		case step != "":
+			if title != step {
+				t.Errorf("width %d (room %d): title %q, want %q", w, room, title, step)
+			}
+		case room >= components.EdgeMinTitle:
+			step = "cut " + whole
+			if !strings.HasSuffix(title, "…") || ansi.StringWidth(title) != room ||
+				!strings.HasPrefix(whole, strings.TrimSuffix(title, "…")) {
+				t.Errorf("width %d (room %d): title %q, want %s cut to %d cells", w, room, title, whole, room)
+			}
+		default:
+			step = "none"
+			if title != "" {
+				t.Errorf("width %d (room %d): title %q, want none", w, room, title)
+			}
+		}
+		seen[step] = true
+	}
+	// The sweep goes through every step.
+	for _, step := range append(candidates, "cut … > logs", "logs", "cut logs", "none") {
+		if !seen[step] {
+			t.Errorf("no width shows the step %q", step)
+		}
+	}
+}
+
+// The model's frame title is the stack's path, shortened from the front to
+// the room its position leaves, at every framed width.
+func TestFrameTitleShorteningOnScreen(t *testing.T) {
+	h := newHarness(t)
+	h.loaded()
+	v := &scrollView{detailView: detailView{crumbs: []string{"web", "logs"}}, first: 1, last: 8, total: 40, ok: true}
+	h.send(Push(v))
+	const pos = "1-8/40 · 20%"
+	var shortened bool
+	for w := minFrameWidth; w <= 100; w++ {
+		h.update(tea.WindowSizeMsg{Width: w, Height: 30})
+		top := h.frameTopLine()
+		if want := ansi.Strip(framePathTop(w, []string{"containers", "web", "logs"}, pos)); top != want {
+			t.Errorf("width %d: top edge %q, want %q", w, top, want)
+		}
+		if title, _ := uitest.FrameTitle(top); title == "… > web > logs" {
+			shortened = true
+		}
+	}
+	if !shortened {
+		t.Error("no framed width shortens the title from the front")
 	}
 }
 
@@ -954,8 +1114,8 @@ func TestResizePreservesSelectionAndFilter(t *testing.T) {
 			}
 		}
 	}
-	if !strings.Contains(h.header(), "[/w]") {
-		t.Errorf("header %q does not show the active filter", h.header())
+	if !slices.Contains(h.pills(), "/w") {
+		t.Errorf("pills %q does not show the active filter", h.pills())
 	}
 }
 
@@ -981,8 +1141,8 @@ func TestDrillIntoLogsAndBack(t *testing.T) {
 	if !ok {
 		t.Fatalf("top view is %T after l, want the pushed detail view", h.top())
 	}
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > containers > web > logs") {
-		t.Errorf("header %q, want drydock > containers > web > logs", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > containers > web > logs") {
+		t.Errorf("location %q, want drydock > containers > web > logs", hd)
 	}
 	if want := 30 - baseChromeLines - 3; d.w != 98 || d.h != want { // tabs and the frame's edges and sides
 		t.Errorf("pushed view sized %dx%d, want 98x%d", d.w, d.h, want)
@@ -997,8 +1157,8 @@ func TestDrillIntoLogsAndBack(t *testing.T) {
 	if d.closed != 1 {
 		t.Errorf("popped view closed %d times, want 1", d.closed)
 	}
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > containers") || strings.Contains(hd, "logs") {
-		t.Errorf("header after pop %q", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > containers") || strings.Contains(hd, "logs") {
+		t.Errorf("location after pop %q", hd)
 	}
 }
 
@@ -1073,8 +1233,8 @@ func TestCommandReplacesStack(t *testing.T) {
 	if d.closed != 1 || h.containers().closed != 1 {
 		t.Errorf("replaced views closed: detail %d, containers %d; want 1 each", d.closed, h.containers().closed)
 	}
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > images") || strings.Contains(hd, "containers") {
-		t.Errorf("header %q, want drydock > images", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > images") || strings.Contains(hd, "containers") {
+		t.Errorf("location %q, want drydock > images", hd)
 	}
 	img := h.views["images"][0]
 	if img.table.Len() != 1 {
@@ -1106,8 +1266,8 @@ func TestCommandBar(t *testing.T) {
 			}
 			h.typeText(c.input)
 			h.press("enter")
-			if hd := h.header(); !strings.HasPrefix(hd, "drydock > "+c.want) {
-				t.Errorf("header %q, want drydock > %s", hd, c.want)
+			if hd := h.location(); !strings.HasPrefix(hd, "drydock > "+c.want) {
+				t.Errorf("location %q, want drydock > %s", hd, c.want)
 			}
 			if h.m.overlay != overlayNone {
 				t.Error("command bar still open")
@@ -1954,8 +2114,8 @@ func (h *harness) onlyView(name string) *listView {
 func TestNewWithAliasSetsActiveTab(t *testing.T) {
 	h := newHarnessAt(t, "im")
 	h.onlyView("images")
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > images") {
-		t.Errorf("header %q", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > images") {
+		t.Errorf("location %q", hd)
 	}
 }
 
@@ -1963,8 +2123,8 @@ func TestDigitSwitchesResource(t *testing.T) {
 	h := newHarness(t)
 	h.press("2")
 	h.onlyView("images")
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > images") {
-		t.Errorf("header %q, want drydock > images", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > images") {
+		t.Errorf("location %q, want drydock > images", hd)
 	}
 	if h.containers().closed != 1 {
 		t.Errorf("containers view closed %d times, want 1", h.containers().closed)
@@ -1973,13 +2133,13 @@ func TestDigitSwitchesResource(t *testing.T) {
 	h.onlyView("volumes")
 	h.press("4")
 	h.onlyView("projects")
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > projects") {
-		t.Errorf("header %q, want drydock > projects", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > projects") {
+		t.Errorf("location %q, want drydock > projects", hd)
 	}
 	h.press("5")
 	h.onlyView("networks")
-	if hd := h.header(); !strings.HasPrefix(hd, "drydock > networks") {
-		t.Errorf("header %q, want drydock > networks", hd)
+	if hd := h.location(); !strings.HasPrefix(hd, "drydock > networks") {
+		t.Errorf("location %q, want drydock > networks", hd)
 	}
 	h.press("1")
 	h.onlyView("containers")

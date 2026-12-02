@@ -32,24 +32,7 @@ func EdgeLine(width int, left, right, title, rightText string, rightRendered boo
 	if width < 4 {
 		return border.Render(strings.Repeat("─", max(width, 0)))
 	}
-	// The corners with one dash each take 4 cells, and the right text the
-	// spaces around it.
-	room := width - 4 - 2
-	if rightRendered {
-		if ansi.StringWidth(rightText) > room {
-			rightText = ""
-		}
-	} else {
-		// Truncate returns "" when not even one cell is left.
-		rightText = Truncate(rightText, room)
-	}
-	rightW := 2 // "─R"
-	if rightText != "" {
-		rightW += 1 + ansi.StringWidth(rightText) + 1
-	}
-	// The title needs its 2 spaces and at least one dash before the right
-	// text or the corner.
-	avail := width - 2 - rightW - 2 - 1
+	rightText, rightW, avail := edgeLayout(width, rightText, rightRendered)
 	if title != "" && avail >= EdgeMinTitle {
 		title = Truncate(title, avail)
 	} else {
@@ -85,6 +68,51 @@ func EdgeLine(width int, left, right, title, rightText string, rightRendered boo
 		b.WriteString(border.Render("─" + right))
 	}
 	return b.String()
+}
+
+// EdgeTitleRoom returns the widest title, in cells, that EdgeLine shows
+// whole (without an ellipsis) on an edge width cells wide with rightText at
+// its right, rightRendered as EdgeLine takes it: the right text is shortened
+// or left out first, as EdgeLine does, and the title gets what is left. A
+// title wider than the room is shortened with an ellipsis. With less than
+// EdgeMinTitle cells left, EdgeLine shows no title, and the room is 0.
+//
+// A caller that shortens its title some other way (for example from the
+// front) measures it against this room, so it and EdgeLine cannot disagree.
+func EdgeTitleRoom(width int, rightText string, rightRendered bool) int {
+	if width < 4 {
+		return 0
+	}
+	_, _, avail := edgeLayout(width, rightText, rightRendered)
+	if avail < EdgeMinTitle {
+		return 0
+	}
+	return avail
+}
+
+// edgeLayout lays out the right end of an edge width cells wide (at least
+// 4): the right text it shows (rightText shortened, or "" when left out),
+// the cells that end takes (the text with a space each side, a dash and the
+// corner), and the room left for the title.
+func edgeLayout(width int, rightText string, rightRendered bool) (shown string, rightW, titleRoom int) {
+	// The corners with one dash each take 4 cells, and the right text the
+	// spaces around it.
+	room := width - 4 - 2
+	if rightRendered {
+		if ansi.StringWidth(rightText) > room {
+			rightText = ""
+		}
+	} else {
+		// Truncate returns "" when not even one cell is left.
+		rightText = Truncate(rightText, room)
+	}
+	rightW = 2 // "─R"
+	if rightText != "" {
+		rightW += 1 + ansi.StringWidth(rightText) + 1
+	}
+	// The title needs its 2 spaces and at least one dash before the right
+	// text or the corner.
+	return rightText, rightW, width - 2 - rightW - 2 - 1
 }
 
 // edgeKeySep separates the keys on an edge, as in the footer.

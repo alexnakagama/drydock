@@ -21,6 +21,7 @@ import (
 	"github.com/alexnakagama/drydock/internal/docker/dockerfake"
 	"github.com/alexnakagama/drydock/internal/store"
 	"github.com/alexnakagama/drydock/internal/ui"
+	"github.com/alexnakagama/drydock/internal/ui/components"
 	"github.com/alexnakagama/drydock/internal/ui/uitest"
 )
 
@@ -202,7 +203,7 @@ func (e *env) push(v ui.View) {
 	e.t.Helper()
 	e.run(ui.Push(v))
 	want := strings.Join(v.Crumbs(), " > ")
-	e.until("view pushed", func() bool { return strings.Contains(e.header(), want) })
+	e.until("view pushed", func() bool { return strings.Contains(e.location(), want) })
 }
 
 // run starts cmd; its message is delivered later by until or settle.
@@ -293,7 +294,23 @@ func (e *env) screen() string { return ansi.Strip(e.m.View().Content) }
 
 func (e *env) lines() []string { return strings.Split(e.screen(), "\n") }
 
+// header returns the header line as plain text. Checks of the location
+// use location and checks of the mode indicators use pills, which read
+// them wherever they are drawn; header is for the line itself (the
+// context, the connection state, how it fits).
 func (e *env) header() string { return strings.TrimSpace(e.lines()[0]) }
+
+// location returns the breadcrumb the screen shows, from the header or,
+// while the header shows only the brand mark, from the frame title (see
+// uitest.Location), such as `drydock > containers > web > logs`.
+func (e *env) location() string { return uitest.Location(e.screen()) }
+
+// pills returns the top view's mode indicators the header shows, in order
+// and without brackets or padding (see uitest.Pills).
+func (e *env) pills() []string {
+	header, _, _ := strings.Cut(e.m.View().Content, "\n")
+	return uitest.Pills(header, components.Styles.HeaderBar.Render(" "))
+}
 
 // statusLine returns the footer line's status area: its left part, with
 // the right group stripped, while it shows a status (or the command bar's

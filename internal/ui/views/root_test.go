@@ -95,8 +95,8 @@ func TestTabsSwitchAndHighlightWithRealViews(t *testing.T) {
 	e := newEnv(t, mixedContainers(), 100, 12)
 	e.press("2")
 	e.settle()
-	if h := e.header(); !strings.HasPrefix(h, "drydock > images") {
-		t.Fatalf("header %q after 2", h)
+	if h := e.location(); !strings.HasPrefix(h, "drydock > images") {
+		t.Fatalf("location %q after 2", h)
 	}
 	if raw := e.m.View().Content; !strings.Contains(raw, st.TabPillActive.Render("2 images (0)")) {
 		t.Errorf("images tab not highlighted:\n%s", e.tabsLine())
@@ -111,8 +111,8 @@ func TestProjectsResourceOpens(t *testing.T) {
 	} {
 		e := newEnv(t, projectSample(), 100, 12)
 		open(e)
-		if h := e.header(); !strings.HasPrefix(h, "drydock > projects") {
-			t.Fatalf("header %q, want drydock > projects", h)
+		if h := e.location(); !strings.HasPrefix(h, "drydock > projects") {
+			t.Fatalf("location %q, want drydock > projects", h)
 		}
 		if raw := e.m.View().Content; !strings.Contains(raw, components.Styles.TabPillActive.Render("4 projects (4)")) {
 			t.Errorf("projects tab not highlighted with its count:\n%s", e.tabsLine())
@@ -128,8 +128,8 @@ func TestNetworksResourceOpens(t *testing.T) {
 	} {
 		e := newEnv(t, networkSample(t), 100, 12)
 		open(e)
-		if h := e.header(); !strings.HasPrefix(h, "drydock > networks") {
-			t.Fatalf("header %q, want drydock > networks", h)
+		if h := e.location(); !strings.HasPrefix(h, "drydock > networks") {
+			t.Fatalf("location %q, want drydock > networks", h)
 		}
 		if raw := e.m.View().Content; !strings.Contains(raw, components.Styles.TabPillActive.Render("5 networks (8)")) {
 			t.Errorf("networks tab not highlighted with its count:\n%s", e.tabsLine())
@@ -322,8 +322,8 @@ func TestBackgroundColorRestylesViewsBelowTop(t *testing.T) {
 	e.openLogs()
 	e.deliver(tea.BackgroundColorMsg{Color: color.White})
 	e.press("esc") // back to the containers view
-	if !strings.Contains(e.header(), "containers") {
-		t.Fatalf("not back on containers: header %q", e.header())
+	if e.location() != "drydock > containers" {
+		t.Fatalf("not back on containers: location %q", e.location())
 	}
 	e.press("/")
 	raw := e.m.View().Content
@@ -358,7 +358,7 @@ func TestStatsSettingIsSessionWide(t *testing.T) {
 	// A drill-down from an image shows CPU and MEM and reads its container.
 	e.selectImage("nginx:1.27")
 	e.press("enter")
-	e.until("drill-down", func() bool { return strings.Contains(e.header(), "nginx:1.27 > containers") })
+	e.until("drill-down", func() bool { return strings.Contains(e.location(), "nginx:1.27 > containers") })
 	if got := e.headerTitles(); !slices.Contains(got, "CPU") || !slices.Contains(got, "MEM") {
 		t.Errorf("drill-down columns %q, want CPU and MEM", got)
 	}
@@ -378,14 +378,14 @@ func TestStatsSettingIsSessionWide(t *testing.T) {
 	e.waitStreams(0)
 	e.command("containers")
 	e.waitStreams(1)
-	if !strings.Contains(e.header(), "[stats]") {
-		t.Errorf("header %q after :containers, want the stats indicator", e.header())
+	if !slices.Contains(e.pills(), "stats") {
+		t.Errorf("pills %q after :containers, want the stats indicator", e.pills())
 	}
 
 	// Logs pushed on top close the streams, and Esc reopens them.
 	e.selectRow("web")
 	e.press("l")
-	e.until("logs view", func() bool { return strings.Contains(e.header(), "web > logs") })
+	e.until("logs view", func() bool { return strings.Contains(e.location(), "web > logs") })
 	e.waitStreams(0)
 	e.press("esc")
 	e.waitStreams(1)

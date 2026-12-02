@@ -119,8 +119,8 @@ func TestContainersStatsToggle(t *testing.T) {
 	if got, want := e.headerTitles(), []string{"NAME", "IMAGE", "STATUS", "CPU", "MEM"}; !slices.Equal(got, want) {
 		t.Errorf("stats columns %q, want %q", got, want)
 	}
-	if h := e.header(); !strings.Contains(h, "[stats]") {
-		t.Errorf("header %q lacks the stats indicator", h)
+	if p := e.pills(); !slices.Contains(p, "stats") {
+		t.Errorf("pills %q lack the stats indicator", p)
 	}
 	if ft := e.footer(); !strings.Contains(ft, " t  ports") || strings.Contains(ft, " t  stats") {
 		t.Errorf("footer %q, want t ports", ft)
@@ -142,8 +142,8 @@ func TestContainersStatsToggle(t *testing.T) {
 	if got, want := e.headerTitles(), []string{"NAME", "IMAGE", "STATUS", "PORTS"}; !slices.Equal(got, want) {
 		t.Errorf("columns %q after toggling back, want %q", got, want)
 	}
-	if h := e.header(); strings.Contains(h, "stats") {
-		t.Errorf("header %q still indicates stats", h)
+	if p := e.pills(); slices.Contains(p, "stats") {
+		t.Errorf("pills %q still indicate stats", p)
 	}
 	if ft := e.footer(); !strings.Contains(ft, " t  stats") {
 		t.Errorf("footer %q, want t stats", ft)

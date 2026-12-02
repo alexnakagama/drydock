@@ -170,12 +170,7 @@ func (m *Model) render() string {
 func (m *Model) headerView() string {
 	st := components.Styles
 	sp := st.HeaderBar.Render(" ")
-	crumbs := []string{"drydock"}
-	for _, e := range m.stack {
-		for _, c := range e.view.Crumbs() {
-			crumbs = append(crumbs, components.Truncate(components.Clean(c), 40))
-		}
-	}
+	crumbs := append([]string{"drydock"}, m.crumbs()...)
 	last := len(crumbs) - 1
 	left := st.Breadcrumb.Render(strings.Join(crumbs[:last], " > ")+" > ") + st.Crumb.Render(crumbs[last])
 	if last == 0 {
@@ -224,16 +219,63 @@ func fitBar(s string, width int) string {
 	return s
 }
 
-// frameTop renders the frame's top edge for the top view: its title (the
-// view's own breadcrumb segments) at the left and its position at the
-// right.
-func (m *Model) frameTop() string {
-	crumbs := m.top().Crumbs()
-	parts := make([]string, 0, len(crumbs))
-	for _, c := range crumbs {
-		parts = append(parts, components.Truncate(components.Clean(c), 40))
+// maxCrumbWidth is the most cells one breadcrumb segment takes; a longer
+// one is shortened with an ellipsis.
+const maxCrumbWidth = 40
+
+// crumbs returns the breadcrumb without its leading `drydock` segment: the
+// breadcrumb segments of every view on the stack, bottom first, each
+// cleaned and shortened to maxCrumbWidth cells.
+func (m *Model) crumbs() []string {
+	var out []string
+	for _, e := range m.stack {
+		for _, c := range e.view.Crumbs() {
+			out = append(out, components.Truncate(components.Clean(c), maxCrumbWidth))
+		}
 	}
-	return frameTop(m.width, strings.Join(parts, " > "), m.positionText())
+	return out
+}
+
+// frameTop renders the frame's top edge: the breadcrumb without its
+// `drydock` segment (see crumbs) as its title at the left, shortened from
+// the front to the room the position leaves (see fitTitle), and the top
+// view's position at the right.
+func (m *Model) frameTop() string {
+	return framePathTop(m.width, m.crumbs(), m.positionText())
+}
+
+// framePathTop lays out a frame's top edge, exactly width cells wide, with
+// the path segs as its title, shortened from the front (see fitTitle) to
+// the room pos leaves, and pos at the right.
+func framePathTop(width int, segs []string, pos string) string {
+	return frameTop(width, fitTitle(segs, components.EdgeTitleRoom(width, pos, false)), pos)
+}
+
+// titleGap stands for the leading segments a frame title leaves out.
+const titleGap = "…"
+
+// fitTitle joins segs with " > " into a title of at most room cells, when
+// it can. While the whole path is too wide, its leading segments are
+// replaced, from the first one on, by a single titleGap segment, keeping at
+// least the last one: `… > web > logs`, then `… > logs`. If even that does
+// not fit, it returns it unshortened, for EdgeLine to cut at its end; when
+// that would leave the last segment fewer than components.EdgeMinTitle
+// cells (EdgeLine would show only `……` or `… >…`), it returns the last
+// segment alone instead. EdgeLine leaves the title out with fewer than
+// components.EdgeMinTitle cells.
+func fitTitle(segs []string, room int) string {
+	if len(segs) == 0 {
+		return ""
+	}
+	title := strings.Join(segs, " > ")
+	for k := 1; k < len(segs) && ansi.StringWidth(title) > room; k++ {
+		title = titleGap + " > " + strings.Join(segs[k:], " > ")
+	}
+	gap := ansi.StringWidth(titleGap + " > ")
+	if len(segs) > 1 && ansi.StringWidth(title) > room && room-gap < components.EdgeMinTitle {
+		return segs[len(segs)-1]
+	}
+	return title
 }
 
 // frameTop lays out a frame's top edge, exactly width cells wide, as

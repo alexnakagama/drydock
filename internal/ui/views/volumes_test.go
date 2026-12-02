@@ -61,7 +61,7 @@ func volumesEnv(t *testing.T, f *dockerfake.Service, width, height int) *env {
 	t.Helper()
 	e := newEnv(t, f, width, height)
 	e.command("vol")
-	if !strings.HasPrefix(e.header(), "drydock > volumes") {
+	if !strings.HasPrefix(e.location(), "drydock > volumes") {
 		t.Fatalf("volumes view not shown; screen:\n%s", e.screen())
 	}
 	return e
@@ -142,8 +142,8 @@ func TestVolumesList(t *testing.T) {
 			t.Errorf("%s row %q, want local driver, its mountpoint and IN USE %s", name, e.rowOf(name), uses)
 		}
 	}
-	if h := e.header(); !strings.HasPrefix(h, "drydock > volumes") {
-		t.Errorf("header %q", h)
+	if h := e.location(); !strings.HasPrefix(h, "drydock > volumes") {
+		t.Errorf("location %q", h)
 	}
 	// The anonymous volume is listed, and acted on, by its generated name.
 	e.selectVolume(anonVolume)
@@ -165,8 +165,8 @@ func TestVolumesEmptyAndFilter(t *testing.T) {
 	if got, want := e.volumeNames(), []string{"cache-data", "pgdata"}; !slices.Equal(got, want) {
 		t.Errorf("filtered rows %v, want %v", got, want)
 	}
-	if !strings.Contains(e.header(), "[/DATA]") {
-		t.Errorf("header %q, want the filter indicator", e.header())
+	if !slices.Contains(e.pills(), "/DATA") {
+		t.Errorf("pills %q, want the filter indicator", e.pills())
 	}
 	e.press("esc")
 	if len(e.volumeNames()) != 5 {
@@ -373,15 +373,15 @@ func TestInspectVolume(t *testing.T) {
 	if raw := e.m.View().Content; !strings.Contains(raw, components.Styles.JSONKey.Render(`"Name"`)) {
 		t.Errorf("volume inspection not colored:\n%q", raw)
 	}
-	if h := e.header(); !strings.HasPrefix(h, "drydock > volumes > pgdata > inspect") {
-		t.Errorf("header %q", h)
+	if h := e.location(); !strings.HasPrefix(h, "drydock > volumes > pgdata > inspect") {
+		t.Errorf("location %q", h)
 	}
 	if calls := f.CallsTo(dockerfake.MethodVolumeInspect); len(calls) != 1 || calls[0].Args[0] != "pgdata" {
 		t.Errorf("VolumeInspect calls %v, want one for pgdata", calls)
 	}
 	e.press("esc")
-	if h := e.header(); !strings.HasPrefix(h, "drydock > volumes") || strings.Contains(h, "inspect") {
-		t.Errorf("header after esc %q", h)
+	if h := e.location(); !strings.HasPrefix(h, "drydock > volumes") || strings.Contains(h, "inspect") {
+		t.Errorf("location after esc %q", h)
 	}
 }
 
@@ -392,15 +392,15 @@ func TestVolumeDrillDownToContainers(t *testing.T) {
 	e.selectVolume("pgdata")
 	e.press("enter")
 	e.settle()
-	if h := e.header(); !strings.HasPrefix(h, "drydock > volumes > pgdata > containers [all]") {
-		t.Fatalf("header %q", h)
+	if l, p := e.location(), e.pills(); l != "drydock > volumes > pgdata > containers" || !slices.Contains(p, "all") {
+		t.Fatalf("location %q, pills %q", l, p)
 	}
 	if e.rowOf("db") == "" || e.rowOf("web") != "" || e.rowOf("other") != "" {
 		t.Errorf("drill-down lists the wrong containers:\n%s", e.screen())
 	}
 	e.press("esc")
-	if h := e.header(); !strings.HasPrefix(h, "drydock > volumes") || strings.Contains(h, "containers") {
-		t.Errorf("header after esc %q", h)
+	if h := e.location(); !strings.HasPrefix(h, "drydock > volumes") || strings.Contains(h, "containers") {
+		t.Errorf("location after esc %q", h)
 	}
 	if vol, _ := e.volumesView().selected(); vol.Name != "pgdata" {
 		t.Errorf("selection after esc %q", vol.Name)

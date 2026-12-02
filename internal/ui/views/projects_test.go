@@ -59,7 +59,7 @@ func projectsEnv(t *testing.T, f *dockerfake.Service, width, height int) *env {
 	t.Helper()
 	e := newEnv(t, f, width, height)
 	e.command("projects")
-	if !strings.HasPrefix(e.header(), "drydock > projects") {
+	if !strings.HasPrefix(e.location(), "drydock > projects") {
 		t.Fatalf("projects view not shown; screen:\n%s", e.screen())
 	}
 	return e
@@ -195,8 +195,8 @@ func TestProjectsFilter(t *testing.T) {
 	if got, want := e.projectNames(), []string{"api", "shop"}; !slices.Equal(got, want) {
 		t.Errorf("filtered rows %v, want %v", got, want)
 	}
-	if !strings.Contains(e.header(), "[/SHOP]") {
-		t.Errorf("header %q, want the filter indicator", e.header())
+	if !slices.Contains(e.pills(), "/SHOP") {
+		t.Errorf("pills %q, want the filter indicator", e.pills())
 	}
 	e.press("esc")
 	// The filter matches the displayed ~, not the home directory's path.
@@ -300,8 +300,8 @@ func TestProjectDrillDown(t *testing.T) {
 	e.selectProject("myapp")
 	e.press("enter")
 	e.settle()
-	if h := e.header(); !strings.HasPrefix(h, "drydock > projects > myapp > containers [all]") {
-		t.Fatalf("header %q", h)
+	if l, p := e.location(), e.pills(); l != "drydock > projects > myapp > containers" || !slices.Contains(p, "all") {
+		t.Fatalf("location %q, pills %q", l, p)
 	}
 	// Running or stopped, one-off included, and nothing of other projects.
 	for _, name := range []string{"myapp-db-1", "myapp-web-1", "myapp-web-run-1a2b", "myapp-worker-1"} {
@@ -328,8 +328,8 @@ func TestProjectDrillDown(t *testing.T) {
 	e.settle()
 
 	e.press("esc")
-	if h := e.header(); !strings.HasPrefix(h, "drydock > projects") || strings.Contains(h, "containers") {
-		t.Errorf("header after esc %q", h)
+	if h := e.location(); !strings.HasPrefix(h, "drydock > projects") || strings.Contains(h, "containers") {
+		t.Errorf("location after esc %q", h)
 	}
 	if p, _ := e.projectsView().selected(); p.Name != "myapp" {
 		t.Errorf("selection after esc %q, want myapp", p.Name)

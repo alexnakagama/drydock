@@ -290,7 +290,7 @@ func TestProjectColumnInImageDrillDown(t *testing.T) {
 	e.selectImage("nginx:1.27")
 	e.press("enter")
 	e.settle()
-	if !strings.Contains(e.header(), "nginx:1.27 > containers") {
+	if !strings.Contains(e.location(), "nginx:1.27 > containers") {
 		t.Fatalf("drill-down not shown:\n%s", e.screen())
 	}
 	if got := e.headerTitles(); len(got) < 2 || got[1] != "PROJECT" {
