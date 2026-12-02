@@ -1,4 +1,4 @@
- drydock > containers > web > logs [following]                      ● connected 
+ drydock  following                                                 ● connected 
   1 co (1)   2 im (0)   3 vol (0)   4 pr (0)   5 net (3)                        
 ╭─ containers > web > logs ────────────────────────────────── 14-20/20 · 100% ─╮
 │line 13                                                                       │

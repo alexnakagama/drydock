@@ -1,4 +1,4 @@
- drydock > networks                                                                     ● connected 
+ drydock                                                                                ● connected 
   1 containers (3)   2 images (0)   3 volumes (0)   4 projects (0)   5 networks (8)                 
 ╭─ networks ───────────────────────────────────────────────────────────────────────────────── 1/8 ─╮
 │  NAME                            DRIVER      SCOPE   SUBNET              IN USE                  ┃

@@ -1,4 +1,4 @@
- drydock > images [tagged]                                                              ● connected 
+ drydock  tagged                                                                        ● connected 
   1 containers (3)   2 images (6)   3 volumes (0)   4 projects (0)   5 networks (3)                 
 ╭─ images ─────────────────────────────────────────────────────────────────────────────────── 1/5 ─╮
 │  REPOSITORY:TAG                  ID                 SIZE  CREATED           IN USE               │
