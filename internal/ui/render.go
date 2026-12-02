@@ -489,10 +489,10 @@ func (m *Model) scrollWindow() (scrollWin, bool) {
 		if !ok {
 			return scrollWin{}, false
 		}
-		// Clamped as formatScroll clamps them, so the thumb and the
-		// position text describe the same window.
-		first, total = max(f, 1), t
-		shown = min(last, total) - first + 1
+		// Clamped by clampScroll, as formatScroll clamps them, so the
+		// thumb and the position text describe the same window.
+		f, last, total = clampScroll(f, last, t)
+		first, shown = f, last-f+1
 	default:
 		return scrollWin{}, false
 	}
@@ -535,14 +535,23 @@ func thumb(h, first, shown, total int) (top, size int) {
 	return top, size
 }
 
+// clampScroll clamps a scroll position reported by a Scroller into range:
+// total to at least 0, last into [0, total] and first into [1, max(last, 1)].
+// formatScroll and scrollWindow both use it, so the position text and the
+// scrollbar thumb always describe the same window.
+func clampScroll(first, last, total int) (int, int, int) {
+	total = max(total, 0)
+	last = min(max(last, 0), total)
+	first = min(max(first, 1), max(last, 1))
+	return first, last, total
+}
+
 // formatScroll formats a scroll position as "13-24/40 · 60%": the 1-based
 // first and last shown lines, the number of lines, and the share of lines
 // up to the last shown one, rounded down. Values are clamped into range, so
 // a misbehaving Scroller cannot produce a negative or oversized percentage.
 func formatScroll(first, last, total int) string {
-	total = max(total, 0)
-	last = min(max(last, 0), total)
-	first = min(max(first, 1), max(last, 1))
+	first, last, total = clampScroll(first, last, total)
 	pct := 100
 	if total > 0 {
 		pct = last * 100 / total

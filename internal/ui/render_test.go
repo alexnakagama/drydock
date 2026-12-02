@@ -622,6 +622,7 @@ func TestScrollWindow(t *testing.T) {
 		{"scroller with first before line 1", &scrollView{detailView: crumbs, first: 0, last: 5, total: 40, ok: true}, scrollWin{1, 5, 40}, true},
 		{"scroller with last past the end", &scrollView{detailView: crumbs, first: 5, last: 50, total: 40, ok: true}, scrollWin{5, 36, 40}, true},
 		{"scroller with last before first", &scrollView{detailView: crumbs, first: 9, last: 5, total: 40, ok: true}, scrollWin{}, false},
+		{"scroller with first past the end", &scrollView{detailView: crumbs, first: 45, last: 50, total: 40, ok: true}, scrollWin{40, 1, 40}, true},
 		{"windower", &windowView{first: 81, shown: 20, listed: 100}, scrollWin{81, 20, 100}, true},
 		{"windower before scroller", &windowView{
 			scrollView: scrollView{detailView: crumbs, first: 1, last: 5, total: 40, ok: true},
@@ -642,6 +643,39 @@ func TestScrollWindow(t *testing.T) {
 				t.Errorf("scrollWindow() = %+v, %v, want %+v, %v", got, ok, tc.want, tc.ok)
 			}
 		})
+	}
+}
+
+// TestScrollWindowMatchesPosition checks that the thumb and the position
+// text describe the same window for any Scroller report, in range or not.
+func TestScrollWindowMatchesPosition(t *testing.T) {
+	crumbs := detailView{crumbs: []string{"doc"}}
+	for _, total := range []int{1, 5, 40} {
+		for first := -2; first <= total+3; first++ {
+			for last := first - 1; last <= total+3; last++ {
+				h := newHarness(t)
+				h.send(Push(&scrollView{detailView: crumbs, first: first, last: last, total: total, ok: true}))
+				win, ok := h.m.scrollWindow()
+				f, l, tot, lok := scrollLines(h.m.top().(Scroller))
+				if !lok {
+					if ok {
+						t.Errorf("%d-%d/%d: thumb window %+v for a position with no lines", first, last, total, win)
+					}
+					continue
+				}
+				f, l, tot = clampScroll(f, l, tot)
+				want := formatScroll(f, l, tot)
+				if !ok {
+					if l-f+1 < tot {
+						t.Errorf("%d-%d/%d: no thumb, but the position reads %q", first, last, total, want)
+					}
+					continue
+				}
+				if got := formatScroll(win.first, win.first+win.shown-1, win.total); got != want {
+					t.Errorf("%d-%d/%d: thumb window reads %q, position %q", first, last, total, got, want)
+				}
+			}
+		}
 	}
 }
 

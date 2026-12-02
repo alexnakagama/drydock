@@ -793,6 +793,18 @@ func TestTableWindow(t *testing.T) {
 	if got, want := get(narrowed), (win{1, 11, 11}); got != want {
 		t.Errorf("filter narrowing to 11 rows: Window() = %+v, want %+v", got, want)
 	}
+	// A filter applied at the end of a long list moves the window back to
+	// the rows that are left, and Window() agrees with what is drawn.
+	scrolled := sized(21, 100)
+	press(t, scrolled, "G", "/")
+	typeText(scrolled, "row-1")
+	press(t, scrolled, "enter")
+	if got, want := get(scrolled), (win{1, 11, 11}); got != want {
+		t.Errorf("filter narrowing to 11 rows after G: Window() = %+v, want %+v", got, want)
+	}
+	if lines := strings.Split(ansi.Strip(scrolled.View()), "\n"); len(lines) < 2 || !strings.Contains(lines[1], "row-1 ") {
+		t.Errorf("filter narrowing to 11 rows after G: first body line is not row-1:\n%s", strings.Join(lines, "\n"))
+	}
 	nothing := sized(21, 100)
 	press(t, nothing, "/")
 	typeText(nothing, "zzz")

@@ -32,7 +32,7 @@
 
 ## 6. Integration check
 
-- [ ] 6.1 Run `go vet ./...` and `go test ./...`. Then launch drydock against a local engine at 100x30 with more containers than fit (for example 40 `alpine sleep` containers, `a` on), scroll with `j`, `G` and `g`, and drill into a long `logs` and an `inspect`. Check by eye on a dark and a light terminal, and with `NO_COLOR=1`: the thumb tracks the scroll and touches the ends only at the ends, the header shows `drydock` and the pills, the frame title shows the full path, and resizing below 12 lines brings the full breadcrumb back to the header.
+- [x] 6.1 Run `go vet ./...` and `go test ./...`. Then launch drydock against a local engine at 100x30 with more containers than fit (for example 40 `alpine sleep` containers, `a` on), scroll with `j`, `G` and `g`, and drill into a long `logs` and an `inspect`. Check by eye on a dark and a light terminal, and with `NO_COLOR=1`: the thumb tracks the scroll and touches the ends only at the ends, the header shows `drydock` and the pills, the frame title shows the full path, and resizing below 12 lines brings the full breadcrumb back to the header.
 
 ## Workflow follow-up
 
