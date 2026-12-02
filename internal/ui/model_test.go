@@ -17,6 +17,7 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/alexnakagama/drydock/internal/docker/dockerfake"
@@ -1364,15 +1365,21 @@ func TestBackgroundColorSwapsPalette(t *testing.T) {
 	// A dialog is checked before it is composited over the screen, which
 	// merges its first style run with the next.
 	dialog := func(h *harness) string { return h.m.overlayView() }
+	// A dialog's prompt marker is drawn in a field, on its background.
+	input := func(st components.StyleSet) lipgloss.Style { return st.InputPrompt }
+	field := func(st components.StyleSet) lipgloss.Style {
+		return st.InputPrompt.Background(st.DialogField.GetBackground())
+	}
 	cases := []struct {
 		name   string
 		open   func(h *harness)
 		prompt string
 		raw    func(h *harness) string // where the prompt is rendered
+		style  func(components.StyleSet) lipgloss.Style
 	}{
-		{"command bar", func(h *harness) { h.press(":") }, ":", screen},
-		{"list filter", func(h *harness) { h.press("/"); h.typeText("we") }, "/", screen},
-		{"prompt", func(h *harness) { h.send(Prompt("Volume name", "name", nil)) }, "> ", dialog},
+		{"command bar", func(h *harness) { h.press(":") }, ":", screen, input},
+		{"list filter", func(h *harness) { h.press("/"); h.typeText("we") }, "/", screen, input},
+		{"prompt", func(h *harness) { h.send(Prompt("Volume name", "name", nil)) }, "> ", dialog, field},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -1387,7 +1394,7 @@ func TestBackgroundColorSwapsPalette(t *testing.T) {
 			}
 			c.open(h)
 			before, raw := h.m.render(), c.raw(h)
-			if !strings.Contains(raw, dark.InputPrompt.Render(c.prompt)) {
+			if !strings.Contains(raw, c.style(dark).Render(c.prompt)) {
 				t.Fatalf("before the report, %q prompt not in the dark style:\n%q", c.prompt, raw)
 			}
 
@@ -1396,10 +1403,10 @@ func TestBackgroundColorSwapsPalette(t *testing.T) {
 				t.Fatal("dark palette still in use after a light background report")
 			}
 			after, raw := h.m.render(), c.raw(h)
-			if !strings.Contains(raw, light.InputPrompt.Render(c.prompt)) {
+			if !strings.Contains(raw, c.style(light).Render(c.prompt)) {
 				t.Errorf("after the report, %q prompt not in the light style:\n%q", c.prompt, raw)
 			}
-			if strings.Contains(raw, dark.InputPrompt.Render(c.prompt)) {
+			if strings.Contains(raw, c.style(dark).Render(c.prompt)) {
 				t.Errorf("after the report, %q prompt still in the dark style", c.prompt)
 			}
 			if b, a := ansi.Strip(before), ansi.Strip(after); b != a {
@@ -1411,7 +1418,7 @@ func TestBackgroundColorSwapsPalette(t *testing.T) {
 			if !components.Styles.Dark {
 				t.Error("light palette still in use after a dark background report")
 			}
-			if got := c.raw(h); !strings.Contains(got, dark.InputPrompt.Render(c.prompt)) {
+			if got := c.raw(h); !strings.Contains(got, c.style(dark).Render(c.prompt)) {
 				t.Errorf("after a dark report, %q prompt not in the dark style", c.prompt)
 			}
 		})
@@ -2562,15 +2569,15 @@ func TestPromptScrollsAtTerminalWidth(t *testing.T) {
 	for _, w := range []int{80, 30} {
 		h.update(tea.WindowSizeMsg{Width: w, Height: 24})
 		d := strings.Split(ansi.Strip(h.m.overlayView()), "\n")
-		if len(d) != 7 {
-			t.Fatalf("width %d: prompt has %d lines, want 7 (typed text wrapped?):\n%s", w, len(d), strings.Join(d, "\n"))
+		if len(d) != 3 {
+			t.Fatalf("width %d: prompt has %d lines, want 3 (typed text wrapped?):\n%s", w, len(d), strings.Join(d, "\n"))
 		}
 		for i, l := range d {
 			if lw := ansi.StringWidth(l); lw > w {
 				t.Errorf("width %d: prompt line %d is %d cells wide", w, i, lw)
 			}
 		}
-		in := strings.Trim(d[3], "│ ")
+		in := strings.Trim(d[1], "│ ")
 		shown, ok := strings.CutPrefix(in, "> ")
 		start := strings.Index(typed, shown)
 		if !ok || shown == "" || start < 0 {

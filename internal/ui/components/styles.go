@@ -102,11 +102,11 @@ type StyleSet struct {
 	RowBad          lipgloss.Style // unselected row or cell with ToneBad
 
 	// Overlays and inputs.
-	Dialog        lipgloss.Style
-	ConfirmDialog lipgloss.Style // Dialog for a destructive action
 	DialogTitle   lipgloss.Style
-	DialogHint    lipgloss.Style
-	DialogBorder  lipgloss.Style // the help dialog's hand-drawn edges and sides, in Dialog's border color
+	DialogBorder  lipgloss.Style // the help and prompt dialogs' hand-drawn edges and sides, in the accent color
+	ConfirmBorder lipgloss.Style // a confirmation's hand-drawn edges and sides, in the error color
+	DialogNote    lipgloss.Style // a confirmation body line that is a note, not an affected item
+	DialogField   lipgloss.Style // a prompt's input field: the keycap background, to the field's width
 	HelpKeyDim    lipgloss.Style // a key that does not apply: a FooterKey keycap with muted, non-bold text
 	HelpSection   lipgloss.Style // a help section's title, drawn on its HelpRule
 	HelpRule      lipgloss.Style // the rule a help section's title sits on
@@ -134,10 +134,6 @@ func NewStyles(dark bool) StyleSet {
 	if dark {
 		p = darkPalette
 	}
-	dialog := lipgloss.NewStyle().
-		Border(lipgloss.RoundedBorder()).
-		BorderForeground(p.accent).
-		Padding(0, 1)
 	return StyleSet{
 		Dark: dark,
 
@@ -174,11 +170,11 @@ func NewStyles(dark bool) StyleSet {
 		RowDim:          lipgloss.NewStyle().Foreground(p.muted),
 		RowBad:          lipgloss.NewStyle().Foreground(p.error),
 
-		Dialog:        dialog,
-		ConfirmDialog: dialog.BorderForeground(p.error),
 		DialogTitle:   lipgloss.NewStyle().Bold(true),
-		DialogHint:    lipgloss.NewStyle().Foreground(p.muted),
 		DialogBorder:  lipgloss.NewStyle().Foreground(p.accent),
+		ConfirmBorder: lipgloss.NewStyle().Foreground(p.error),
+		DialogNote:    lipgloss.NewStyle().Foreground(p.muted),
+		DialogField:   lipgloss.NewStyle().Background(p.keycap),
 		HelpKeyDim:    lipgloss.NewStyle().Foreground(p.muted).Background(p.keycap).Padding(0, 1),
 		HelpSection:   lipgloss.NewStyle().Bold(true).Foreground(p.accent),
 		HelpRule:      lipgloss.NewStyle().Foreground(p.muted),

@@ -646,5 +646,5 @@ func volumeNamed(name string, labels map[string]string) volume.Volume {
 func (e *env) openConfirm() {
 	e.t.Helper()
 	e.press("d")
-	e.until("confirmation dialog", func() bool { return strings.Contains(e.screen(), "y confirm") })
+	e.until("confirmation dialog", func() bool { return strings.Contains(e.screen(), "⚠ confirm") })
 }

@@ -120,4 +120,27 @@ func StyleInput(in *textinput.Model) {
 	in.SetStyles(st)
 }
 
+// StyleField applies StyleInput's styles to in and draws every part of it,
+// focused and blurred, on the keycap background, so the input reads as a
+// field. Each segment the input renders ends with a full reset, so the
+// background is set on each segment's style rather than around the whole
+// output: the prompt, the text, the placeholder and the suggestion. The
+// input draws the character under a blurred cursor in the text or
+// placeholder style, so it carries the background too; the focused cursor
+// is a reverse-video block that keeps its own color. Pad the rendered input
+// with DialogField to extend the field past the text. Like StyleInput, call
+// it again after a palette change.
+func StyleField(in *textinput.Model) {
+	StyleInput(in)
+	st := in.Styles()
+	bg := Styles.DialogField.GetBackground()
+	for _, s := range []*textinput.StyleState{&st.Focused, &st.Blurred} {
+		s.Prompt = s.Prompt.Background(bg)
+		s.Text = s.Text.Background(bg)
+		s.Placeholder = s.Placeholder.Background(bg)
+		s.Suggestion = s.Suggestion.Background(bg)
+	}
+	in.SetStyles(st)
+}
+
 func itoa(n int) string { return strconv.Itoa(n) }

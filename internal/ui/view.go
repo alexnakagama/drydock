@@ -226,10 +226,16 @@ func Push(v View) tea.Cmd {
 }
 
 // Confirm returns a command that opens a confirmation dialog for a
-// destructive action. title names the action and body lists what it
-// affects, one entry per line. onYes runs only if the user presses `y`;
-// any other key cancels. The request is dropped if another overlay is open
-// or the view that issued it is no longer the top view.
+// destructive action, labelled "⚠ confirm" on its top edge with its keys
+// (y confirm, esc cancel) on the bottom edge. title is the question naming
+// the action, shown in bold as the first content line (wrapped to at most
+// two lines), and body lists what it affects, one entry per line. An entry
+// that lists an affected item is indented by two spaces ("  old  exited")
+// and is drawn in the normal text color; every other entry is a note and is
+// drawn muted (see components.Confirm.View). onYes runs only if the user
+// presses `y`; any other key cancels, Esc included. The request is dropped
+// if another overlay is open or the view that issued it is no longer the
+// top view.
 func Confirm(title string, body []string, onYes tea.Cmd) tea.Cmd {
 	return func() tea.Msg { return confirmMsg{title: title, body: body, onYes: onYes} }
 }
