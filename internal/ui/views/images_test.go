@@ -220,7 +220,7 @@ func TestImagesEmptyStates(t *testing.T) {
 	f := dockerfake.New()
 	f.AddImage(img(imgID('d'), 1000, day))
 	e = imagesEnv(t, f, 100, 8)
-	if !strings.Contains(e.screen(), "No tagged images (1 dangling; press a to show all).") {
+	if !strings.Contains(e.screen(), "No tagged images (1 dangling; press  a  to show all).") {
 		t.Errorf("only dangling images:\n%s", e.screen())
 	}
 }

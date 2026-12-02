@@ -32,8 +32,8 @@ const volumePruneTimeout = 5 * time.Minute
 // filter.
 var volumeColumns = []components.Column{
 	{Title: "NAME", Width: 30, Flex: true, Filter: true},
-	{Title: "DRIVER", Width: 10},
-	{Title: "MOUNTPOINT", Width: 40, Flex: true},
+	{Title: "DRIVER", Width: 10, Muted: true},
+	{Title: "MOUNTPOINT", Width: 40, Flex: true, Muted: true},
 	{Title: "IN USE", Width: 6, Align: components.AlignRight},
 }
 

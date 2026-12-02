@@ -26,7 +26,7 @@ var projectColumns = []components.Column{
 	{Title: "PROJECT", Width: 20, Flex: true, Filter: true},
 	{Title: "RUNNING", Width: 7, Align: components.AlignRight},
 	{Title: "STATE", Width: 9}, // a state glyph, a space, then the state
-	{Title: "WORKING DIR", Width: 30, Flex: true, Filter: true},
+	{Title: "WORKING DIR", Width: 30, Flex: true, Filter: true, Muted: true},
 }
 
 // noWorkingDir is the WORKING DIR cell of a project whose containers record

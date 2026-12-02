@@ -133,7 +133,7 @@ func TestContainersEmptyStates(t *testing.T) {
 	f := dockerfake.New()
 	f.AddContainer(ctr(cid(0), "old", "alpine", container.StateExited, "Exited (0)"))
 	e = newEnv(t, f, 100, 8)
-	if !strings.Contains(e.screen(), "No running containers (1 stopped; press a to show all).") {
+	if !strings.Contains(e.screen(), "No running containers (1 stopped; press  a  to show all).") {
 		t.Errorf("only stopped containers:\n%s", e.screen())
 	}
 }

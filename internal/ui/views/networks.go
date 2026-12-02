@@ -29,9 +29,9 @@ const networkPruneTimeout = 5 * time.Minute
 // filter.
 var networkColumns = []components.Column{
 	{Title: "NAME", Width: 30, Flex: true, Filter: true},
-	{Title: "DRIVER", Width: 10},
-	{Title: "SCOPE", Width: 6},
-	{Title: "SUBNET", Width: 18, Flex: true},
+	{Title: "DRIVER", Width: 10, Muted: true},
+	{Title: "SCOPE", Width: 6, Muted: true},
+	{Title: "SUBNET", Width: 18, Flex: true, Muted: true},
 	{Title: "IN USE", Width: 6, Align: components.AlignRight},
 }
 
