@@ -35,4 +35,4 @@
 
 ## 6. Integration check
 
-- [ ] 6.1 Run `go test ./...` and `go vet ./...`, then launch drydock against a local engine at 80x24 and 30x20. Open a container delete, an image prune and the pull and create-volume prompts, and confirm that each matches the spec scenarios (labels, keycaps, item colors, field background), including with `NO_COLOR=1`.
+- [x] 6.1 Run `go test ./...` and `go vet ./...`, then launch drydock against a local engine at 80x24 and 30x20. Open a container delete, an image prune and the pull and create-volume prompts, and confirm that each matches the spec scenarios (labels, keycaps, item colors, field background), including with `NO_COLOR=1`.
