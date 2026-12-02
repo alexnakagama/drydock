@@ -163,16 +163,33 @@ go install ./cmd/drydock
 
 ## Using drydock
 
-The header shows where you are on the left, for example
-`drydock > containers`, and the connection state on the right
+The breadcrumb tells you where you are: `drydock` followed by every view
+you have opened, for example `drydock > containers` or
+`drydock > containers > web > logs` for a container's logs. The header
+starts with `drydock` in bold as the brand mark. On terminals with a frame
+around the view (see below), the header shows only the brand mark and the
+frame's top edge shows the rest of the breadcrumb. On smaller terminals the
+header shows the whole breadcrumb, with the last segment in bold.
+
+After the breadcrumb, the header shows the current view's modes as pills,
+each padded by one cell on a subtle background: `running` or `all`,
+`stats` and `sort mem` in a containers view, `tagged` or `all` in the
+images view, `following`, `paused` or `ended` in the logs view, and an
+applied filter or log search, such as `/pos`. Without color the padding
+still keeps the pills apart. When the header is too narrow, whole pills are
+dropped from the last one, with the filter's pill kept until it is the only
+one left; a pill is never cut in the middle. Only once no pill is left is
+the breadcrumb shortened with `…`.
+
+The connection state is on the right of the header
 (`● connected`). When the active Docker context is not `default`, the
 connection state is preceded by `ctx:<name>`, for example
 `ctx:colima ● connected`, so you always see which engine your actions
 apply to. With the `default` context there is no indicator. Names wider
 than 20 terminal cells are cut with `…`, and control characters in them are
 replaced, so a name can never alter the terminal. When fewer than 10
-columns would be left for the breadcrumb, the context indicator is dropped
-first, keeping the full connection state; only if the breadcrumb is still
+columns would be left for the breadcrumb and pills, the context indicator is
+dropped first, keeping the full connection state; only if they are still
 that short is the state shortened to its symbol (`●`).
 
 On terminals at least 5 lines tall, a tab strip below the header lists the
@@ -189,20 +206,33 @@ when it is `(0)`.
 
 On terminals at least 12 lines tall and 40 columns wide, the view below the
 tab strip is drawn inside a rounded frame, for example
-`╭─ containers ──────── 3/12 ─╮`. The frame's top edge shows the view's title
-at the left (`containers`, or `web > logs` for a container's logs) and its
-position at the right. List views show the selected row and how many rows are
-listed: `3/12`, or `3/5 of 12` while a filter is applied. The number after `of`
-counts the rows of the current view, so with `a` off it can be lower than the
-tab count. The logs and inspect views show which lines are on screen, how many
-there are, and how far down the last shown line is, as `13-24/40 · 60%`; while
-a logs search is applied they count matching lines only, and they show nothing
-while there are no lines yet. When the title and the position do not both fit,
-the position is shown in full and the title is shortened. On smaller terminals
-there is no frame and the position is shown at the right of the tab strip
-instead; on terminals at least 12 lines tall but narrower than 40 columns, a
-thin rule separates the tab strip from the list. The frame's glyphs stay
-visible without color.
+`╭─ containers ──────── 3/12 ─╮`. The frame's top edge shows the breadcrumb
+without `drydock` at the left, as its title (`containers`, or
+`containers > web > logs` for a container's logs, or
+`images > nginx:1.27 > containers` for the containers using an image), and
+the view's position at the right. List views show the selected row and how
+many rows are listed: `3/12`, or `3/5 of 12` while a filter is applied. The
+number after `of` counts the rows of the current view, so with `a` off it can
+be lower than the tab count. The logs and inspect views show which lines are
+on screen, how many there are, and how far down the last shown line is, as
+`13-24/40 · 60%`; while a logs search is applied they count matching lines
+only, and they show nothing while there are no lines yet. When the title and
+the position do not both fit, the position is shown in full and the title
+gives way from the front: its leading segments are replaced by `…`, as in
+`… > web > logs` and then `… > logs`, and only then is the last segment
+shortened with `…`, or left out when there is almost no room.
+
+While the view has more rows or lines than fit, the frame's right side is a
+scrollbar: the plain `│` border with a thumb drawn as `┃` in the accent
+color, as long as the share of the rows or lines in view, and at the top or
+bottom end only while the first or last one is in view. When everything
+fits, the right side is the plain border.
+
+On smaller terminals there is no frame and no scrollbar, and the position is
+shown at the right of the tab strip instead (below 5 lines, where there is no
+tab strip, it is not shown); on terminals at least 12 lines tall but
+narrower than 40 columns, a thin rule separates the tab strip from the list.
+The frame's glyphs, the scrollbar's included, stay visible without color.
 
 List columns are as wide as their content needs; spare width goes to the last
 column when it can grow (such as PORTS or MEM), and is otherwise left blank at
@@ -311,11 +341,12 @@ back to name. CPU and MEM sort largest first (CPU on the value shown, MEM on
 memory usage), ties fall back to name order, and rows showing `-` come last,
 in name order. Choosing CPU or MEM turns stats on if they are off, and
 cycling back to name leaves them on. While sorted by CPU or MEM, the header
-shows `sort cpu` or `sort mem`, the rows re-sort each time the values
-refresh, and the selected container stays selected as its row moves. Like
-stats, the order applies to every containers view and is remembered for the
-next run; a remembered CPU or MEM order starts with stats on. Turning stats off with `t` brings back the name order. On narrow
-terminals, the `o` hint is the first footer hint dropped and `t` the next;
+shows the pill `sort cpu` or `sort mem`, the rows re-sort each time the
+values refresh, and the selected container stays selected as its row moves.
+Like stats, the order applies to every containers view and is remembered for
+the next run; a remembered CPU or MEM order starts with stats on. Turning
+stats off with `t` brings back the name order. On narrow terminals, the `o`
+hint is the first footer hint dropped and `t` the next;
 `?` still lists both.
 
 The projects view (`4` or `:projects`) lists one row per Compose project,

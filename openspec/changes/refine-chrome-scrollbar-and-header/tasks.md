@@ -27,8 +27,8 @@
 
 ## 5. Snapshots and docs
 
-- [ ] 5.1 Check the goldens as a whole: `go test ./internal/ui ./internal/ui/views -update` produces no diff (`git status internal/ui/testdata internal/ui/views/testdata` is clean), so groups 2-4 left nothing stale.
-- [ ] 5.2 Update `README.md`'s "Using drydock" section: the header paragraph (brand mark, pills, the location moving to the frame title on framed terminals) and the frame paragraph (full path, front shortening, the scrollbar). Verify by reading the section against the spec's scenarios: the examples `drydock > containers`, `containers > web > logs` and `… > web > logs` match what the app shows.
+- [x] 5.1 Check the goldens as a whole: `go test ./internal/ui ./internal/ui/views -update` produces no diff (`git status internal/ui/testdata internal/ui/views/testdata` is clean), so groups 2-4 left nothing stale.
+- [x] 5.2 Update `README.md`'s "Using drydock" section: the header paragraph (brand mark, pills, the location moving to the frame title on framed terminals) and the frame paragraph (full path, front shortening, the scrollbar). Verify by reading the section against the spec's scenarios: the examples `drydock > containers`, `containers > web > logs` and `… > web > logs` match what the app shows.
 
 ## 6. Integration check
 
