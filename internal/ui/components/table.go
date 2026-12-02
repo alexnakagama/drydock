@@ -69,6 +69,26 @@ type Column struct {
 	// column the padding would also take the column's leftover width, and
 	// a meter is drawn after the widest text as if it were left-aligned.
 	Align Align
+	// Muted marks a secondary column: one that describes a row rather than
+	// identifies it. On an unselected row, its whole cell (alignment
+	// padding and a truncation ellipsis included) is drawn in the muted
+	// color (KindStateDim), whatever the row's tone. A known CellTones
+	// entry wins over it.
+	Muted bool
+	// MuteUnits marks a number column whose units are quieter than its
+	// digits. On an unselected row whose cell text holds at least one ASCII
+	// digit, the runs of digits and '.' keep the cell's color and every
+	// other run of the text (units, '%', separators, an ellipsis) is drawn
+	// in the muted color. A right-aligned cell's leading padding, and in a
+	// cell with a meter bar the padding after the value, the gap and the
+	// bar, keep the cell's color. A left-aligned cell's trailing padding is
+	// muted with the run before it, which does not show, since muting sets
+	// only a foreground. A known CellTones entry and Muted win over it.
+	//
+	// For each cell of an unselected row the first matching rule applies:
+	// a known CellTones entry, then Muted, then MuteUnits, then the row's
+	// Tone. The selected row is drawn with the selection style alone.
+	MuteUnits bool
 }
 
 // Tone colors an unselected row by its resource's state. The selected row
@@ -665,8 +685,9 @@ func (t *Table) growToNatural(ws, flex []int, extra int) int {
 }
 
 // cellRange is the bytes [start, end) a cell takes in a line built by
-// renderLine.
-type cellRange struct{ start, end int }
+// renderLine. text is where the cell's drawn content begins: after a
+// right-aligned cell's padding, and at start otherwise.
+type cellRange struct{ start, end, text int }
 
 // renderLine renders cells in columns of widths ws, fitted to the table
 // width less the gutter, and returns the byte range each column's cell
@@ -684,32 +705,57 @@ func (t *Table) renderLine(cells []string, ws []int) (string, []cellRange) {
 		if i < len(cells) {
 			v = Clean(cells[i])
 		}
-		start := b.Len()
+		start, text := b.Len(), b.Len()
 		// ws comes from widths, so it has one entry per column.
 		if pad := w - ansi.StringWidth(v); pad > 0 && t.cols[i].Align == AlignRight {
 			// The padding is part of the cell's range, so a cell tone
 			// covers the whole column, as it does for a left-aligned cell.
 			b.WriteString(strings.Repeat(" ", pad))
+			text = b.Len()
 			b.WriteString(v)
 		} else {
 			b.WriteString(Fit(v, w))
 		}
-		ranges[i] = cellRange{start, b.Len()}
+		ranges[i] = cellRange{start: start, end: b.Len(), text: text}
 	}
 	return Fit(b.String(), t.width-gutterWidth), ranges
 }
 
-// rowSpans covers the whole of an unselected row's line with spans: each
-// cell with a known CellTones entry in that tone's kind, and everything
-// else (other cells, the gaps, padding and a truncation ellipsis) in the
-// row tone's kind. Adjacent spans of the same kind are merged, so a row
-// without cell tones is one span, which renders exactly like its tone's
-// style over the whole line (see TestRenderSpansMatchesStyleRender).
-func rowSpans(r Row, lineLen int, ranges []cellRange) []Span {
+// rowSpans covers the whole of an unselected row's line, as built by
+// renderLine from ranges, with spans. Each cell is drawn by the first rule
+// that matches it (see Column.MuteUnits):
+//
+//  1. a known CellTones entry: the whole cell in that tone's kind;
+//  2. a Muted column: the whole cell in KindStateDim;
+//  3. a MuteUnits column whose text holds a digit: runs of digits and '.'
+//     in the row tone's kind, the other runs of the text in KindStateDim;
+//  4. otherwise the row tone's kind.
+//
+// Everything outside the cells (the gaps, and padding past the last
+// column) is in the row tone's kind. bars is this frame's meterWidths: a
+// cell with a bar has only its row's own value scanned for units, so its
+// padding, gap and bar keep the cell's kind. Adjacent spans of the same
+// kind are merged, so a row without cell tones or muted cells is one span,
+// which renders exactly like its tone's style over the whole line (see
+// TestRenderSpansMatchesStyleRender), and so is a ToneDim row. Span
+// boundaries always fall between characters.
+func (t *Table) rowSpans(r Row, line string, ranges []cellRange, bars []int) []Span {
+	lineLen := len(line)
 	rowKind := r.Tone.kind()
-	spans := make([]Span, 0, 1+2*min(len(r.CellTones), len(ranges)))
+	// A cell is at most two spans (a gap and itself), except a MuteUnits
+	// cell, which is typically a handful (for example 512.3|MiB / |2|GiB).
+	units := 0
+	for _, col := range t.cols {
+		if col.MuteUnits {
+			units++
+		}
+	}
+	spans := make([]Span, 0, 1+2*len(ranges)+4*units)
 	add := func(start, end int, k SpanKind) {
-		start, end = min(start, lineLen), min(end, lineLen)
+		// ranges are offsets into the line before renderLine cut it, so an
+		// offset can fall inside the cut's ellipsis: move it to the end of
+		// that character, as RenderSpans would.
+		start, end = runeBoundary(line, start), runeBoundary(line, end)
 		if start >= end {
 			return
 		}
@@ -720,21 +766,62 @@ func rowSpans(r Row, lineLen int, ranges []cellRange) []Span {
 		spans = append(spans, Span{Start: start, End: end, Kind: k})
 	}
 	pos := 0
-	for i, rg := range ranges {
-		if i >= len(r.CellTones) {
-			break
-		}
-		k := r.CellTones[i].kind()
-		if k == KindNone {
-			k = rowKind
-		}
+	for c, rg := range ranges {
 		add(pos, rg.start, rowKind)
-		add(rg.start, rg.end, k)
 		pos = max(pos, rg.end)
+		var col Column
+		if c < len(t.cols) {
+			col = t.cols[c]
+		}
+		k := KindNone
+		if c < len(r.CellTones) {
+			k = r.CellTones[c].kind()
+		}
+		switch {
+		case k != KindNone:
+			add(rg.start, rg.end, k)
+		case col.Muted:
+			add(rg.start, rg.end, KindStateDim)
+		case col.MuteUnits:
+			// The scanned text: up to the cell's end, or only the row's own
+			// value when the cell holds a bar (see meterCells).
+			text, end := min(max(rg.text, rg.start), rg.end, lineLen), min(rg.end, lineLen)
+			if bars != nil && r.HasMeter && c < len(bars) && bars[c] > 0 && c < len(r.Cells) {
+				end = min(end, text+len(Clean(r.Cells[c])))
+			}
+			if !strings.ContainsAny(line[text:end], "0123456789") {
+				add(rg.start, rg.end, rowKind)
+				break
+			}
+			add(rg.start, text, rowKind)
+			// Bytes, not runes: digits and '.' are ASCII, and every byte of
+			// a multi-byte rune is outside that set, so a rune is never
+			// split between two runs.
+			for i := text; i < end; {
+				num := isNumByte(line[i])
+				j := i + 1
+				for j < end && isNumByte(line[j]) == num {
+					j++
+				}
+				if num {
+					add(i, j, rowKind)
+				} else {
+					add(i, j, KindStateDim)
+				}
+				i = j
+			}
+			add(end, rg.end, rowKind)
+		default:
+			add(rg.start, rg.end, rowKind)
+		}
 	}
 	add(pos, lineLen, rowKind)
 	return spans
 }
+
+// isNumByte reports whether b is part of a number's digits for MuteUnits:
+// an ASCII digit or a decimal point.
+func isNumByte(b byte) bool { return b >= '0' && b <= '9' || b == '.' }
 
 // meterWidths returns the width of the bar drawn in each column this frame,
 // given the rendered column widths ws, or nil if no column draws one. A
@@ -849,7 +936,7 @@ func (t *Table) View() string {
 			// glyph).
 			line = t.gutter(line, true, t.IsMarked(r.Key))
 		} else {
-			line = t.gutter(RenderSpans(line, rowSpans(r, len(line), ranges)), false, t.IsMarked(r.Key))
+			line = t.gutter(RenderSpans(line, t.rowSpans(r, line, ranges, bars)), false, t.IsMarked(r.Key))
 		}
 		lines = append(lines, line)
 	}

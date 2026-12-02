@@ -7,6 +7,7 @@ import (
 	"slices"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -1886,7 +1887,8 @@ func TestTableCellTonesTruncated(t *testing.T) {
 }
 
 func TestRowSpans(t *testing.T) {
-	ranges := []cellRange{{0, 3}, {5, 8}, {10, 14}}
+	ranges := []cellRange{{start: 0, end: 3}, {start: 5, end: 8, text: 5}, {start: 10, end: 14, text: 10}}
+	var tb Table // no columns: no cell is muted
 	for _, tc := range []struct {
 		name    string
 		r       Row
@@ -1906,10 +1908,315 @@ func TestRowSpans(t *testing.T) {
 		{"empty line", Row{Tone: ToneGood, CellTones: []Tone{ToneBad}}, 0, []Span{}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			if got := rowSpans(tc.r, tc.lineLen, ranges); !slices.Equal(got, tc.want) {
+			line := strings.Repeat("x", tc.lineLen)
+			if got := tb.rowSpans(tc.r, line, ranges, nil); !slices.Equal(got, tc.want) {
 				t.Errorf("rowSpans = %v, want %v", got, tc.want)
 			}
 		})
+	}
+}
+
+// newMutedTable returns a table of fixed columns NAME (6), PORTS (8,
+// Muted), MEM (15, MuteUnits) and SIZE (7, right-aligned, MuteUnits), 42
+// cells wide less the gutter, so the cells start at bytes 0, 8, 18 and 35
+// of an ASCII line.
+func newMutedTable(rows ...Row) Table {
+	tb := NewTable([]Column{
+		{Title: "NAME", Width: 6, Filter: true},
+		{Title: "PORTS", Width: 8, Muted: true, Filter: true},
+		{Title: "MEM", Width: 15, MuteUnits: true},
+		{Title: "SIZE", Width: 7, Align: AlignRight, MuteUnits: true},
+	})
+	tb.SetSize(gutterWidth+42, 10)
+	tb.SetRows(rows)
+	return tb
+}
+
+func TestRowSpansMuted(t *testing.T) {
+	const (
+		good = KindStateGood
+		dim  = KindStateDim
+		bad  = KindStateBad
+	)
+	for _, tc := range []struct {
+		name string
+		r    Row
+		want []Span
+	}{
+		{
+			// PORTS muted whole; in MEM 512.3 and 2 stay in the row's color
+			// while "MiB / " and "GiB" are muted; SIZE's leading padding and
+			// 187 keep the row's color and MB is muted.
+			"running row", Row{Cells: []string{"web", "80/tcp", "512.3MiB / 2GiB", "187MB"}, Tone: ToneGood},
+			[]Span{{0, 8, good}, {8, 16, dim}, {16, 23, good}, {23, 29, dim}, {29, 30, good}, {30, 33, dim}, {33, 40, good}, {40, 42, dim}},
+		},
+		{
+			"default row", Row{Cells: []string{"web", "80/tcp", "1.5GiB", "9B"}},
+			[]Span{{0, 8, KindNone}, {8, 16, dim}, {16, 21, KindNone}, {21, 33, dim}, {33, 41, KindNone}, {41, 42, dim}},
+		},
+		{
+			"placeholders keep the row's color", Row{Cells: []string{"old", "", "-", "-"}, Tone: ToneGood},
+			[]Span{{0, 8, good}, {8, 16, dim}, {16, 42, good}},
+		},
+		{
+			"a cell tone wins over MuteUnits", Row{Cells: []string{"db", "", "950MiB / 1GiB", "187MB"}, Tone: ToneGood, CellTones: []Tone{0, 0, ToneBad}},
+			[]Span{{0, 8, good}, {8, 16, dim}, {16, 18, good}, {18, 33, bad}, {33, 40, good}, {40, 42, dim}},
+		},
+		{
+			"a cell tone wins over Muted", Row{Cells: []string{"db", "80/tcp", "-", "-"}, Tone: ToneGood, CellTones: []Tone{0, ToneWarn}},
+			[]Span{{0, 8, good}, {8, 16, KindStateWarn}, {16, 42, good}},
+		},
+		{
+			"a dimmed row is one span", Row{Cells: []string{"old", "80/tcp", "512.3MiB / 2GiB", "187MB"}, Tone: ToneDim},
+			[]Span{{0, 42, dim}},
+		},
+		{
+			// One cell over the column: Fit keeps 14 bytes and adds the
+			// 3-byte ellipsis, which is muted whole with the G before it.
+			"truncated MuteUnits cell", Row{Cells: []string{"web", "", "512.3MiB / 12GiB", "187MB"}, Tone: ToneGood},
+			[]Span{{0, 8, good}, {8, 16, dim}, {16, 23, good}, {23, 29, dim}, {29, 31, good}, {31, 35, dim}, {35, 42, good}, {42, 44, dim}},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			tb := newMutedTable()
+			line, ranges := tb.renderLine(tc.r.Cells, tb.widths())
+			got := tb.rowSpans(tc.r, line, ranges, nil)
+			if !slices.Equal(got, tc.want) {
+				t.Errorf("rowSpans = %v, want %v (line %q)", got, tc.want, line)
+			}
+		})
+	}
+}
+
+// Whatever the width the line is cut to, the spans cover the whole line, in
+// order and without gaps, and never start or end inside a character.
+func TestRowSpansMutedCoverCutLines(t *testing.T) {
+	r := Row{Cells: []string{"wéb", "80/tcp→443", "512.3MiB / 12GiB", "187MB"}, Tone: ToneGood, CellTones: []Tone{0, 0, 0, ToneDefault}}
+	for width := 0; width <= gutterWidth+50; width++ {
+		tb := newMutedTable()
+		tb.SetSize(width, 10)
+		line, ranges := tb.renderLine(r.Cells, tb.widths())
+		spans := tb.rowSpans(r, line, ranges, nil)
+		pos := 0
+		for _, sp := range spans {
+			if sp.Start != pos || sp.End <= sp.Start {
+				t.Fatalf("width %d: spans %v do not tile line %q", width, spans, line)
+			}
+			if !utf8.RuneStart(line[sp.Start]) || (sp.End < len(line) && !utf8.RuneStart(line[sp.End])) {
+				t.Errorf("width %d: span %v splits a character of %q", width, sp, line)
+			}
+			pos = sp.End
+		}
+		if pos != len(line) {
+			t.Errorf("width %d: spans %v end at %d, line %q is %d bytes", width, spans, pos, line, len(line))
+		}
+	}
+}
+
+// In a MuteUnits meter column, whatever the width, the spans tile the line
+// without splitting a character, and nothing after a row's own value (the
+// padding, the gap and the bar) is ever muted. Rows without a meter, and
+// rows with fewer cells than columns, are scanned like any other cell.
+func TestRowSpansMuteUnitsMeterCoverCutLines(t *testing.T) {
+	rows := []Row{
+		{Key: "a", Cells: []string{"web", "512.3MiB / 2GiB"}, Tone: ToneGood, Meter: 0.25, HasMeter: true},
+		{Key: "b", Cells: []string{"db", "1B / 1GiB"}, Tone: ToneGood, Meter: 1, HasMeter: true},
+		{Key: "c", Cells: []string{"old", "-"}, Tone: ToneGood, Meter: 0.5, HasMeter: true},
+		{Key: "d", Cells: []string{"api", "8MiB / 1GiB"}, Tone: ToneGood}, // no meter
+		{Key: "e", Cells: []string{"short"}, Tone: ToneGood, HasMeter: true},
+	}
+	for _, align := range []Align{AlignLeft, AlignRight} {
+		barsSeen := false
+		for width := 0; width <= 70; width++ {
+			tb := NewTable([]Column{
+				{Title: "NAME", Width: 6},
+				{Title: "MEM", Width: 19, Flex: true, Meter: true, MuteUnits: true, Align: align},
+			})
+			tb.SetSize(width, 10)
+			tb.SetRows(rows)
+			ws := tb.widths()
+			bars := tb.meterWidths(ws)
+			for _, r := range rows {
+				line, ranges := tb.renderLine(tb.meterCells(r, bars), ws)
+				spans := tb.rowSpans(r, line, ranges, bars)
+				pos := 0
+				for _, sp := range spans {
+					if sp.Start != pos || sp.End <= sp.Start {
+						t.Fatalf("align %d width %d row %s: spans %v do not tile line %q", align, width, r.Key, spans, line)
+					}
+					if !utf8.RuneStart(line[sp.Start]) || (sp.End < len(line) && !utf8.RuneStart(line[sp.End])) {
+						t.Errorf("align %d width %d row %s: span %v splits a character of %q", align, width, r.Key, sp, line)
+					}
+					pos = sp.End
+				}
+				if pos != len(line) {
+					t.Errorf("align %d width %d row %s: spans %v end at %d of %d bytes", align, width, r.Key, spans, pos, len(line))
+				}
+				if bars == nil || bars[1] == 0 || !r.HasMeter || len(r.Cells) < 2 {
+					continue
+				}
+				barsSeen = true
+				valueEnd := ranges[1].text + len(Clean(r.Cells[1]))
+				for _, sp := range spans {
+					if sp.Kind == KindStateDim && sp.End > valueEnd {
+						t.Errorf("align %d width %d row %s: muted span %v runs past the value (ends at %d) in %q", align, width, r.Key, sp, valueEnd, line)
+					}
+				}
+				if !strings.Contains(line[valueEnd:], Bar(r.Meter, bars[1])) {
+					t.Errorf("align %d width %d row %s: no bar after the value in %q", align, width, r.Key, line)
+				}
+			}
+		}
+		if !barsSeen {
+			t.Errorf("align %d: no width drew a bar, so the bar checks prove nothing", align)
+		}
+	}
+}
+
+func TestRenderLineTextOffset(t *testing.T) {
+	tb := newMutedTable()
+	line, ranges := tb.renderLine([]string{"web", "80/tcp", "1GiB", "187MB"}, tb.widths())
+	for c, want := range []int{0, 8, 18, 35 + 2} { // SIZE: 7 - len("187MB") = 2 cells of padding
+		if rg := ranges[c]; rg.text != want {
+			t.Errorf("cell %d: text at %d, want %d (range %+v, line %q)", c, rg.text, want, rg, line)
+		}
+	}
+	if got := line[ranges[3].text:ranges[3].end]; got != "187MB" {
+		t.Errorf("right-aligned cell text = %q, want %q", got, "187MB")
+	}
+	// A right-aligned cell wider than its column is cut, not padded.
+	_, ranges = tb.renderLine([]string{"", "", "", "123456789MB"}, tb.widths())
+	if rg := ranges[3]; rg.text != rg.start {
+		t.Errorf("cut right-aligned cell: text at %d, want its start %d", rg.text, rg.start)
+	}
+}
+
+// A MuteUnits meter column mutes the units of its row's own value only: the
+// padding to the widest value, the gap and the bar keep the row's color.
+func TestTableMuteUnitsMeterBar(t *testing.T) {
+	tb := NewTable([]Column{
+		{Title: "NAME", Width: 6, Filter: true},
+		{Title: "MEM", Width: 19, Flex: true, Filter: true, Meter: true, MuteUnits: true},
+	})
+	tb.SetSize(60, 10)
+	web := meterRow("web", "512.3MiB / 2GiB", 0.25) // 15 cells, the widest
+	web.Tone = ToneGood
+	short := meterRow("db", "1B / 1GiB", 0.5) // shorter than the widest value
+	short.Tone = ToneGood
+	tb.SetRows([]Row{meterRow("sel", "8.1MiB / 1GiB", 1), web, short})
+	lines := strings.Split(tb.View(), "\n")
+
+	bar := Bar(0.25, 10)
+	cell := Fit("512.3MiB / 2GiB"+"  "+bar, 50)
+	want := "  " + Styles.RowGood.Render("web     512.3") + Styles.RowDim.Render("MiB / ") +
+		Styles.RowGood.Render("2") + Styles.RowDim.Render("GiB") +
+		Styles.RowGood.Render(cell[len("512.3MiB / 2GiB"):])
+	if lines[2] != want {
+		t.Errorf("meter row rendered\n%q, want\n%q", lines[2], want)
+	}
+	if !strings.Contains(lines[2], bar) {
+		t.Fatalf("meter row %q has no bar", lines[2])
+	}
+	// The padding up to the widest value is not part of the value, so it
+	// keeps the row's color with the gap and the bar.
+	cell = Fit(Fit("1B / 1GiB", 15)+"  "+Bar(0.5, 10), 50)
+	want = "  " + Styles.RowGood.Render("db      1") + Styles.RowDim.Render("B / ") +
+		Styles.RowGood.Render("1") + Styles.RowDim.Render("GiB") +
+		Styles.RowGood.Render(cell[len("1B / 1GiB"):])
+	if lines[3] != want {
+		t.Errorf("short meter row rendered\n%q, want\n%q", lines[3], want)
+	}
+}
+
+// A Muted cell is muted whole on an unselected row, a truncation ellipsis
+// included, and the selected row shows the selection style alone.
+func TestTableMutedCellView(t *testing.T) {
+	tb := NewTable([]Column{
+		{Title: "NAME", Width: 6, Filter: true},
+		{Title: "MOUNTPOINT", Width: 10, Muted: true},
+		{Title: "MEM", Width: 8, MuteUnits: true},
+	})
+	tb.SetSize(gutterWidth+6+2+10+2+8, 10)
+	rows := []Row{
+		{Key: "sel", Cells: []string{"sel", "/var/lib/docker/volumes/sel", "1.5GiB"}, Tone: ToneGood},
+		{Key: "data", Cells: []string{"data", "/var/lib/docker/volumes/data", "2GiB"}, Tone: ToneGood},
+	}
+	tb.SetRows(rows)
+	lines := strings.Split(tb.View(), "\n")
+
+	want := "  " + Styles.RowGood.Render("data    ") + Styles.RowDim.Render("/var/lib/…") +
+		Styles.RowGood.Render("  2") + Styles.RowDim.Render("GiB    ")
+	if lines[2] != want {
+		t.Errorf("muted row rendered\n%q, want\n%q", lines[2], want)
+	}
+	plain, _ := tb.renderLine(rows[0].Cells, tb.widths())
+	if want := Styles.SelectionMarker.Render(selectionMarker) + Styles.TableSelected.Render(" "+plain); lines[1] != want {
+		t.Errorf("selected row rendered\n%q, want\n%q", lines[1], want)
+	}
+	dimOpen, _, _ := strings.Cut(Styles.RowDim.Render("x"), "x")
+	if dimOpen == "" || strings.Contains(lines[1], dimOpen) {
+		t.Errorf("selected row %q carries the muted color (open %q)", lines[1], dimOpen)
+	}
+}
+
+// Muted and MuteUnits only add styling: stripped of it, every view is the
+// one the same table draws without them, and the filter lists the same rows.
+func TestTableMutingKeepsTextUnchanged(t *testing.T) {
+	cols := func(mute bool) []Column {
+		return []Column{
+			{Title: "NAME", Width: 6, Filter: true},
+			{Title: "PORTS", Width: 8, Flex: true, Filter: true, Muted: mute},
+			{Title: "CPU", Width: 6, Align: AlignRight, MuteUnits: mute},
+			{Title: "MEM", Width: 15, Flex: true, Filter: true, Meter: true, MuteUnits: mute},
+		}
+	}
+	rows := []Row{
+		{Key: "web", Cells: []string{"web", "0.0.0.0:8080->80/tcp", "12.5%", "512.3MiB / 2GiB"}, Tone: ToneGood, Meter: 0.25, HasMeter: true},
+		{Key: "db", Cells: []string{"db", "5432/tcp", "95.0%", "1.9GiB / 2GiB"}, Tone: ToneGood, CellTones: []Tone{0, 0, ToneBad, ToneBad}, Meter: 0.95, HasMeter: true},
+		{Key: "old", Cells: []string{"old", "", "-", "-"}, Tone: ToneDim},
+		{Key: "wide", Cells: []string{"wïde-名前", "80/tcp→443/tcp, 9000/udp", "1234.5%", "999.9MiB / 12GiB"}, Tone: ToneWarn},
+	}
+	styled := false // whether muting changed the styling of any view
+	for _, filter := range []string{"", "tcp", "gib", "名"} {
+		for width := 0; width <= 90; width += 3 {
+			var views, raw [2]string
+			var listed [2][]string
+			for i, mute := range []bool{false, true} {
+				tb := NewTable(cols(mute))
+				tb.SetSize(width, 8)
+				tb.SetRows(rows)
+				press(t, &tb, "j") // select db, so web is drawn with its spans
+				if filter != "" {
+					press(t, &tb, "/")
+					typeText(&tb, filter)
+					press(t, &tb, "enter")
+				}
+				raw[i] = tb.View()
+				views[i] = ansi.Strip(raw[i])
+				for _, r := range tb.visible {
+					listed[i] = append(listed[i], r.Key)
+				}
+			}
+			if views[0] != views[1] {
+				t.Errorf("filter %q width %d: muted view\n%s\ndiffers from\n%s", filter, width, views[1], views[0])
+			}
+			if !slices.Equal(listed[0], listed[1]) {
+				t.Errorf("filter %q width %d: muted table lists %v, want %v", filter, width, listed[1], listed[0])
+			}
+			styled = styled || raw[0] != raw[1]
+			// Every style the muted spans open is closed, on every line.
+			for _, l := range strings.Split(raw[1], "\n") {
+				if n := strings.Count(l, "\x1b[m"); n != strings.Count(l, "\x1b[")-n {
+					t.Errorf("filter %q width %d: %q opens and closes unevenly", filter, width, l)
+				}
+				if strings.Contains(l, "\x1b[") && !strings.HasSuffix(strings.TrimRight(l, " "), "\x1b[m") {
+					t.Errorf("filter %q width %d: line %q does not end with a reset", filter, width, l)
+				}
+			}
+		}
+	}
+	if !styled {
+		t.Error("muted columns never changed the styling, so the comparison proves nothing")
 	}
 }
 
