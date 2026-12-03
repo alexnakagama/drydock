@@ -46,8 +46,8 @@
 
 ## 6. Wiring and docs
 
-- [ ] 6.1 Change `views.Resources` to return `([]ui.Resource, ui.Option)`, the option being a new `Prefs.detailOption()` method that returns `ui.WithDetailPane(!p.HideDetail, …)`, whose callback sets `HideDetail` and returns `p.save()`. In `cmd/drydock/main.go:275`, assign the two results first, then call `ui.New(res, initialResource, append(opts, detail)...)`. Update every `Resources` caller in tests. Add a `withDetailPane()` opt-in to the views harness (`harness_test.go`) that passes `e.prefs.detailOption()` to `ui.New`. Verify with a `saved_prefs_test.go` case on that harness: with default settings, the pane is drawn at 160×30; pressing `v` hides it and the written file has `"layout": {"detail": false}`; a fresh harness started from that file starts with the pane hidden.
-- [ ] 6.2 Update README: the key table (`v` toggle details, global, list views), the remembered-settings list and the settings-file example; verify the README's described keys match `keys.Global` and that the state.json example matches `encode` output
+- [x] 6.1 Change `views.Resources` to return `([]ui.Resource, ui.Option)`, the option being a new `Prefs.detailOption()` method that returns `ui.WithDetailPane(!p.HideDetail, …)`, whose callback sets `HideDetail` and returns `p.save()`. In `cmd/drydock/main.go:275`, assign the two results first, then call `ui.New(res, initialResource, append(opts, detail)...)`. Update every `Resources` caller in tests. Add a `withDetailPane()` opt-in to the views harness (`harness_test.go`) that passes `e.prefs.detailOption()` to `ui.New`. Verify with a `saved_prefs_test.go` case on that harness: with default settings, the pane is drawn at 160×30; pressing `v` hides it and the written file has `"layout": {"detail": false}`; a fresh harness started from that file starts with the pane hidden.
+- [x] 6.2 Update README: the key table (`v` toggle details, global, list views), the remembered-settings list and the settings-file example; verify the README's described keys match `keys.Global` and that the state.json example matches `encode` output
 
 ## 7. Integration checks
 

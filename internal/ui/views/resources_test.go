@@ -6,16 +6,19 @@ import (
 	"testing"
 
 	tea "charm.land/bubbletea/v2"
+	"github.com/charmbracelet/x/ansi"
 
 	"github.com/alexnakagama/drydock/internal/docker/dockerfake"
 	settings "github.com/alexnakagama/drydock/internal/prefs"
 	"github.com/alexnakagama/drydock/internal/store"
+	"github.com/alexnakagama/drydock/internal/ui"
 	"github.com/alexnakagama/drydock/internal/ui/keys"
+	"github.com/alexnakagama/drydock/internal/ui/uitest"
 )
 
 // Every resource needs a number key, and the tab strip a count.
 func TestResourcesFitTabKeys(t *testing.T) {
-	rs := Resources(nil, settings.Settings{}, nil)
+	rs, _ := Resources(nil, settings.Settings{}, nil)
 	if n, max := len(rs), len(keys.Global.TabKeys()); n > max {
 		t.Errorf("%d resources but only %d number keys", n, max)
 	}
@@ -30,7 +33,8 @@ func TestResourcesFitTabKeys(t *testing.T) {
 // command bar accepts.
 func TestResourcesOrder(t *testing.T) {
 	var got []string
-	for _, r := range Resources(nil, settings.Settings{}, nil) {
+	rs, _ := Resources(nil, settings.Settings{}, nil)
+	for _, r := range rs {
 		got = append(got, r.Name+"/"+strings.Join(r.Aliases, ","))
 	}
 	want := []string{"containers/co", "images/im", "volumes/vol", "projects/pr", "networks/net"}
@@ -46,7 +50,7 @@ func TestResourcesShareSessionPrefsStartingOff(t *testing.T) {
 		t.Fatal("the zero Prefs has stats on or a stats sort")
 	}
 	st := store.New(dockerfake.New(), func(tea.Msg) {})
-	rs := Resources(st, settings.Settings{}, nil)
+	rs, _ := Resources(st, settings.Settings{}, nil)
 	cv := rs[0].New(store.Snapshot{}).(*containersView)
 	iv := rs[1].New(store.Snapshot{}).(*imagesView)
 	vv := rs[2].New(store.Snapshot{}).(*volumesView)
@@ -64,7 +68,8 @@ func TestResourcesShareSessionPrefsStartingOff(t *testing.T) {
 	}
 	// Settings chosen in one session do not carry into the next.
 	cv.prefs.Stats, cv.prefs.Sort = true, sortCPU
-	again := Resources(st, settings.Settings{}, nil)[0].New(store.Snapshot{}).(*containersView)
+	rs2, _ := Resources(st, settings.Settings{}, nil)
+	again := rs2[0].New(store.Snapshot{}).(*containersView)
 	t.Cleanup(again.Close)
 	if again.prefs == cv.prefs {
 		t.Error("a new Resources reuses the previous session's Prefs")
@@ -184,4 +189,49 @@ func TestPrefsSaveWithoutSaver(t *testing.T) {
 	if cmd := (&Prefs{}).save(); cmd != nil {
 		t.Error("save on the zero Prefs returned a command")
 	}
+}
+
+// The option Resources returns is wired to the views' shared settings: it
+// starts the pane as the saved settings say (shown by default), and `v`
+// records the new choice in the Prefs every view reads.
+func TestResourcesDetailOption(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		saved settings.Settings
+		shown bool
+	}{
+		{"defaults", settings.Settings{}, true},
+		{"hidden", settings.Settings{Sort: settings.SortName, HideDetail: true}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := store.New(dockerfake.New(), func(tea.Msg) {})
+			rs, detail := Resources(st, tc.saved, nil)
+			if detail == nil {
+				t.Fatal("Resources returned no detail pane option")
+			}
+			m := ui.New(rs, "containers", detail)
+			t.Cleanup(m.Close)
+			m.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
+			if got := paneOnScreen(m); got != tc.shown {
+				t.Fatalf("pane drawn %v, want %v; screen:\n%s", got, tc.shown, ansi.Strip(m.View().Content))
+			}
+			cv := rs[0].New(store.Snapshot{}).(*containersView)
+			t.Cleanup(cv.Close)
+			if _, cmd := m.Update(uitest.KeyPress("v")); cmd != nil {
+				t.Error("toggling without a saver returned a command")
+			}
+			if paneOnScreen(m) == tc.shown {
+				t.Error("v did not toggle the pane")
+			}
+			if cv.prefs.HideDetail != tc.shown {
+				t.Errorf("shared HideDetail = %v after v, want %v", cv.prefs.HideDetail, tc.shown)
+			}
+		})
+	}
+}
+
+// paneOnScreen reports whether m's frame is split by the detail pane.
+func paneOnScreen(m *ui.Model) bool {
+	ls := strings.Split(ansi.Strip(m.View().Content), "\n")
+	return len(ls) > 3 && strings.Contains(ls[2], "┬")
 }

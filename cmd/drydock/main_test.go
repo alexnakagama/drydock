@@ -533,6 +533,35 @@ func TestNewModelShowsContext(t *testing.T) {
 	}
 }
 
+// TestNewModelDetailPane checks that newModel wires the detail pane to the
+// saved settings: shown by default on a wide terminal, hidden when the
+// settings say so. Without the option the root would start with it off.
+func TestNewModelDetailPane(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		start startup
+		want  bool
+	}{
+		{"defaults", startup{}, true},
+		{"hidden", startup{settings: prefs.Settings{Sort: prefs.SortName, HideDetail: true}}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := dockerfake.New()
+			st := store.New(svc, func(tea.Msg) {})
+			m := newModel(st, svc, tc.start)
+			t.Cleanup(m.Close)
+			m.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
+			lines := strings.Split(ansi.Strip(m.View().Content), "\n")
+			if len(lines) < 3 {
+				t.Fatalf("screen has %d lines", len(lines))
+			}
+			if got := strings.Contains(lines[2], "┬"); got != tc.want {
+				t.Errorf("frame top %q: pane drawn %v, want %v", lines[2], got, tc.want)
+			}
+		})
+	}
+}
+
 // --- saved settings ---
 
 // writeStateFile writes data as the settings file under the XDG state

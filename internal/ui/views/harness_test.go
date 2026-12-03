@@ -67,6 +67,8 @@ type env struct {
 	prefs       *Prefs
 	// execResult is returned by the fake terminal handover.
 	execResult error
+	// detailPane wires the root's detail pane to prefs (see withDetailPane).
+	detailPane bool
 
 	// confirmBodies are the bodies of the confirmations the views asked
 	// for, in order (see recordConfirm).
@@ -86,12 +88,31 @@ func newEnvOn(t *testing.T, svc docker.Service, f *dockerfake.Service, width, he
 	return newEnvPrefs(t, svc, f, width, height, &Prefs{})
 }
 
+// envOption configures an env before its root model is built.
+type envOption func(*env)
+
+// withDetailPane wires the root's detail pane to the env's session
+// settings, as drydock does through Resources: the pane starts as the
+// settings say and `v` saves the choice. Without it the root is built with
+// no pane option, so the pane starts off and screen-parsing tests keep the
+// full-width layout.
+func withDetailPane() envOption {
+	return func(e *env) { e.detailPane = true }
+}
+
 // newEnvPrefs is newEnvOn with p as the session settings the views share,
 // as Resources builds them from the saved settings at startup.
-func newEnvPrefs(t *testing.T, svc docker.Service, f *dockerfake.Service, width, height int, p *Prefs) *env {
+func newEnvPrefs(t *testing.T, svc docker.Service, f *dockerfake.Service, width, height int, p *Prefs, opts ...envOption) *env {
 	t.Helper()
 	ctx, cancel := context.WithCancel(context.Background())
 	e := &env{t: t, f: f, in: make(chan tea.Msg, 256), ctx: ctx, prefs: p, projectsCfg: projectsConfig{home: testHome}}
+	for _, opt := range opts {
+		opt(e)
+	}
+	var uiOpts []ui.Option
+	if e.detailPane {
+		uiOpts = append(uiOpts, e.prefs.detailOption())
+	}
 	e.logsCfg = defaultLogsConfig()
 	e.execEnv = execEnv{
 		lookPath: func(string) (string, error) { return "/usr/bin/docker", nil },
@@ -144,7 +165,7 @@ func newEnvPrefs(t *testing.T, svc docker.Service, f *dockerfake.Service, width,
 			e.networks = append(e.networks, v)
 			return v
 		}, Count: store.Snapshot.NumNetworks},
-	}, "containers")
+	}, "containers", uiOpts...)
 	e.m.SetTimerFunc(func(time.Duration, func(time.Time) tea.Msg) tea.Cmd { return nil })
 
 	t.Cleanup(func() {
