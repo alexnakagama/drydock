@@ -5,6 +5,7 @@ import (
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/alexnakagama/drydock/internal/store"
+	"github.com/alexnakagama/drydock/internal/ui/components"
 )
 
 // View is a full-screen view on the root model's view stack: a resource
@@ -108,6 +109,21 @@ type Marker interface {
 	// Marks returns how many rows of the view are marked, and how many of
 	// those are not listed (hidden by a filter or a toggle).
 	Marks() (marked, hidden int)
+}
+
+// Detailer is implemented by list views that can describe their selected
+// row in the detail pane beside the list. The root detects it with a type
+// assertion: only while the top view is a Detailer is the pane drawn (on
+// terminals wide enough, see WithDetailPane) and does `v` toggle it.
+//
+// Detail is called on every render, so it must be cheap and must not block.
+// It builds the pane from state the view already holds; the root never asks
+// the view to fetch anything for it.
+type Detailer interface {
+	// Detail returns the pane title (the selected row's name) and its
+	// sections, or ok false when no row is selected. Text may come from the
+	// engine: the root and components.RenderDetail clean it before drawing.
+	Detail() (title string, secs []components.DetailSection, ok bool)
 }
 
 // Activatable is implemented by views that need to know whether they are on

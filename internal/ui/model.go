@@ -45,6 +45,9 @@ const (
 	statusNone statusKind = iota
 	statusSuccess
 	statusError
+	// statusInfo is a transient note about the UI itself, drawn muted and
+	// without a glyph; it expires like a success message.
+	statusInfo
 )
 
 // status is the message shown in the status area of the footer line.
@@ -117,6 +120,13 @@ type Model struct {
 
 	// startupError is shown in the status area by Init, once; "" for none.
 	startupError string
+
+	// detail reports whether the detail pane is turned on. It is drawn only
+	// while it fits and the top view is a Detailer (see paneShown).
+	detail bool
+	// onDetail is called with the new setting each time `v` toggles the
+	// pane, so it can be remembered; nil saves nothing.
+	onDetail func(bool) tea.Cmd
 }
 
 // Option configures a Model built by New.
@@ -146,6 +156,15 @@ func WithContext(name string) Option {
 // "" shows nothing.
 func WithStartupError(text string) Option {
 	return func(m *Model) { m.startupError = text }
+}
+
+// WithDetailPane sets whether the detail pane starts turned on, and the
+// function called with the new setting each time the user toggles it with
+// `v` (on the UI goroutine, inside Update), whose command is run; a nil
+// onToggle saves nothing. Without this option the pane starts off, and `v`
+// still toggles it for the session.
+func WithDetailPane(shown bool, onToggle func(bool) tea.Cmd) Option {
+	return func(m *Model) { m.detail, m.onDetail = shown, onToggle }
 }
 
 // New returns the root model with the view stack holding the resource view
@@ -263,9 +282,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.overlay == overlayPrompt {
 			m.prompt.SetMaxWidth(m.width)
 		}
-		for _, e := range m.stack {
-			e.view.SetSize(m.contentSize())
+		// Every view gets the size it has while it is the top view, so one
+		// revealed by a pop already fits; resizeTop answers for the top.
+		for _, e := range m.stack[:max(len(m.stack)-1, 0)] {
+			e.view.SetSize(m.contentSizeFor(e.view))
 		}
+		m.resizeTop()
 		return m, nil
 
 	case tea.BackgroundColorMsg:
@@ -428,6 +450,13 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if m.top().InputFocused() {
 		return m.updateTop(msg)
 	}
+	if key.Matches(msg, g.Detail) {
+		// Only list views have a pane; elsewhere the key is the view's.
+		if _, ok := m.top().(Detailer); ok {
+			return m.toggleDetail()
+		}
+		return m.updateTop(msg)
+	}
 	switch {
 	case key.Matches(msg, g.Command):
 		m.overlay = overlayCommand
@@ -573,11 +602,13 @@ func (m *Model) runCommand(input string) tea.Cmd {
 
 // push adds v on top of the stack. The view it covers is deactivated first,
 // and v is activated after its Init.
+// v is sized once it is on the stack, since its size depends on whether the
+// top view has a detail pane, and before its Init, as View requires.
 func (m *Model) push(v View) tea.Cmd {
 	deactivate := setActive(m.stack[len(m.stack)-1], false)
-	v.SetSize(m.contentSize())
 	e := m.newEntry(v)
 	m.stack = append(m.stack, e)
+	m.resizeTop()
 	initCmd := tagCmd(e.id, v.Init())
 	return tea.Batch(deactivate, initCmd, setActive(e, true))
 }
@@ -592,18 +623,61 @@ func (m *Model) pop() tea.Cmd {
 	m.stack[len(m.stack)-1] = entry{}
 	m.stack = m.stack[:len(m.stack)-1]
 	top.Close()
+	// The revealed view may have been sized while another view was on top,
+	// with or without the pane.
+	m.resizeTop()
 	return setActive(m.stack[len(m.stack)-1], true)
 }
 
-// replace closes every view and makes v the new root view, activated after
-// its Init. The old views are only closed, never deactivated.
+// replace closes every view and makes v the new root view, sized once it is
+// on the stack (see push) and activated after its Init. The old views are
+// only closed, never deactivated.
 func (m *Model) replace(v View) tea.Cmd {
 	m.Close()
-	v.SetSize(m.contentSize())
 	e := m.newEntry(v)
 	m.stack = []entry{e}
+	m.resizeTop()
 	initCmd := tagCmd(e.id, v.Init())
 	return tea.Batch(initCmd, setActive(e, true))
+}
+
+// resizeTop gives the top view the content size, which depends on whether
+// it has the detail pane beside it. Views below the top keep their size
+// until they become the top again.
+func (m *Model) resizeTop() {
+	if len(m.stack) == 0 {
+		return
+	}
+	m.top().SetSize(m.contentSize())
+}
+
+// detailNeedsWidth is the status shown when `v` turns the pane on in a
+// terminal too narrow to draw it. Its number is minPaneTermWidth (checked by
+// TestDetailNeedsWidthText).
+const detailNeedsWidth = "details need a terminal at least 139 columns wide"
+
+// toggleDetail turns the detail pane on or off, re-sizes the top view for
+// it and runs the onDetail callback. Turning it on in a terminal too narrow
+// for it says so in the status area, unless an error is shown there, which
+// matters more; turning it off clears that note. A terminal wide enough but
+// too short for the frame gets no message, as the pane appears once the
+// terminal is taller.
+func (m *Model) toggleDetail() tea.Cmd {
+	m.detail = !m.detail
+	m.resizeTop()
+	var save, note tea.Cmd
+	if m.onDetail != nil {
+		save = m.onDetail(m.detail)
+	}
+	switch {
+	case !m.detail:
+		if m.status.kind == statusInfo && m.status.text == detailNeedsWidth {
+			m.status, m.statusPending = status{}, 0
+		}
+	case m.width < minPaneTermWidth && m.status.kind != statusError:
+		note = m.setStatus(statusInfo, detailNeedsWidth)
+	}
+	return tea.Batch(save, note)
 }
 
 func (m *Model) quit() tea.Cmd {

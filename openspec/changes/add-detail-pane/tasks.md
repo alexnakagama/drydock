@@ -16,24 +16,24 @@
 
 ## 4. Root layout and toggle
 
-- [ ] 4.1 Add the `Detailer` interface to `internal/ui/view.go`, the `WithDetailPane(shown bool, onToggle func(bool) tea.Cmd)` option, and `detail`/`onDetail` fields on `Model`. With no option the pane is **off**, and toggling does not save. Verify it compiles and that existing `go test ./internal/ui/... ./internal/ui/views/...` passes unchanged.
-- [ ] 4.2 Implement the split geometry: `minListWidth`, `minPaneWidth`, `maxPaneWidth`, `paneShown()` (false on an empty stack) and `paneWidths()`. Make `contentSize()` return the list width while the pane is shown. Move `push`'s and `replace`'s `SetSize` to after the view is on the stack, keeping `SetSize` before `Init`. Add `resizeTop()` after `pop`, tab switches, the toggle and `WindowSizeMsg`. Verify with a model test using a fake `Detailer` view that records `SetSize`:
+- [x] 4.1 Add the `Detailer` interface to `internal/ui/view.go`, the `WithDetailPane(shown bool, onToggle func(bool) tea.Cmd)` option, and `detail`/`onDetail` fields on `Model`. With no option the pane is **off**, and toggling does not save. Verify it compiles and that existing `go test ./internal/ui/... ./internal/ui/views/...` passes unchanged.
+- [x] 4.2 Implement the split geometry: `minListWidth`, `minPaneWidth`, `maxPaneWidth`, `paneShown()` (false on an empty stack) and `paneWidths()`. Make `contentSize()` return the list width while the pane is shown. Move `push`'s and `replace`'s `SetSize` to after the view is on the stack, keeping `SetSize` before `Init`. Add `resizeTop()` after `pop`, tab switches, the toggle and `WindowSizeMsg`. Verify with a model test using a fake `Detailer` view that records `SetSize`:
   - widths 138/139/160/200 give no pane, 98+38, 98+59 and 137+60
   - after push (Detailer over non-Detailer and the reverse), pop, replace via tab switch, toggle and resize, the top view's recorded width equals `contentSize()`
   - `replace` does not panic with the pane on
-- [ ] 4.3 Draw the split frame in `render()`. Give `frameTop`/`framePathTop` a right-corner parameter (existing callers pass `╮`). The top edge is `framePathTop(listWidth+2, …, "┬")` + the pane part (`EdgeLine(paneWidth+1, "", "╮", title, …)`), or a new edge-segment helper in `components/edge.go`, with its own test, if `EdgeLine` cannot take an empty left corner. Then come the list lines, the divider track, the pane lines and a plain right side, and a bottom edge with `┴`. Leave the no-pane branch untouched. Verify:
+- [x] 4.3 Draw the split frame in `render()`. Give `frameTop`/`framePathTop` a right-corner parameter (existing callers pass `╮`). The top edge is `framePathTop(listWidth+2, …, "┬")` + the pane part (`EdgeLine(paneWidth+1, "", "╮", title, …)`), or a new edge-segment helper in `components/edge.go`, with its own test, if `EdgeLine` cannot take an empty left corner. Then come the list lines, the divider track, the pane lines and a plain right side, and a bottom edge with `┴`. Leave the no-pane branch untouched. Verify:
   - a test asserts every body line, both edges included, is exactly `width` cells at 139, 160 and 200 columns
   - new goldens `root_detail_140x30.golden` and `root_detail_160x30.golden`
   - the `root_80x24`, `root_100x30` and `confirm_80x24` goldens are unchanged (run the golden tests without regenerating)
-- [ ] 4.4 Move the scrollbar thumb onto the divider while the pane is shown; verify with a render test: 40 rows, 20 shown, pane on → thumb glyphs on the divider column and none on the right side; pane off → thumb on the right side as before
-- [ ] 4.5 Add a `statusInfo` kind: transient with the success TTL, muted, no glyph. Handle `v` in `handleKey`, after the overlay and input-focus checks, only when the top is a `Detailer`; otherwise pass it to the view. On `v`: flip the setting, `resizeTop()`, run `onDetail`, and, when the pane was turned on and `width < 139`, show the info status `details need a terminal at least 139 columns wide`. Verify with model tests:
+- [x] 4.4 Move the scrollbar thumb onto the divider while the pane is shown; verify with a render test: 40 rows, 20 shown, pane on → thumb glyphs on the divider column and none on the right side; pane off → thumb on the right side as before
+- [x] 4.5 Add a `statusInfo` kind: transient with the success TTL, muted, no glyph. Handle `v` in `handleKey`, after the overlay and input-focus checks, only when the top is a `Detailer`; otherwise pass it to the view. On `v`: flip the setting, `resizeTop()`, run `onDetail`, and, when the pane was turned on and `width < 139`, show the info status `details need a terminal at least 139 columns wide`. Verify with model tests:
   - toggle on and off at 160 columns
   - `v` with a focused filter reaches the view
   - `v` with the help overlay open does not toggle
   - `v` on a non-`Detailer` top changes nothing and calls no callback
   - the status text at 120×30, with no `✓` or `✗` glyph
   - no status at 160×11
-- [ ] 4.6 Add `v details` to the help overlay's `Toggles` section (after the view's own toggles, never dimmed) when the top is a `Detailer`, and not to the footer; verify with help tests for containers (`a`,`t`,`o`,`v`), volumes (Toggles holds only `v`) and logs (no `v`), and that footer output is unchanged
+- [x] 4.6 Add `v details` to the help overlay's `Toggles` section (after the view's own toggles, never dimmed) when the top is a `Detailer`, and not to the footer; verify with help tests for containers (`a`,`t`,`o`,`v`), volumes (Toggles holds only `v`) and logs (no `v`), and that footer output is unchanged
 
 ## 5. View details
 

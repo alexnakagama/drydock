@@ -1,0 +1,30 @@
+ drydock                                                                                                                        ● connected 
+  1 containers   2 images   3 volumes                                                                                                       
+╭─ containers ─────────────────────────────────────────────────────────────────────────────── 2/3 ─┬─ web ─────────────────────────────────╮
+│  NAME          IMAGE                 STATUS                                                      │ ── Container ──────────────────────── │
+│  db            postgres:16           Up 2 hours                                                  │ IMAGE   nginx:1.27                    │
+│▌ web           nginx:1.27            Up 5 minutes                                                │ STATUS  Up 5 minutes                  │
+│  worker        alpine                Exited (0)                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+│                                                                                                  │                                       │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────┴───────────────────────────────────────╯
+  l  logs   d  delete   /  filter                                                                            :  command   ?  help   q  quit 

@@ -91,6 +91,7 @@ type StyleSet struct {
 	StatusSuccess  lipgloss.Style
 	StatusError    lipgloss.Style
 	StatusProgress lipgloss.Style
+	StatusInfo     lipgloss.Style // a note about the UI itself, without a glyph
 
 	// Table.
 	TableHeader     lipgloss.Style
@@ -167,6 +168,7 @@ func NewStyles(dark bool) StyleSet {
 
 		StatusSuccess:  lipgloss.NewStyle().Foreground(p.success),
 		StatusError:    lipgloss.NewStyle().Foreground(p.error),
+		StatusInfo:     lipgloss.NewStyle().Foreground(p.muted),
 		StatusProgress: lipgloss.NewStyle().Foreground(p.accent),
 
 		TableHeader:     lipgloss.NewStyle().Bold(true).Foreground(p.muted),
