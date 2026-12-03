@@ -7,7 +7,7 @@
 
 ## 2. Key binding
 
-- [ ] 2.1 Add `keys.Global.Detail` (`v`, help `v details`). Keep it out of `switchKeys` and out of `Global.Bindings()`, so `TestSwitchHelpMatchesSwitchKeys` and `TestKindOf`'s 6-binding count hold. Add `TestDetailKeyReserved`, which checks `v` against every view keymap and the marking keys, and add `Global.Detail` to the hand-written global lists in `TestSwitchKeysReserved` and `TestMarkKeysDistinct`. Verify the new test fails when a view keymap temporarily binds `v`, and passes as committed.
+- [x] 2.1 Add `keys.Global.Detail` (`v`, help `v details`). Keep it out of `switchKeys` and out of `Global.Bindings()`, so `TestSwitchHelpMatchesSwitchKeys` and `TestKindOf`'s 6-binding count hold. Add `TestDetailKeyReserved`, which checks `v` against every view keymap and the marking keys, and add `Global.Detail` to the hand-written global lists in `TestSwitchKeysReserved` and `TestMarkKeysDistinct`. Verify the new test fails when a view keymap temporarily binds `v`, and passes as committed.
 
 ## 3. Detail renderer component
 
