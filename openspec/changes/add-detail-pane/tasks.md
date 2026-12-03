@@ -11,8 +11,8 @@
 
 ## 3. Detail renderer component
 
-- [ ] 3.1 Add `components.DetailSection`, `DetailField`, `DetailValue` (plain or toned text) and `RenderDetail(secs, width, height) []string` in `internal/ui/components/detail.go`: section rule like the help overlay, muted labels padded per section, one line per value, `-` for no value, `Truncate` with `…`, blank line between sections, `+N more` last line when cut, `Clean` on all text, exactly `height` lines of `width` cells; verify with table tests in `detail_test.go` covering alignment, multi-value fields, truncation, the `+N more` count, an empty section list, height 0/1 and width below the label column
-- [ ] 3.2 Add a styling test for `RenderDetail`. With color, labels carry the muted style and toned values (a running glyph) carry their tone escape. With the no-color styles, the output has no SGR color escapes, and the plain text is byte-identical to the colored output with ANSI stripped. Verify it passes.
+- [x] 3.1 Add `components.DetailSection`, `DetailField`, `DetailValue` (plain or toned text) and `RenderDetail(secs, width, height) []string` in `internal/ui/components/detail.go`: section rule like the help overlay, muted labels padded per section, one line per value, `-` for no value, `Truncate` with `…`, blank line between sections, `+N more` last line when cut, `Clean` on all text, exactly `height` lines of `width` cells; verify with table tests in `detail_test.go` covering alignment, multi-value fields, truncation, the `+N more` count, an empty section list, height 0/1 and width below the label column
+- [x] 3.2 Add a styling test for `RenderDetail`. With color, labels carry the muted style and toned values (a running glyph) carry their tone escape. With the no-color styles, the output has no SGR color escapes, and the plain text is byte-identical to the colored output with ANSI stripped. Verify it passes.
 
 ## 4. Root layout and toggle
 
