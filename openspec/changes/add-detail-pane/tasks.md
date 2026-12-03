@@ -51,8 +51,8 @@
 
 ## 7. Integration checks
 
-- [ ] 7.1 Run `go test ./...`, `go vet ./...` and the project's lint (as CI runs it) and confirm all pass, and that no existing golden file changed (`git status internal/ui/testdata internal/ui/views/testdata` shows only the new files)
-- [ ] 7.2 Run drydock against a real engine at 160×40 and 120×40: pane present and live (start/stop a container, toggle stats), `v` hides/shows, the narrow-terminal status appears at 120, restart keeps the setting; record the result in the PR description
+- [x] 7.1 Run `go test ./...`, `go vet ./...` and the project's lint (as CI runs it) and confirm all pass, and that no existing golden file changed (`git status internal/ui/testdata internal/ui/views/testdata` shows only the new files)
+- [x] 7.2 Run drydock against a real engine at 160×40 and 120×40: pane present and live (start/stop a container, toggle stats), `v` hides/shows, the narrow-terminal status appears at 120, restart keeps the setting; record the result in the PR description
 
 ## Workflow follow-up
 

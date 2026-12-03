@@ -102,7 +102,9 @@ func networkValues(c container.Summary) []components.DetailValue {
 	col := pairColumn(names)
 	vals := make([]components.DetailValue, len(eps))
 	for i, e := range eps {
-		vals[i] = components.PlainValue(pair(e.name, e.addr, col))
+		// The address is the tail, so a name too wide for the pane is cut
+		// rather than the address.
+		vals[i] = components.PlainValueTail(pairTail(e.name, e.addr, col))
 	}
 	return vals
 }
@@ -110,7 +112,8 @@ func networkValues(c container.Summary) []components.DetailValue {
 // mountValues returns one value per mount, sorted by destination: its
 // source (the volume's name, shortened as an ID when it is longer, or the
 // host path, its start cut beyond maxMountSource cells) → its destination,
-// followed by "(ro)" when it is read-only.
+// followed by "(ro)" when it is read-only, which stays in view when the
+// line is cut.
 func mountValues(mounts []container.MountPoint) []components.DetailValue {
 	if len(mounts) == 0 {
 		return nil
@@ -132,11 +135,13 @@ func mountValues(mounts []container.MountPoint) []components.DetailValue {
 		default:
 			src = "-"
 		}
-		s := src + " → " + detailText(m.Destination)
+		// The read-only marker is the tail, so it stays in view when the
+		// destination is cut.
+		var ro string
 		if !m.RW {
-			s += " (ro)"
+			ro = " (ro)"
 		}
-		vals[i] = components.PlainValue(s)
+		vals[i] = components.PlainValueTail(src+" → "+detailText(m.Destination), ro)
 	}
 	return vals
 }

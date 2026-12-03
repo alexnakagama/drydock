@@ -288,6 +288,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			e.view.SetSize(m.contentSizeFor(e.view))
 		}
 		m.resizeTop()
+		if m.width >= minPaneTermWidth {
+			m.clearDetailNote()
+		}
 		return m, nil
 
 	case tea.BackgroundColorMsg:
@@ -671,13 +674,19 @@ func (m *Model) toggleDetail() tea.Cmd {
 	}
 	switch {
 	case !m.detail:
-		if m.status.kind == statusInfo && m.status.text == detailNeedsWidth {
-			m.status, m.statusPending = status{}, 0
-		}
+		m.clearDetailNote()
 	case m.width < minPaneTermWidth && m.status.kind != statusError:
 		note = m.setStatus(statusInfo, detailNeedsWidth)
 	}
 	return tea.Batch(save, note)
+}
+
+// clearDetailNote clears the detailNeedsWidth note if it is shown: once the
+// pane is off, or the terminal is wide enough for it, the note is stale.
+func (m *Model) clearDetailNote() {
+	if m.status.kind == statusInfo && m.status.text == detailNeedsWidth {
+		m.status, m.statusPending = status{}, 0
+	}
 }
 
 func (m *Model) quit() tea.Cmd {

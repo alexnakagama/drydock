@@ -529,3 +529,69 @@ func TestRenderDetailSizes(t *testing.T) {
 		}
 	}
 }
+
+// A value's tail stays whole when the value is cut: its text is cut
+// instead, padding first. A tail too wide to leave the text two cells cuts
+// the joined value from its end.
+func TestRenderDetailKeepsTail(t *testing.T) {
+	const w = 22 // inner 20, no label column
+	for _, tc := range []struct {
+		name       string
+		text, tail string
+		want       string
+	}{
+		{"fits", "data → /d", " (ro)", "data → /d (ro)"},
+		{"text cut", "data → /var/lib/postgresql/data", " (ro)", "data → /var/li… (ro)"},
+		{"padding trimmed", "net" + strings.Repeat(" ", 20), " 172.30.100.200", "net 172.30.100.200"},
+		{"name cut", "a_long_network_name", " 172.30.100.200", "a_lo… 172.30.100.200"},
+		{"tail too wide", "x", " 2001:db8:aaaa:bbbb::1", "x 2001:db8:aaaa:bbb…"},
+		{"no tail", "data → /var/lib/postgresql/data", "", "data → /var/lib/pos…"},
+		{"control in tail", "n", " \x1b[2J1.2.3.4", "n " + Clean("\x1b[2J") + "1.2.3.4"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			secs := []DetailSection{{Title: "Mounts", Fields: []DetailField{{Values: []DetailValue{PlainValueTail(tc.text, tc.tail)}}}}}
+			checkShape(t, RenderDetail(secs, w, 2), w, 2)
+			got := plainDetail(t, secs, w, 2)[1]
+			if want := wantRow(tc.want, w); got != want {
+				t.Errorf("line %q, want %q", got, want)
+			}
+		})
+	}
+}
+
+// Only the shown lines are laid out, and the `+N more` count still covers
+// every value, however many a field holds.
+func TestRenderDetailManyValues(t *testing.T) {
+	many := make([]string, 10000)
+	for i := range many {
+		many[i] = "c" + strconv.Itoa(i)
+	}
+	secs := []DetailSection{{Title: "Used by", Fields: []DetailField{{Values: vals(many...)}}}}
+	if n := len(layoutDetail(secs, 4)); n != 4 {
+		t.Errorf("laid out %d lines, want 4", n)
+	}
+	got := plainDetail(t, secs, 30, 5)
+	if want := wantRow("+"+strconv.Itoa(10001-4)+" more", 30); got[4] != want {
+		t.Errorf("last line %q, want %q", got[4], want)
+	}
+	if want := wantRow("c2", 30); got[3] != want {
+		t.Errorf("line 3 %q, want %q", got[3], want)
+	}
+}
+
+func TestDetailLineCount(t *testing.T) {
+	secs := []DetailSection{
+		{Title: "A", Fields: []DetailField{{Label: "X", Values: vals("1", "2")}, {Label: "Y"}}},
+		{Title: "B"},
+	}
+	// rule, 1, 2, -, blank, rule
+	if got := detailLineCount(secs); got != 6 {
+		t.Errorf("detailLineCount = %d, want 6", got)
+	}
+	if got := len(layoutDetail(secs, 100)); got != 6 {
+		t.Errorf("layoutDetail laid out %d lines, want 6", got)
+	}
+	if got := detailLineCount(nil); got != 0 {
+		t.Errorf("detailLineCount(nil) = %d, want 0", got)
+	}
+}

@@ -57,13 +57,13 @@ func detailField(t *testing.T, secs []components.DetailSection, section, label s
 }
 
 // detailTexts returns the texts of the values of the field labelled label
-// in the section titled section.
+// in the section titled section, each with its tail.
 func detailTexts(t *testing.T, secs []components.DetailSection, section, label string) []string {
 	t.Helper()
 	f := detailField(t, secs, section, label)
 	out := make([]string, len(f.Values))
 	for i, v := range f.Values {
-		out[i] = v.Text
+		out[i] = v.Text + v.Tail
 	}
 	return out
 }
@@ -310,8 +310,8 @@ func TestContainerDetailSanitized(t *testing.T) {
 	for _, s := range secs {
 		for _, fl := range s.Fields {
 			for _, v := range fl.Values {
-				if strings.ContainsAny(v.Text, "\x1b\x07\n") {
-					t.Errorf("%s %s value %q holds a control character", s.Title, fl.Label, v.Text)
+				if strings.ContainsAny(v.Text+v.Tail, "\x1b\x07\n") {
+					t.Errorf("%s %s value %q holds a control character", s.Title, fl.Label, v.Text+v.Tail)
 				}
 			}
 		}
@@ -364,8 +364,8 @@ func TestMountValuesKeepDestinationInView(t *testing.T) {
 		"data → /e",
 	}
 	for i, v := range got {
-		if i < len(want) && v.Text != want[i] {
-			t.Errorf("mount %d = %q, want %q", i, v.Text, want[i])
+		if i < len(want) && v.Text+v.Tail != want[i] {
+			t.Errorf("mount %d = %q, want %q", i, v.Text+v.Tail, want[i])
 		}
 	}
 	for i, v := range got[:3] {
@@ -394,4 +394,38 @@ func TestContainerDetailLongNetworkNameKeepsAddress(t *testing.T) {
 	wantTexts(t, secs, "Network", "",
 		"bridge2                  172.31.0.9",
 		"myproject_some_long_net… 172.30.0.2")
+}
+
+// In the narrowest pane (38 columns), a cut mount line keeps its read-only
+// marker and a cut network line keeps its address: the name or path before
+// them is cut instead.
+func TestContainerDetailNarrowPaneKeepsTails(t *testing.T) {
+	const paneWidth = 38 // minPaneWidth
+	mounts := mountValues([]container.MountPoint{{
+		Type: mount.TypeVolume, Name: "myproject_postgres_data", Destination: "/var/lib/postgresql/data", RW: false,
+	}})
+	c := container.Summary{NetworkSettings: &container.NetworkSettingsSummary{Networks: map[string]*network.EndpointSettings{
+		"myproject_some_long_network_default": {IPAddress: netip.MustParseAddr("172.30.100.200")},
+		"v6net":                               {GlobalIPv6Address: netip.MustParseAddr("2001:db8::1")},
+	}}}
+	secs := []components.DetailSection{
+		{Title: "Network", Fields: []components.DetailField{{Values: networkValues(c)}}},
+		{Title: "Mounts", Fields: []components.DetailField{{Values: mounts}}},
+	}
+	var lines []string
+	for _, l := range components.RenderDetail(secs, paneWidth, 10) {
+		if n := ansi.StringWidth(l); n != paneWidth {
+			t.Errorf("line %q is %d cells, want %d", ansi.Strip(l), n, paneWidth)
+		}
+		lines = append(lines, strings.TrimRight(ansi.Strip(l), " "))
+	}
+	for _, want := range []string{
+		" myproject_some_long_… 172.30.100.200",
+		" v6net                    2001:db8::1",
+		" myproject_postgres_data → /var… (ro)",
+	} {
+		if !slices.Contains(lines, want) {
+			t.Errorf("no line %q in %q", want, lines)
+		}
+	}
 }

@@ -36,10 +36,10 @@ func wantCleanDetail(t *testing.T, v ui.View) {
 	for _, s := range secs {
 		for _, f := range s.Fields {
 			for _, val := range f.Values {
-				if dirty(val.Text) {
-					t.Errorf("%s %s value %q holds a control character", s.Title, f.Label, val.Text)
+				if dirty(val.Text + val.Tail) {
+					t.Errorf("%s %s value %q holds a control character", s.Title, f.Label, val.Text+val.Tail)
 				}
-				if strings.Contains(val.Text, "pwned") {
+				if strings.Contains(val.Text+val.Tail, "pwned") {
 					n++
 				}
 			}

@@ -8,6 +8,7 @@ import (
 	"strings"
 	"testing"
 	"time"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -757,5 +758,51 @@ func TestFooterOmitsDetailToggle(t *testing.T) {
 	}
 	if strings.Contains(ansi.Strip(with), "details") {
 		t.Errorf("footer %q shows v", ansi.Strip(with))
+	}
+}
+
+// Widening the terminal enough for the pane clears the note that said it
+// was too narrow; a resize that leaves it too narrow keeps the note.
+func TestDetailPaneWidenClearsNote(t *testing.T) {
+	h := newPaneHarness(t, 120, 30, false)
+	h.press("v")
+	h.update(tea.WindowSizeMsg{Width: 130, Height: 30})
+	if s := h.statusLine(); s != detailNeedsWidth {
+		t.Errorf("status %q at 130 columns, want the note kept", s)
+	}
+	h.update(tea.WindowSizeMsg{Width: 160, Height: 30})
+	if !h.m.paneShown() {
+		t.Fatal("pane not shown at 160 columns")
+	}
+	if s := h.statusLine(); s != "" {
+		t.Errorf("status %q once the pane is drawn, want none", s)
+	}
+}
+
+// Widening leaves any other status alone.
+func TestDetailPaneWidenKeepsOtherStatus(t *testing.T) {
+	h := newPaneHarness(t, 120, 30, true)
+	h.send(h.m.setStatus(statusSuccess, "stopped web"))
+	h.update(tea.WindowSizeMsg{Width: 160, Height: 30})
+	if s := h.statusLine(); !strings.Contains(s, "stopped web") {
+		t.Errorf("status %q, want the success message kept", s)
+	}
+}
+
+// A pane title holding invalid UTF-8 is drawn with U+FFFD, and the top edge
+// keeps its width.
+func TestDetailPaneTitleInvalidUTF8(t *testing.T) {
+	h := newPaneHarness(t, 160, 30, true)
+	h.send(Push(newPaneView("drill", row("c9", "we\xffb", "img", "Up"))))
+	raw := h.m.render()
+	top := strings.Split(raw, "\n")[2]
+	if !utf8.ValidString(top) {
+		t.Errorf("top edge %q holds invalid UTF-8", top)
+	}
+	if n := ansi.StringWidth(top); n != 160 {
+		t.Errorf("top edge is %d cells, want 160", n)
+	}
+	if !strings.Contains(ansi.Strip(top), "we�b") {
+		t.Errorf("top edge %q, want the title with U+FFFD", ansi.Strip(top))
 	}
 }

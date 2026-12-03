@@ -35,14 +35,25 @@ type DetailField struct {
 
 // DetailValue is one value of a DetailField: plain text, or text drawn in
 // a row tone, such as a state glyph in the running color or a memory meter
-// (see Bar). Text may come from the engine: RenderDetail cleans it.
+// (see Bar). Text and Tail may come from the engine: RenderDetail cleans
+// them.
 type DetailValue struct {
 	Text string
+	// Tail is drawn right after Text and is kept whole when the value is
+	// too wide for the pane: Text is cut instead. It holds the part of a
+	// value that must stay in view, such as a mount's read-only marker or
+	// a network's address. Only when Tail alone leaves no room for a cut
+	// Text is the whole value cut from its end.
+	Tail string
 	Tone Tone // ToneDefault draws the text plain
 }
 
 // PlainValue returns a DetailValue drawn without a tone.
 func PlainValue(s string) DetailValue { return DetailValue{Text: s} }
+
+// PlainValueTail returns a DetailValue drawn without a tone, whose tail is
+// kept in view when the value is cut (see DetailValue.Tail).
+func PlainValueTail(s, tail string) DetailValue { return DetailValue{Text: s, Tail: tail} }
 
 // TonedValue returns a DetailValue drawn in tone tn.
 func TonedValue(s string, tn Tone) DetailValue { return DetailValue{Text: s, Tone: tn} }
@@ -52,6 +63,7 @@ func TonedValue(s string, tn Tone) DetailValue { return DetailValue{Text: s, Ton
 type detailLine struct {
 	kind     detailLineKind
 	text     string // a rule's title, a value's text (uncleaned)
+	tail     string // a value's tail (uncleaned), see DetailValue.Tail
 	tone     Tone   // a value's tone
 	label    string // a field's cleaned label, on its first line only
 	labelCol int    // the section's label column width, in cells
@@ -86,12 +98,14 @@ func RenderDetail(secs []DetailSection, width, height int) []string {
 		return []string{}
 	}
 	width = max(width, 0)
-	lines := layoutDetail(secs)
-	var more int
-	if len(lines) > height {
-		more = len(lines) - (height - 1)
-		lines = lines[:height-1]
+	// Only the lines shown are laid out: a field may hold far more values
+	// than the pane has lines, and this runs on every frame.
+	total := detailLineCount(secs)
+	shown, more := total, 0
+	if total > height {
+		shown, more = height-1, total-(height-1)
 	}
+	lines := layoutDetail(secs, shown)
 
 	// leftM + inner + rightM == width, at every width.
 	leftM := min(detailMargin, width)
@@ -121,18 +135,28 @@ func RenderDetail(secs []DetailSection, width, height int) []string {
 	return out
 }
 
-// layoutDetail returns every line secs take, in order, without drawing
-// them.
-func layoutDetail(secs []DetailSection) []detailLine {
-	n := 0
+// detailLineCount returns the number of lines secs take: a rule per
+// section, a blank line between sections and a line per value, or per
+// field without values.
+func detailLineCount(secs []DetailSection) int {
+	n := max(len(secs)-1, 0) // the blank lines between sections
 	for _, s := range secs {
-		n += 2 // the rule and the blank line before the next section
+		n++ // the rule
 		for _, f := range s.Fields {
 			n += max(len(f.Values), 1)
 		}
 	}
-	lines := make([]detailLine, 0, n)
+	return n
+}
+
+// layoutDetail returns the first limit lines secs take (see
+// detailLineCount), in order, without drawing them.
+func layoutDetail(secs []DetailSection, limit int) []detailLine {
+	lines := make([]detailLine, 0, max(limit, 0))
 	for i, s := range secs {
+		if len(lines) >= limit {
+			break
+		}
 		if i > 0 {
 			lines = append(lines, detailLine{kind: detailBlank})
 		}
@@ -155,16 +179,19 @@ func layoutDetail(secs []DetailSection) []detailLine {
 				vals = []DetailValue{{}} // drawn as detailNoValue
 			}
 			for k, v := range vals {
+				if len(lines) >= limit {
+					break
+				}
 				l := base
 				if k > 0 {
 					l.label = ""
 				}
-				l.text, l.tone = v.Text, v.Tone
+				l.text, l.tail, l.tone = v.Text, v.Tail, v.Tone
 				lines = append(lines, l)
 			}
 		}
 	}
-	return lines
+	return lines[:min(len(lines), max(limit, 0))]
 }
 
 // render draws a rule or field line exactly inner cells wide (inner > 0).
@@ -191,13 +218,25 @@ func (l detailLine) render(inner int) string {
 	}
 	b.WriteString(strings.Repeat(" ", gap))
 
-	text, kind := cleanDetail(l.text), l.tone.kind()
+	text, kind := fitValue(cleanDetail(l.text), cleanDetail(l.tail), valueRoom), l.tone.kind()
 	if text == "" {
-		text, kind = detailNoValue, KindNone
+		text, kind = Truncate(detailNoValue, valueRoom), KindNone
 	}
-	text = Truncate(text, valueRoom)
 	b.WriteString(padRight(RenderSpans(text, []Span{{End: len(text), Kind: kind}}), valueRoom))
 	return b.String()
+}
+
+// fitValue joins a value's cleaned text and tail, cut to room cells. When
+// they do not fit, text is cut so the tail stays whole: first the spaces
+// that pad text to a column, then text itself, with "…". When the tail
+// leaves text fewer than two cells (a character and "…"), the joined value
+// is cut from its end instead.
+func fitValue(text, tail string, room int) string {
+	tw := ansi.StringWidth(tail)
+	if ansi.StringWidth(text)+tw <= room || tail == "" || room-tw < 2 {
+		return Truncate(text+tail, room)
+	}
+	return Truncate(strings.TrimRight(text, " "), room-tw) + tail
 }
 
 // renderDetailRule draws a section's title on a rule, `── Title ─…`,

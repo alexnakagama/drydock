@@ -83,8 +83,20 @@ func pair(first, second string, col int) string {
 	return components.Fit(first, col) + " " + second
 }
 
+// pairTail is pair split for a DetailValue: first padded to col cells as
+// its text, and " "+second as its tail, so a narrow pane cuts first and
+// keeps second whole (see components.DetailValue.Tail). An empty second
+// part gives first alone and no tail.
+func pairTail(first, second string, col int) (text, tail string) {
+	if second == "" {
+		return first, ""
+	}
+	return components.Fit(first, col), " " + second
+}
+
 // maxMountSource bounds the width of a mount's source in the detail pane,
-// so its destination and read-only marker stay in view.
+// so its destination has room beside it. The read-only marker is a value
+// tail, which the pane keeps in view whatever the width.
 const maxMountSource = 24
 
 // shortPath fits path, cleaned, to width cells by cutting its start, which

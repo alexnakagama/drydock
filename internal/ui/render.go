@@ -262,7 +262,9 @@ const noSelection = "Nothing selected"
 func (m *Model) paneContent(width, height int) (string, []string) {
 	title, secs, ok := m.top().(Detailer).Detail()
 	if ok {
-		return components.Clean(title), components.RenderDetail(secs, width, height)
+		// Invalid UTF-8 is replaced as in the pane's lines, so the edge
+		// measures the title at the width the terminal draws it.
+		return components.Clean(strings.ToValidUTF8(title, "\uFFFD")), components.RenderDetail(secs, width, height)
 	}
 	lines := make([]string, height)
 	blank := strings.Repeat(" ", width)
