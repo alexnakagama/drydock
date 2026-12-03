@@ -7,7 +7,7 @@ Lets drydock start the way the user left it, by remembering a small set of displ
 ## Requirements
 
 ### Requirement: Remembered settings
-drydock SHALL remember, across runs, exactly these settings: whether the containers views show stats (`t`), the containers sort order (`o`), whether the root containers view lists all containers or running ones only (`a` there), and whether the images view shows dangling images (`a` there). It SHALL NOT save filters, marks, the selection, the active resource, or the `a` mode of a drill-down containers view.
+drydock SHALL remember, across runs, exactly these settings: whether the containers views show stats (`t`), the containers sort order (`o`), whether the root containers view lists all containers or running ones only (`a` there), whether the images view shows dangling images (`a` there), and whether the detail pane is turned on (`v`). It SHALL NOT save filters, marks, the selection, the active resource, or the `a` mode of a drill-down containers view.
 
 #### Scenario: Stats remembered
 - **WHEN** the user turns stats on with `t`, quits, and starts drydock again
@@ -25,6 +25,10 @@ drydock SHALL remember, across runs, exactly these settings: whether the contain
 - **WHEN** the user presses `a` in the images view to show dangling images, quits, starts drydock again, and opens the images view
 - **THEN** dangling images are listed and the header indicates "all"
 
+#### Scenario: Detail pane remembered
+- **WHEN** the user hides the detail pane with `v`, quits, and starts drydock again on a terminal at least 139 columns wide
+- **THEN** no detail pane is drawn
+
 #### Scenario: Drill-down mode not remembered
 - **WHEN** the root containers view is saved as running-only, the user opens the containers using an image, presses `a` there to list running containers only, quits, and starts drydock again
 - **THEN** the root containers view lists running containers only, and the containers drill-down from an image starts in all mode
@@ -34,15 +38,19 @@ drydock SHALL remember, across runs, exactly these settings: whether the contain
 - **THEN** the containers view has no filter applied
 
 ### Requirement: Defaults without saved settings
-When no setting has been saved, drydock SHALL start with stats off, the containers sorted by name, the root containers view listing running containers only, and the images view hiding dangling images. A setting that is missing from the saved settings SHALL take its default, without affecting the settings that are present.
+When no setting has been saved, drydock SHALL start with stats off, the containers sorted by name, the root containers view listing running containers only, the images view hiding dangling images, and the detail pane turned on. A setting that is missing from the saved settings SHALL take its default, without affecting the settings that are present.
 
 #### Scenario: First run
 - **WHEN** drydock starts and nothing has been saved yet
-- **THEN** the containers view shows the PORTS column, is sorted by name and lists running containers only
+- **THEN** the containers view shows the PORTS column, is sorted by name and lists running containers only, and on a terminal at least 139 columns wide the detail pane is drawn
 
 #### Scenario: Partly saved settings
 - **WHEN** the saved settings record stats on and say nothing about the images view
 - **THEN** drydock starts with stats on and dangling images hidden
+
+#### Scenario: Settings saved by an earlier version
+- **WHEN** the saved settings were written by a drydock version without the detail pane, and record stats on
+- **THEN** drydock starts with stats on and the detail pane turned on
 
 ### Requirement: Sort implies stats when loaded
 When the saved sort order is CPU or MEM, drydock SHALL start with stats on, even if the saved settings say stats are off.
