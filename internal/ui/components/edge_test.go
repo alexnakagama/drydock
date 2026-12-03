@@ -184,3 +184,33 @@ func TestEdgeTitleRoom(t *testing.T) {
 		}
 	}
 }
+
+// An edge segment without a left corner, as the detail pane's part of the
+// frame's top edge, starts with its dash, keeps its title (or cuts it with
+// an ellipsis) and is exactly as wide as asked.
+func TestEdgeLineWithoutLeftCorner(t *testing.T) {
+	st := Styles
+	for _, tc := range []struct {
+		name  string
+		width int
+		title string
+		want  string
+	}{
+		{"title", 16, "web", "─ web ─────────╮"},
+		{"no title", 8, "", "───────╮"},
+		{"long title", 12, "a-very-long-name", "─ a-ver… ──╮"},
+		{"title filling the room", 12, "abcdef", "─ abcdef ──╮"},
+		{"narrowest", 4, "web", "───╮"},
+		{"too narrow", 3, "web", "───"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := ansi.Strip(EdgeLine(tc.width, "", "╮", tc.title, "", false, st.FrameBorder, st.FrameTitle))
+			if w := ansi.StringWidth(got); w != tc.width {
+				t.Errorf("edge %q is %d cells wide, want %d", got, w, tc.width)
+			}
+			if got != tc.want {
+				t.Errorf("edge %q, want %q", got, tc.want)
+			}
+		})
+	}
+}

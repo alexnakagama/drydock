@@ -42,6 +42,76 @@ func TestLoadDecoding(t *testing.T) {
 			want: Settings{Stats: true, Sort: SortMEM, ContainersAll: true, ImagesAll: true},
 		},
 		{
+			name: "every field, pane hidden",
+			data: `{"version":1,"containers":{"stats":true,"sort":"mem","all":true},"images":{"all":true},"layout":{"detail":false}}`,
+			want: Settings{Stats: true, Sort: SortMEM, ContainersAll: true, ImagesAll: true, HideDetail: true},
+		},
+		{
+			name: "pane shown",
+			data: `{"version":1,"layout":{"detail":true}}`,
+			want: Defaults(),
+		},
+		{
+			name: "pane hidden",
+			data: `{"version":1,"layout":{"detail":false}}`,
+			want: Settings{Sort: SortName, HideDetail: true},
+		},
+		{
+			name: "missing layout group reads as shown",
+			data: `{"version":1,"containers":{"stats":true}}`,
+			want: Settings{Stats: true, Sort: SortName},
+		},
+		{
+			name: "empty layout group reads as shown",
+			data: `{"version":1,"layout":{}}`,
+			want: Defaults(),
+		},
+		{
+			name: "detail of the wrong type reads as shown",
+			data: `{"version":1,"layout":{"detail":"yes"}}`,
+			want: Defaults(),
+		},
+		{
+			name: "detail \"false\" string reads as shown",
+			data: `{"version":1,"layout":{"detail":"false"}}`,
+			want: Defaults(),
+		},
+		{
+			name: "detail 0 reads as shown",
+			data: `{"version":1,"layout":{"detail":0}}`,
+			want: Defaults(),
+		},
+		{
+			name: "detail null reads as shown",
+			data: `{"version":1,"layout":{"detail":null}}`,
+			want: Defaults(),
+		},
+		{
+			name: "layout group of the wrong type",
+			data: `{"version":1,"containers":{"stats":true},"layout":false}`,
+			want: Settings{Stats: true, Sort: SortName},
+		},
+		{
+			name: "layout group null",
+			data: `{"version":1,"layout":null}`,
+			want: Defaults(),
+		},
+		{
+			name: "bad detail does not discard siblings",
+			data: `{"version":1,"containers":{"stats":true,"sort":"cpu","all":true},"images":{"all":true},"layout":{"detail":"no"}}`,
+			want: Settings{Stats: true, Sort: SortCPU, ContainersAll: true, ImagesAll: true},
+		},
+		{
+			name: "unknown layout keys ignored",
+			data: `{"version":1,"layout":{"detail":false,"width":60}}`,
+			want: Settings{Sort: SortName, HideDetail: true},
+		},
+		{
+			name: "file from an earlier version: only containers and images",
+			data: `{"version":1,"containers":{"stats":true,"sort":"mem","all":true},"images":{"all":true}}`,
+			want: Settings{Stats: true, Sort: SortMEM, ContainersAll: true, ImagesAll: true},
+		},
+		{
 			name: "cpu sort",
 			data: `{"version":1,"containers":{"stats":true,"sort":"cpu"}}`,
 			want: Settings{Stats: true, Sort: SortCPU},

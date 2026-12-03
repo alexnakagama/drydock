@@ -846,7 +846,7 @@ func TestFrameSideNotStyledByContent(t *testing.T) {
 
 // frameTopPlain is frameTop with its styling stripped.
 func frameTopPlain(width int, title, pos string) string {
-	return ansi.Strip(frameTop(width, title, pos))
+	return ansi.Strip(frameTop(width, title, pos, "╮"))
 }
 
 func TestFrameTop(t *testing.T) {
@@ -912,7 +912,7 @@ func TestFrameTop(t *testing.T) {
 
 func TestFrameTopStyles(t *testing.T) {
 	st := components.Styles
-	got := frameTop(30, "containers", "3/12")
+	got := frameTop(30, "containers", "3/12", "╮")
 	for _, want := range []string{
 		st.FrameBorder.Render("╭─ "),
 		st.FrameTitle.Render("containers"),
@@ -1072,7 +1072,7 @@ func TestFrameTitleShortening(t *testing.T) {
 	candidates := []string{"containers > web > logs", "… > web > logs", "… > logs"}
 	seen := map[string]bool{}
 	for w := ansi.StringWidth(pos) + 6; w <= 60; w++ {
-		top := ansi.Strip(framePathTop(w, segs, pos))
+		top := ansi.Strip(framePathTop(w, segs, pos, "╮"))
 		if n := ansi.StringWidth(top); n != w {
 			t.Fatalf("width %d: top edge %q is %d cells", w, top, n)
 		}
@@ -1137,7 +1137,7 @@ func TestFrameTitleShorteningOnScreen(t *testing.T) {
 	for w := minFrameWidth; w <= 100; w++ {
 		h.update(tea.WindowSizeMsg{Width: w, Height: 30})
 		top := h.frameTopLine()
-		if want := ansi.Strip(framePathTop(w, []string{"containers", "web", "logs"}, pos)); top != want {
+		if want := ansi.Strip(framePathTop(w, []string{"containers", "web", "logs"}, pos, "╮")); top != want {
 			t.Errorf("width %d: top edge %q, want %q", w, top, want)
 		}
 		if title, _ := uitest.FrameTitle(top); title == "… > web > logs" {

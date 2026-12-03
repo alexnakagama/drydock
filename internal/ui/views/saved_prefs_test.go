@@ -1,6 +1,7 @@
 package views
 
 import (
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -41,14 +42,15 @@ func writeStateFile(t *testing.T, path, data string) {
 // startSaved starts an env as drydock does: it loads the settings at path,
 // which must be usable or missing, and saves changes back to path. It
 // returns the saver so the test can quit as drydock does (see quitSaved).
-func startSaved(t *testing.T, f *dockerfake.Service, width, height int, path string) (*env, *settings.Saver) {
+// opts configure the env, as for newEnvPrefs.
+func startSaved(t *testing.T, f *dockerfake.Service, width, height int, path string, opts ...envOption) (*env, *settings.Saver) {
 	t.Helper()
 	s, res := settings.Load(path)
 	if res.Status != settings.LoadOK {
 		t.Fatalf("Load(%s) = %+v", path, res)
 	}
 	saver := settings.NewSaver(path, res)
-	return newEnvPrefs(t, f, f, width, height, prefsFrom(s, saver)), saver
+	return newEnvPrefs(t, f, f, width, height, prefsFrom(s, saver), opts...), saver
 }
 
 // quitSaved does what quitting drydock does to the settings: it lets the
@@ -278,6 +280,104 @@ func TestRememberedKeysWithoutSaver(t *testing.T) {
 		}
 		cv.Close()
 		iv.Close()
+	}
+}
+
+// paneDrawn reports whether the screen shows the detail pane: the frame's
+// top edge splits at the divider's `┬` and its bottom edge at `┴`.
+func (e *env) paneDrawn() bool {
+	e.t.Helper()
+	ls := e.lines()
+	if !framed(ls) {
+		return false
+	}
+	top, bottom := ls[2], ls[len(ls)-2]
+	return strings.HasPrefix(top, "╭") && strings.Contains(top, "┬") && strings.HasSuffix(top, "╮") &&
+		strings.HasPrefix(bottom, "╰") && strings.Contains(bottom, "┴") && strings.HasSuffix(bottom, "╯")
+}
+
+// savedLayout returns the "layout" group of the settings file at path, as
+// written: the group's fields by name.
+func savedLayout(t *testing.T, path string) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Layout map[string]any `json:"layout"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatalf("settings file %s: %v\n%s", path, err, data)
+	}
+	return file.Layout
+}
+
+// Spec "Detail pane remembered" and "First run": with nothing saved the
+// pane is drawn on a wide terminal; v hides it and saves layout.detail
+// false, and the next start begins with the pane hidden. v there shows it
+// again, which is saved too.
+func TestDetailPaneRemembered(t *testing.T) {
+	path := stateFile(t)
+	f, _ := sample()
+	e, saver := startSaved(t, f, 160, 30, path, withDetailPane())
+	if !e.paneDrawn() {
+		t.Fatalf("no detail pane with default settings at 160x30; screen:\n%s", e.screen())
+	}
+	if !strings.Contains(e.screen(), "── Container") {
+		t.Errorf("the pane does not show the selected container; screen:\n%s", e.screen())
+	}
+	noStateFile(t, path)
+
+	e.press("v")
+	if e.paneDrawn() {
+		t.Fatalf("v did not hide the pane; screen:\n%s", e.screen())
+	}
+	e.waitSaved(path, settings.Settings{Sort: settings.SortName, HideDetail: true})
+	if got := savedLayout(t, path); len(got) != 1 || got["detail"] != false {
+		t.Errorf("saved layout %v, want {detail: false}", got)
+	}
+	e.quitSaved(saver)
+
+	e2, saver2 := startSaved(t, f, 160, 30, path, withDetailPane())
+	if e2.paneDrawn() || !e2.prefs.HideDetail {
+		t.Fatalf("pane drawn after a restart with it hidden; screen:\n%s", e2.screen())
+	}
+	e2.press("v")
+	if !e2.paneDrawn() {
+		t.Fatalf("v did not show the pane again; screen:\n%s", e2.screen())
+	}
+	e2.waitSaved(path, settings.Defaults())
+	if got := savedLayout(t, path); got["detail"] != true {
+		t.Errorf("saved layout %v, want {detail: true}", got)
+	}
+	e2.quitSaved(saver2)
+}
+
+// Spec "Applies across views": the pane hidden in the containers view stays
+// hidden in the images view, and the session settings every view shares
+// record each change.
+func TestDetailPaneHiddenAcrossViews(t *testing.T) {
+	f := imageSample()
+	e := newEnvPrefs(t, f, f, 160, 30, &Prefs{}, withDetailPane())
+	if !e.paneDrawn() {
+		t.Fatalf("no detail pane at 160x30; screen:\n%s", e.screen())
+	}
+	e.press("v")
+	if !e.prefs.HideDetail {
+		t.Error("v in the containers view did not record the pane as hidden")
+	}
+	e.press("2")
+	e.until("images shown", func() bool { return strings.HasPrefix(e.location(), "drydock > images") })
+	if e.paneDrawn() {
+		t.Errorf("images view drawn with the pane after v hid it; screen:\n%s", e.screen())
+	}
+	e.press("v")
+	if !e.paneDrawn() {
+		t.Errorf("v in the images view did not show the pane; screen:\n%s", e.screen())
+	}
+	if e.prefs.HideDetail {
+		t.Error("v in the images view did not record the pane as shown")
 	}
 }
 

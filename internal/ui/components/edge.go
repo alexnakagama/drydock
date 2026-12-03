@@ -14,7 +14,11 @@ const EdgeMinTitle = 2
 
 // EdgeLine lays out one horizontal edge of a box, exactly width cells wide,
 // as `L─ title ──── right ─R`, where left and right are the edge's corners
-// ("╭" and "╮", or "╰" and "╯"), each one cell wide. The dashes and corners
+// ("╭" and "╮", or "╰" and "╯"), each one cell wide. The left corner may
+// also be "", for a segment that continues an edge drawn to its left (the
+// detail pane's part of the frame's top edge, after the divider's `┬`): the
+// segment then starts with its dash, is still exactly width cells wide, and
+// its title gets the corner's cell. The dashes and corners
 // are drawn in border, and title in titleStyle.
 //
 // title and rightText are either empty, and then left out with the spaces
@@ -33,6 +37,9 @@ func EdgeLine(width int, left, right, title, rightText string, rightRendered boo
 		return border.Render(strings.Repeat("─", max(width, 0)))
 	}
 	rightText, rightW, avail := edgeLayout(width, rightText, rightRendered)
+	if left == "" {
+		avail++ // edgeLayout counts a one-cell left corner
+	}
 	if title != "" && avail >= EdgeMinTitle {
 		title = Truncate(title, avail)
 	} else {

@@ -18,6 +18,7 @@ type fileFormat struct {
 	Version    int             `json:"version"`
 	Containers containersGroup `json:"containers"`
 	Images     imagesGroup     `json:"images"`
+	Layout     layoutGroup     `json:"layout"`
 }
 
 type containersGroup struct {
@@ -28,6 +29,12 @@ type containersGroup struct {
 
 type imagesGroup struct {
 	All bool `json:"all"`
+}
+
+// layoutGroup holds the screen layout settings. Detail is the positive
+// "pane shown", the inverse of Settings.HideDetail.
+type layoutGroup struct {
+	Detail bool `json:"detail"`
 }
 
 // encode renders s as the indented file content, writing an unknown sort
@@ -41,6 +48,7 @@ func encode(s Settings) ([]byte, error) {
 		Version:    formatVersion,
 		Containers: containersGroup{Stats: s.Stats, Sort: sort, All: s.ContainersAll},
 		Images:     imagesGroup{All: s.ImagesAll},
+		Layout:     layoutGroup{Detail: !s.HideDetail},
 	}, "", "  ")
 	if err != nil {
 		return nil, err

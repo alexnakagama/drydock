@@ -40,6 +40,7 @@ var volumeColumns = []components.Column{
 var (
 	_ ui.Positioner = (*volumesView)(nil)
 	_ ui.Marker     = (*volumesView)(nil)
+	_ ui.Detailer   = (*volumesView)(nil)
 )
 
 // volumesView lists volumes and acts on the selected one.
@@ -51,6 +52,9 @@ type volumesView struct {
 	table components.Table
 	// shown maps the names of the listed volumes to their data in snap.
 	shown map[string]volume.Volume
+	// now is the reference time for the detail pane's CREATED field; tests
+	// replace it.
+	now func() time.Time
 }
 
 // NewVolumes returns the volumes view. prefs are the session's settings,
@@ -66,6 +70,7 @@ func newVolumesView(st *store.Store, snap store.Snapshot, prefs *Prefs) *volumes
 		snap:  snap,
 		prefs: orNewPrefs(prefs),
 		table: components.NewTable(volumeColumns),
+		now:   time.Now,
 	}
 	v.refresh()
 	return v
@@ -260,6 +265,43 @@ func (v *volumesView) selected() (volume.Volume, bool) {
 	}
 	vol, ok := v.shown[r.Key]
 	return vol, ok
+}
+
+// Detail describes the selected volume for the detail pane (ui.Detailer):
+// its driver, scope, mountpoint and age, and the containers that mount it,
+// by name, each with its state glyph.
+func (v *volumesView) Detail() (string, []components.DetailSection, bool) {
+	vol, ok := v.selected()
+	if !ok {
+		return "", nil, false
+	}
+	return vol.Name, []components.DetailSection{
+		{Title: "Volume", Fields: []components.DetailField{
+			field("DRIVER", vol.Driver),
+			field("SCOPE", vol.Scope),
+			field("MOUNTPOINT", vol.Mountpoint),
+			field("CREATED", volumeAge(vol.CreatedAt, v.now())),
+		}},
+		{Title: "Used by", Fields: []components.DetailField{{Values: containerValues(v.snap.VolumeUsers(vol.Name))}}},
+	}, true
+}
+
+// volumeAge formats a volume's CreatedAt, an RFC 3339 time, relative to now
+// (see humanAge). A time that does not parse is returned as it is, and an
+// empty one, which some plugin drivers report, or one not after the Unix
+// epoch (a zero time) as "": the engine does not know when it was created.
+func volumeAge(createdAt string, now time.Time) string {
+	if createdAt == "" {
+		return ""
+	}
+	t, err := time.Parse(time.RFC3339, createdAt)
+	switch {
+	case err != nil:
+		return createdAt
+	case t.Unix() <= 0:
+		return ""
+	}
+	return humanAge(t.Unix(), now)
 }
 
 // refresh rebuilds the rows from the snapshot. Rows are keyed by volume

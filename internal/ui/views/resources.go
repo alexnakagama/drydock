@@ -12,7 +12,8 @@ import (
 // Prefs holds display settings shared by every view of a session. Resources
 // builds it from the settings saved by an earlier run; its zero value is
 // the startup setting when nothing was saved. Views that change a
-// remembered setting call save, which writes the settings off the UI
+// remembered setting, and the root's detail pane toggle (see
+// detailOption), call save, which writes the settings off the UI
 // goroutine. It is read and written only on the UI goroutine.
 type Prefs struct {
 	// Stats shows the live CPU and MEM columns instead of PORTS in every
@@ -30,6 +31,9 @@ type Prefs struct {
 	// ImagesAll is the `a` mode of the images view: true lists dangling
 	// images too.
 	ImagesAll bool
+	// HideDetail turns the root's detail pane off (`v`). It is inverted so
+	// the zero value, like every other field's, is the default: pane shown.
+	HideDetail bool
 
 	// saver writes the remembered settings; nil never saves.
 	saver *settings.Saver
@@ -44,6 +48,7 @@ func prefsFrom(s settings.Settings, saver *settings.Saver) *Prefs {
 		Sort:          sortFromSetting(s.Sort),
 		ContainersAll: s.ContainersAll,
 		ImagesAll:     s.ImagesAll,
+		HideDetail:    s.HideDetail,
 		saver:         saver,
 	}
 	if p.Sort != sortName {
@@ -59,6 +64,7 @@ func (p *Prefs) toSettings() settings.Settings {
 		Sort:          p.Sort.setting(),
 		ContainersAll: p.ContainersAll,
 		ImagesAll:     p.ImagesAll,
+		HideDetail:    p.HideDetail,
 	}
 }
 
@@ -148,13 +154,25 @@ func sortFromSetting(s string) sortOrder {
 	}
 }
 
+// detailOption returns the root option that starts the detail pane as p
+// says and, each time `v` toggles it, records the choice in p and saves it.
+// The root calls the callback on the UI goroutine, inside Update, as Prefs
+// requires.
+func (p *Prefs) detailOption() ui.Option {
+	return ui.WithDetailPane(!p.HideDetail, func(on bool) tea.Cmd {
+		p.HideDetail = !on
+		return p.save()
+	})
+}
+
 // Resources returns the root views the command bar and the resource tabs
-// can switch to, in tab order, backed by st. The views share one Prefs,
-// starting from initial, so a setting changed in one applies to all of
-// them, drill-downs included, for the rest of the session; a reopened root
-// view starts from the session's settings. Changes to remembered settings
-// are saved through saver; nil never saves.
-func Resources(st *store.Store, initial settings.Settings, saver *settings.Saver) []ui.Resource {
+// can switch to, in tab order, backed by st, and the root option that
+// wires the detail pane's `v` toggle to the same settings. The views share
+// one Prefs, starting from initial, so a setting changed in one applies to
+// all of them, drill-downs included, for the rest of the session; a
+// reopened root view starts from the session's settings. Changes to
+// remembered settings are saved through saver; nil never saves.
+func Resources(st *store.Store, initial settings.Settings, saver *settings.Saver) ([]ui.Resource, ui.Option) {
 	prefs := prefsFrom(initial, saver)
 	return []ui.Resource{
 		{
@@ -182,7 +200,7 @@ func Resources(st *store.Store, initial settings.Settings, saver *settings.Saver
 			New:   func(snap store.Snapshot) ui.View { return NewNetworks(st, snap, prefs) },
 			Count: store.Snapshot.NumNetworks,
 		},
-	}
+	}, prefs.detailOption()
 }
 
 // orNewPrefs returns p, or new private settings when p is nil, so a view

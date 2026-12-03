@@ -37,6 +37,7 @@ const (
 var (
 	_ ui.Positioner = (*imagesView)(nil)
 	_ ui.Marker     = (*imagesView)(nil)
+	_ ui.Detailer   = (*imagesView)(nil)
 )
 
 // imageColumns are the images view's columns. REPOSITORY:TAG is searched by
@@ -260,6 +261,29 @@ func (v *imagesView) selected() (imageRow, bool) {
 	}
 	row, ok := v.shown[r.Key]
 	return row, ok
+}
+
+// Detail describes the selected row's image for the detail pane
+// (ui.Detailer): its short ID, every tag (or <none>), its size and age, and
+// the containers created from it, by name, each with its state glyph.
+func (v *imagesView) Detail() (string, []components.DetailSection, bool) {
+	r, ok := v.selected()
+	if !ok {
+		return "", nil, false
+	}
+	tags := imageTags(r.img)
+	if len(tags) == 0 {
+		tags = []string{"<none>"}
+	}
+	return r.name(), []components.DetailSection{
+		{Title: "Image", Fields: []components.DetailField{
+			field("ID", store.ShortID(r.img.ID)),
+			field("TAGS", tags...),
+			field("SIZE", humanSize(r.img.Size)),
+			field("CREATED", humanAge(r.img.Created, v.cfg.now())),
+		}},
+		{Title: "Used by", Fields: []components.DetailField{{Values: containerValues(v.snap.ImageUsers(r.img.ID))}}},
+	}, true
 }
 
 // refresh rebuilds the rows from the snapshot and the current mode. Marks

@@ -79,6 +79,7 @@ func networkSubnet(n network.Summary) string {
 var (
 	_ ui.Positioner = (*networksView)(nil)
 	_ ui.Marker     = (*networksView)(nil)
+	_ ui.Detailer   = (*networksView)(nil)
 )
 
 // networksView lists networks and acts on the selected one.
@@ -319,6 +320,57 @@ func (v *networksView) confirmBulkDelete(marked []components.Row) tea.Cmd {
 			func(ctx context.Context, svc docker.Service) (string, error) {
 				return removeNetworks(ctx, svc, targets)
 			})))
+}
+
+// Detail describes the selected network for the detail pane (ui.Detailer):
+// its short ID, driver, scope and whether it is internal, a SUBNET and a
+// GATEWAY field for each of its IPAM configurations, and the containers
+// attached to it, by name, each with its state glyph.
+func (v *networksView) Detail() (string, []components.DetailSection, bool) {
+	n, ok := v.selected()
+	if !ok {
+		return "", nil, false
+	}
+	internal := "no"
+	if n.Internal {
+		internal = "yes"
+	}
+	fields := []components.DetailField{
+		field("ID", store.ShortID(n.ID)),
+		field("DRIVER", n.Driver),
+		field("SCOPE", n.Scope),
+		field("INTERNAL", internal),
+	}
+	fields = append(fields, ipamFields(n.IPAM.Config)...)
+	return networkName(n), []components.DetailSection{
+		{Title: "Network", Fields: fields},
+		{Title: "Attached", Fields: []components.DetailField{{Values: containerValues(v.snap.NetworkUsers(n.ID))}}},
+	}, true
+}
+
+// ipamFields returns a SUBNET and a GATEWAY field for each IPAM
+// configuration, in the engine's order, "-" standing for a part that is not
+// set; a configuration with neither is left out. With none left, a single
+// SUBNET field shows "-".
+func ipamFields(cfgs []network.IPAMConfig) []components.DetailField {
+	var fields []components.DetailField
+	for _, c := range cfgs {
+		if !c.Subnet.IsValid() && !c.Gateway.IsValid() {
+			continue
+		}
+		var subnet, gateway string
+		if c.Subnet.IsValid() {
+			subnet = c.Subnet.String()
+		}
+		if c.Gateway.IsValid() {
+			gateway = c.Gateway.String()
+		}
+		fields = append(fields, field("SUBNET", subnet), field("GATEWAY", gateway))
+	}
+	if len(fields) == 0 {
+		return []components.DetailField{field("SUBNET")}
+	}
+	return fields
 }
 
 // selected returns the selected network as of the current snapshot.

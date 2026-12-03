@@ -1,6 +1,7 @@
 package keys
 
 import (
+	"reflect"
 	"slices"
 	"testing"
 
@@ -42,7 +43,7 @@ func TestSwitchKeysReserved(t *testing.T) {
 		"projects":   Projects.Bindings(),
 		"networks":   Networks.Bindings(),
 		"logs":       {Logs.Follow, Logs.Search, Logs.Reopen},
-		"global":     {Global.Command, Global.Help, Global.Back, Global.Quit, Global.ForceQuit},
+		"global":     {Global.Command, Global.Help, Global.Back, Global.Quit, Global.ForceQuit, Global.Detail},
 	}
 	for name, bs := range maps {
 		for _, b := range bs {
@@ -237,7 +238,7 @@ func TestMarkKeysDistinct(t *testing.T) {
 		"volumes":    Volumes.Bindings(),
 		"networks":   Networks.Bindings(),
 		"table":      Table.Bindings(),
-		"global":     {Global.Command, Global.Help, Global.Back, Global.Quit, Global.ForceQuit},
+		"global":     {Global.Command, Global.Help, Global.Back, Global.Quit, Global.ForceQuit, Global.Detail},
 		"switching":  slices.Concat(Global.TabKeys(), []key.Binding{Global.NextTab, Global.PrevTab}),
 	}
 	for _, m := range []key.Binding{Mark, MarkAll} {
@@ -284,6 +285,7 @@ func TestKindOf(t *testing.T) {
 		{"projects", Projects.Bindings(), []Kind{A, A, A}},
 		{"logs", []key.Binding{Logs.Follow, Logs.Search, Logs.Reopen}, []Kind{T, A, A}},
 		{"marking", []key.Binding{Mark, MarkAll}, []Kind{A, A}},
+		{"detail", []key.Binding{Global.Detail}, []Kind{T}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -305,7 +307,7 @@ func TestKindOfIgnoresHelpAndEnabled(t *testing.T) {
 	bs := slices.Concat(Global.Bindings(), Table.Bindings(), Pager.Bindings(),
 		Containers.Bindings(), Images.Bindings(), Volumes.Bindings(),
 		Networks.Bindings(), Projects.Bindings(),
-		[]key.Binding{Logs.Follow, Logs.Search, Logs.Reopen, Mark, MarkAll})
+		[]key.Binding{Logs.Follow, Logs.Search, Logs.Reopen, Mark, MarkAll, Global.Detail})
 	for _, b := range bs {
 		c := b
 		// The G/end overlap is resolved by the help description, which no
@@ -426,5 +428,84 @@ func TestKindOfFollowBottomOverlap(t *testing.T) {
 	}
 	if got := KindOf(bottom); got != KindToggle {
 		t.Errorf("KindOf(Bottom relabeled follow) = %v, want toggle", got)
+	}
+}
+
+// fieldBindings returns every key.Binding field of the keymap struct m,
+// keyed by field name, so a binding a keymap holds but leaves out of its
+// Bindings method is still checked. Keymaps hold only exported key.Binding
+// fields; any other field (unexported, a pointer, a slice, an embedded
+// struct) fails the test rather than hide a binding from it.
+func fieldBindings(t *testing.T, m any) map[string]key.Binding {
+	t.Helper()
+	v := reflect.ValueOf(m)
+	if v.Kind() != reflect.Struct {
+		t.Fatalf("fieldBindings(%T): not a struct", m)
+	}
+	bt := reflect.TypeFor[key.Binding]()
+	out := map[string]key.Binding{}
+	for i := range v.NumField() {
+		f := v.Type().Field(i)
+		if f.Type != bt || !f.IsExported() || f.Anonymous {
+			t.Fatalf("fieldBindings(%T): field %s (%s) is not an exported key.Binding; teach fieldBindings to read it", m, f.Name, f.Type)
+		}
+		out[f.Name] = v.Field(i).Interface().(key.Binding)
+	}
+	if len(out) == 0 {
+		t.Fatalf("fieldBindings(%T): no key.Binding fields", m)
+	}
+	return out
+}
+
+// TestDetailKeyReserved fails if any key the root takes to toggle the detail
+// pane is also bound by a view keymap, by the marking keys or by another
+// global binding: the root matches it before a list view sees it, so such a
+// binding would be shadowed there. Every binding field of every keymap is
+// checked, not only those listed by a Bindings method.
+func TestDetailKeyReserved(t *testing.T) {
+	d := Global.Detail
+	if !slices.Equal(d.Keys(), []string{"v"}) || d.Help().Key != "v" || d.Help().Desc != "details" {
+		t.Errorf("Global.Detail = keys %q help %q %q, want \"v\" \"v\" \"details\"", d.Keys(), d.Help().Key, d.Help().Desc)
+	}
+	if !d.Enabled() {
+		t.Error("Global.Detail is disabled, so the help overlay would dim it")
+	}
+	if got := KindOf(d); got != KindToggle {
+		t.Errorf("KindOf(Global.Detail) = %v, want toggle: the help overlay lists it under Toggles", got)
+	}
+	if slices.ContainsFunc(Global.Bindings(), func(b key.Binding) bool { return slices.Equal(b.Keys(), d.Keys()) }) {
+		t.Error("Global.Detail is listed in Global.Bindings, so the footer would show it")
+	}
+
+	maps := map[string]any{
+		"table":      Table,
+		"pager":      Pager,
+		"containers": Containers,
+		"images":     Images,
+		"volumes":    Volumes,
+		"networks":   Networks,
+		"projects":   Projects,
+		"logs":       Logs,
+	}
+	others := map[string]key.Binding{"Mark": Mark, "MarkAll": MarkAll}
+	for name, m := range maps {
+		for field, b := range fieldBindings(t, m) {
+			others[name+"."+field] = b
+		}
+	}
+	for field, b := range fieldBindings(t, Global) {
+		if field != "Detail" {
+			others["global."+field] = b
+		}
+	}
+	for _, k := range d.Keys() {
+		if slices.Contains(switchKeys, k) {
+			t.Errorf("detail key %q is a reserved switch key", k)
+		}
+		for name, b := range others {
+			if slices.Contains(b.Keys(), k) {
+				t.Errorf("detail key %q is also bound by %s (%q %q)", k, name, b.Help().Key, b.Help().Desc)
+			}
+		}
 	}
 }

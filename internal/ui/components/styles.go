@@ -91,6 +91,7 @@ type StyleSet struct {
 	StatusSuccess  lipgloss.Style
 	StatusError    lipgloss.Style
 	StatusProgress lipgloss.Style
+	StatusInfo     lipgloss.Style // a note about the UI itself, without a glyph
 
 	// Table.
 	TableHeader     lipgloss.Style
@@ -114,6 +115,11 @@ type StyleSet struct {
 	HelpSection   lipgloss.Style // a help section's title, drawn on its HelpRule
 	HelpRule      lipgloss.Style // the rule a help section's title sits on
 	InputPrompt   lipgloss.Style
+
+	// Detail pane (see RenderDetail). Section titles reuse HelpSection on
+	// a HelpRule.
+	DetailLabel lipgloss.Style // a field's label
+	DetailNote  lipgloss.Style // a line about the pane itself, such as `+N more`
 
 	// Inspection JSON tokens (see SpanKind).
 	JSONKey    lipgloss.Style
@@ -162,6 +168,7 @@ func NewStyles(dark bool) StyleSet {
 
 		StatusSuccess:  lipgloss.NewStyle().Foreground(p.success),
 		StatusError:    lipgloss.NewStyle().Foreground(p.error),
+		StatusInfo:     lipgloss.NewStyle().Foreground(p.muted),
 		StatusProgress: lipgloss.NewStyle().Foreground(p.accent),
 
 		TableHeader:     lipgloss.NewStyle().Bold(true).Foreground(p.muted),
@@ -184,6 +191,9 @@ func NewStyles(dark bool) StyleSet {
 		HelpSection:   lipgloss.NewStyle().Bold(true).Foreground(p.accent),
 		HelpRule:      lipgloss.NewStyle().Foreground(p.muted),
 		InputPrompt:   lipgloss.NewStyle().Bold(true).Foreground(p.accent),
+
+		DetailLabel: lipgloss.NewStyle().Foreground(p.muted),
+		DetailNote:  lipgloss.NewStyle().Foreground(p.muted),
 
 		JSONKey:    lipgloss.NewStyle().Foreground(p.accent),
 		JSONString: lipgloss.NewStyle().Foreground(p.success),

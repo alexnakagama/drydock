@@ -66,10 +66,65 @@ func (m *Model) chromeLines() int {
 	return n
 }
 
-// contentSize returns the size of the area views render into.
+// Detail pane geometry. While the pane is shown, the frame's inner width
+// is split into the list, a one-cell divider and the pane: the list keeps at
+// least minListWidth columns (the width every containers layout is sized
+// for), and the pane takes what is left, from minPaneWidth up to
+// maxPaneWidth. minPaneTermWidth is the narrowest terminal that fits both
+// inside the frame's sides.
+const (
+	minListWidth     = 98
+	minPaneWidth     = 38
+	maxPaneWidth     = 60
+	minPaneTermWidth = 1 + minListWidth + 1 + minPaneWidth + 1
+)
+
+// paneShown reports whether the detail pane is drawn beside the top view.
+// It is false on an empty stack (replace empties it before sizing the new
+// view).
+func (m *Model) paneShown() bool {
+	return len(m.stack) > 0 && m.paneShownFor(m.top())
+}
+
+// paneShownFor reports whether the detail pane is drawn while v is the top
+// view: the pane is turned on, the frame is drawn and wide enough for it,
+// and v is a Detailer.
+func (m *Model) paneShownFor(v View) bool {
+	if !m.detail || !m.showFrame() || m.width < minPaneTermWidth {
+		return false
+	}
+	_, ok := v.(Detailer)
+	return ok
+}
+
+// paneWidths returns the widths of the list and of the pane, in cells,
+// while the pane is shown: the pane gets the frame's inner width minus the
+// divider and minListWidth, at most maxPaneWidth, and the list the rest.
+// Their sum with the divider and the frame's sides is the terminal width.
+func (m *Model) paneWidths() (list, pane int) {
+	inner := m.width - 2
+	pane = min(maxPaneWidth, inner-1-minListWidth)
+	return inner - 1 - pane, pane
+}
+
+// contentSize returns the size of the area the top view renders into.
 func (m *Model) contentSize() (int, int) {
+	var top View
+	if len(m.stack) > 0 {
+		top = m.top()
+	}
+	return m.contentSizeFor(top)
+}
+
+// contentSizeFor returns the size of the area v renders into while it is
+// the top view: the list's part of the frame while the detail pane is shown
+// beside it, else the whole content area.
+func (m *Model) contentSizeFor(v View) (int, int) {
 	w := m.width
-	if m.showFrame() {
+	switch {
+	case m.paneShownFor(v):
+		w, _ = m.paneWidths()
+	case m.showFrame():
 		w -= 2
 	}
 	return max(w, 0), max(m.height-m.chromeLines(), 0)
@@ -116,6 +171,8 @@ func (m *Model) render() string {
 	body := make([]string, 0, m.bodyHeight())
 	st := components.Styles
 	switch {
+	case m.paneShown():
+		body = append(body, m.paneFrame(content)...)
 	case m.showFrame():
 		// Every content line is exactly cw cells (padLines), so the sides
 		// line up. A full reset after each line keeps any style a view
@@ -156,6 +213,70 @@ func (m *Model) render() string {
 	lines = append(lines, m.footerView())
 	// A terminal shorter than the chrome shows only what fits, header first.
 	return strings.Join(lines[:min(len(lines), m.height)], "\n")
+}
+
+// paneFrame draws the frame split into the list and the detail pane, given
+// the list's content lines (each exactly the list's width): the top edge,
+// whose list part holds the frame title and the position and whose pane part
+// holds the pane title, joined at `┬`; each content line as the left side,
+// the list line, the divider, the pane line and the right side; and the
+// bottom edge, joined at `┴`. The divider is the list's scroll track (see
+// render), and the right side is always the plain border. Every line is
+// exactly the terminal's width.
+func (m *Model) paneFrame(content []string) []string {
+	st := components.Styles
+	lw, pw := m.paneWidths()
+	title, pane := m.paneContent(pw, len(content))
+
+	out := make([]string, 0, len(content)+2)
+	out = append(out, framePathTop(lw+2, m.crumbs(), m.positionText(), "┬")+
+		components.EdgeLine(pw+1, "", "╮", title, "", false, st.FrameBorder, st.FrameTitle))
+
+	side := st.FrameBorder.Render("│")
+	var top, size int
+	if w, ok := m.scrollWindow(); ok {
+		top, size = thumb(len(content), w.first, w.shown, w.total)
+	}
+	knob := st.ScrollThumb.Render("┃")
+	for i, l := range content {
+		track := side
+		if i >= top && i < top+size {
+			track = knob
+		}
+		// A full reset after each column keeps any style the view or the
+		// pane left open from reaching the next one.
+		out = append(out, side+l+ansi.ResetStyle+track+pane[i]+ansi.ResetStyle+side)
+	}
+	out = append(out, st.FrameBorder.Render("╰"+strings.Repeat("─", lw)+"┴"+strings.Repeat("─", pw)+"╯"))
+	return out
+}
+
+// noSelection is what the detail pane shows while the list has no row
+// selected.
+const noSelection = "Nothing selected"
+
+// paneContent returns the detail pane's title, cleaned, and its lines,
+// exactly height lines of exactly width cells, for the top view, which must
+// be a Detailer: its selected row's details (see components.RenderDetail),
+// or noSelection, muted, with no title, while no row is selected.
+func (m *Model) paneContent(width, height int) (string, []string) {
+	title, secs, ok := m.top().(Detailer).Detail()
+	if ok {
+		// Invalid UTF-8 is replaced as in the pane's lines, so the edge
+		// measures the title at the width the terminal draws it.
+		return components.Clean(strings.ToValidUTF8(title, "\uFFFD")), components.RenderDetail(secs, width, height)
+	}
+	lines := make([]string, height)
+	blank := strings.Repeat(" ", width)
+	for i := range lines {
+		lines[i] = blank
+	}
+	// The same one-cell margin as the details' lines.
+	if height > 0 && width > 2 {
+		note := components.Styles.DetailNote.Render(components.Truncate(noSelection, width-2))
+		lines[0] = " " + components.Fit(note, width-1)
+	}
+	return "", lines
 }
 
 // headerView renders the header bar, which spans the full width: at its
@@ -314,14 +435,14 @@ func (m *Model) crumbs() []string {
 // the front to the room the position leaves (see fitTitle), and the top
 // view's position at the right.
 func (m *Model) frameTop() string {
-	return framePathTop(m.width, m.crumbs(), m.positionText())
+	return framePathTop(m.width, m.crumbs(), m.positionText(), "╮")
 }
 
-// framePathTop lays out a frame's top edge, exactly width cells wide, with
-// the path segs as its title, shortened from the front (see fitTitle) to
-// the room pos leaves, and pos at the right.
-func framePathTop(width int, segs []string, pos string) string {
-	return frameTop(width, fitTitle(segs, components.EdgeTitleRoom(width, pos, false)), pos)
+// framePathTop lays out a frame's top edge, exactly width cells wide and
+// ending in the corner right, with the path segs as its title, shortened
+// from the front (see fitTitle) to the room pos leaves, and pos at the right.
+func framePathTop(width int, segs []string, pos, right string) string {
+	return frameTop(width, fitTitle(segs, components.EdgeTitleRoom(width, pos, false)), pos, right)
 }
 
 // titleGap stands for the leading segments a frame title leaves out.
@@ -352,10 +473,12 @@ func fitTitle(segs []string, room int) string {
 }
 
 // frameTop lays out a frame's top edge, exactly width cells wide, as
-// `╭─ title ──── pos ─╮`, in the frame's styles. See components.EdgeLine.
-func frameTop(width int, title, pos string) string {
+// `╭─ title ──── pos ─╮` with right as its right corner (`╮`, or `┬` where
+// the detail pane's divider meets it), in the frame's styles. See
+// components.EdgeLine.
+func frameTop(width int, title, pos, right string) string {
 	st := components.Styles
-	return components.EdgeLine(width, "╭", "╮", title, pos, false, st.FrameBorder, st.FrameTitle)
+	return components.EdgeLine(width, "╭", right, title, pos, false, st.FrameBorder, st.FrameTitle)
 }
 
 // tabsView renders the resource tab strip. While no frame is drawn, the
@@ -595,7 +718,7 @@ func (m *Model) connectionView(compact bool) string {
 }
 
 // statusText returns, side by side, an error message, the in-progress
-// indicator and a success message, whichever are present; an error comes
+// indicator and a success or info message, whichever are present; an error comes
 // first so a long indicator cannot push it out of sight. With none of those
 // it returns why the engine is unreachable, if it is, and otherwise "". The
 // text is styled, with no leading space, and not fitted to any width: the
@@ -614,8 +737,11 @@ func (m *Model) statusText() string {
 		}
 		parts = append(parts, st.StatusProgress.Render(spinnerFrames[m.frame]+" "+text))
 	}
-	if m.status.kind == statusSuccess {
+	switch m.status.kind {
+	case statusSuccess:
 		parts = append(parts, st.StatusSuccess.Render("✓ "+components.Clean(m.status.text)))
+	case statusInfo:
+		parts = append(parts, st.StatusInfo.Render(components.Clean(m.status.text)))
 	}
 	if len(parts) == 0 && m.conn.State == store.StateDisconnected && m.conn.Reason != "" {
 		parts = append(parts, st.StatusError.Render("engine unreachable: "+components.Clean(m.conn.Reason)))
@@ -968,6 +1094,14 @@ func (m *Model) helpSections() []helpSection {
 		default:
 			actions = append(actions, b)
 		}
+	}
+	if _, ok := top.(Detailer); ok {
+		// The root owns `v`, and it always applies in a list view, so it is
+		// never dimmed. It is added here rather than in KeyHelp so the
+		// footer never shows it.
+		detail := keys.Global.Detail
+		detail.SetEnabled(true)
+		toggles = append(toggles, detail)
 	}
 	var marking []key.Binding
 	if _, ok := top.(Marker); ok {

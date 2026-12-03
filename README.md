@@ -228,6 +228,40 @@ color, as long as the share of the rows or lines in view, and at the top or
 bottom end only while the first or last one is in view. When everything
 fits, the right side is the plain border.
 
+While the frame is drawn and the terminal is at least 139 columns wide, list
+views (containers, images, volumes, projects and networks, drill-downs
+included) split the frame in two: the list on the left, keeping at least 98
+columns, and a detail pane on the right, 38 to 60 columns wide, showing the
+selected row. A divider `│`
+separates them and meets the frame's edges at `┬` and `┴`; the pane's part
+of the top edge carries the selected row's name, for example
+`╭─ containers ── 2/3 ─┬─ web ──────╮`. While the pane is shown, the list's
+scrollbar is drawn on the divider and the frame's right side is the plain
+border. The pane groups the row's details into short titled sections of
+labelled fields, from the data drydock already holds, with no extra engine
+requests:
+
+- a container: its state and status, image, creation time and ports; its
+  Compose project and service; each network with its IP address; each mount
+  as `source → destination`, marked `(ro)` when read-only; and, while stats
+  are on, CPU and MEM with a memory meter when a limit is known;
+- an image: its ID, every tag (`<none>` when dangling), size, creation time,
+  and the containers using it;
+- a volume: its driver, scope, mountpoint, creation time, and the containers
+  using it;
+- a network: its ID, driver, scope, whether it is internal, each subnet with
+  its gateway, and the containers attached to it;
+- a Compose project: its state, running count, working directory, and each
+  container with its service, one-off containers listed after them.
+
+The pane follows the selection and updates live with the list, and shows
+`Nothing selected` when no row is listed. It does not scroll: a value too
+wide ends in `…`, and when the fields do not fit, the last line reads
+`+N more`. `v` hides or shows the pane in every list view, and the choice is
+remembered (see [Remembered settings](#remembered-settings)). Turning it on in
+a narrower terminal says how wide the terminal must be. Logs and inspect
+views never show the pane.
+
 On smaller terminals there is no frame and no scrollbar, and the position is
 shown at the right of the tab strip instead (below 5 lines, where there is no
 tab strip, it is not shown); on terminals at least 12 lines tall but
@@ -282,7 +316,8 @@ terminals `: command` is left out first, then `q quit`. No hint is ever cut
 in the middle. `?` always lists every key of the current view, drawn as the
 same keycaps, with the ones that do not apply right now dimmed. After the
 global keys, it groups the view's keys into its actions, toggles (such as
-`t stats` or `G follow`), marking and navigation; every list view lists its
+`t stats` or `G follow`, and `v details` in every list view), marking and
+navigation; every list view lists its
 navigation keys (`↑/k`, `↓/j`, `g`, `G`, `pgup`, `pgdn`) there too.
 
 Status messages (an error, the progress of a long action such as a pull, a
@@ -472,6 +507,7 @@ Global keys and list navigation:
 | `j`/`k`, arrows   | Move the selection; `g`/`G` jump to the first/last row        |
 | `Space`           | Mark or unmark the selected row and move down (see marking rows above) |
 | `Ctrl+A`          | Mark every listed row, or unmark them all                     |
+| `v`               | Show or hide the detail pane in list views (needs the frame and 139 columns) |
 | `Esc`             | Clear the filter, then the marks, otherwise go back to the previous view |
 | `?`               | Help                                                          |
 | `q`               | Quit (Ctrl+C quits from anywhere, even inside a text input)   |
@@ -509,13 +545,16 @@ you change one, with no command and no file to edit:
 - `t`: stats on or off in the containers views;
 - `o`: the containers sort order (name, CPU or MEM);
 - `a` in the root containers view: running containers only, or all;
-- `a` in the images view: dangling images hidden or shown.
+- `a` in the images view: dangling images hidden or shown;
+- `v`: the detail pane shown or hidden.
 
 Nothing else is saved: not filters, marks, the selection or the current
 view, and not the `a` mode of a containers drill-down (the containers using
 an image, volume, network or project), which always starts showing all
 containers. The first time you run drydock it starts with stats off, sorted
-by name, running containers only and dangling images hidden. A remembered
+by name, running containers only, dangling images hidden and the detail pane
+shown. A setting the file does not record, such as the detail pane in a file
+saved by an earlier version, takes its default. A remembered
 CPU or MEM sort always starts with stats on. The root
 containers view and the images view start in the remembered `a` mode
 whenever they are opened, including with `:containers`, `:images`, a number
@@ -531,6 +570,29 @@ on each save, so an interrupted save leaves the previous settings. Delete the
 file to reset every setting. If `state.json` is a symbolic link, the next save
 replaces the link with a regular file; to keep the settings in another place,
 such as a dotfiles repository, link the `drydock` directory instead.
+
+With every setting at its default, the file reads:
+
+```json
+{
+  "version": 1,
+  "containers": {
+    "stats": false,
+    "sort": "name",
+    "all": false
+  },
+  "images": {
+    "all": false
+  },
+  "layout": {
+    "detail": true
+  }
+}
+```
+
+`sort` is `name`, `cpu` or `mem`, `containers.all` is the root containers
+view's `a` mode, `images.all` the images view's, and `layout.detail` whether
+the detail pane is shown.
 
 The file is read once, when the terminal UI starts: `-version`, `-h` and
 startup errors never touch it. Several drydock instances do not see each

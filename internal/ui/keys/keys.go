@@ -17,6 +17,12 @@ type GlobalMap struct {
 	// ForceQuit quits from anywhere, even with an overlay or a text input
 	// focused. It is not shown in the footer.
 	ForceQuit key.Binding
+	// Detail shows or hides the detail pane beside a list view. The root
+	// matches it only while the top view provides details; elsewhere the
+	// key reaches the view, which ignores it. It is reserved: no view may
+	// bind it. It is left out of Bindings, and so of the footer: the help
+	// overlay lists it under Toggles in the views it applies to.
+	Detail key.Binding
 
 	// Tab1 to Tab5 switch to the resource with that number, and NextTab
 	// and PrevTab cycle through the resources. They are used only for
@@ -52,6 +58,7 @@ var Global = GlobalMap{
 	Back:      key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "back")),
 	Quit:      key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit")),
 	ForceQuit: key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
+	Detail:    key.NewBinding(key.WithKeys("v"), key.WithHelp("v", "details")),
 
 	Tab1:       key.NewBinding(key.WithKeys(tabKeys[0])),
 	Tab2:       key.NewBinding(key.WithKeys(tabKeys[1])),
@@ -64,7 +71,8 @@ var Global = GlobalMap{
 }
 
 // Bindings returns the global bindings in display order. The
-// resource-switching keys appear once, as SwitchHelp.
+// resource-switching keys appear once, as SwitchHelp. Detail is not listed:
+// it applies only to list views, and the help overlay lists it there.
 func (m GlobalMap) Bindings() []key.Binding {
 	return []key.Binding{m.Command, m.SwitchHelp, m.Help, m.Back, m.Quit, m.ForceQuit}
 }
@@ -354,7 +362,7 @@ func (k Kind) String() string {
 
 // toggleBindings returns the bindings that switch a mode of a view.
 func toggleBindings() []key.Binding {
-	return []key.Binding{Containers.ToggleAll, Containers.Stats, Containers.Sort, Images.ToggleAll, Logs.Follow}
+	return []key.Binding{Containers.ToggleAll, Containers.Stats, Containers.Sort, Images.ToggleAll, Logs.Follow, Global.Detail}
 }
 
 // navigationBindings returns the bindings that move the selection or
