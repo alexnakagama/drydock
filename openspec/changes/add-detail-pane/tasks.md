@@ -2,8 +2,8 @@
 
 ## 1. Remembered setting
 
-- [ ] 1.1 Add `HideDetail bool` to `prefs.Settings` (zero value = shown; `Defaults()` unchanged) and the positive `layout.detail` field to `fileFormat`/`encode`/`decode` (`encode` writes `!HideDetail`; `decode` sets `HideDetail` only from a present boolean field; format version stays 1). Update the exact-JSON expectations in `prefs/save_test.go` for the new `layout` group. Verify with new `load_test.go`/`save_test.go` cases: round-trip both ways, missing `layout` group reads as shown, `"detail": "yes"` reads as shown, `"detail": false` reads as hidden, and an old file with only `containers`/`images` still loads its other settings. Run `go test ./internal/prefs/...`; existing `Settings{…}` literals must pass unchanged.
-- [ ] 1.2 Add `HideDetail` to `views.Prefs` (`prefsFrom`, `toSettings`). Extend `resources_test.go` with a `HideDetail: true` round-trip. Verify `go test ./internal/prefs/... ./internal/ui/views/...` passes, with the existing `resources_test`/`saved_prefs_test` literals unchanged.
+- [x] 1.1 Add `HideDetail bool` to `prefs.Settings` (zero value = shown; `Defaults()` unchanged) and the positive `layout.detail` field to `fileFormat`/`encode`/`decode` (`encode` writes `!HideDetail`; `decode` sets `HideDetail` only from a present boolean field; format version stays 1). Update the exact-JSON expectations in `prefs/save_test.go` for the new `layout` group. Verify with new `load_test.go`/`save_test.go` cases: round-trip both ways, missing `layout` group reads as shown, `"detail": "yes"` reads as shown, `"detail": false` reads as hidden, and an old file with only `containers`/`images` still loads its other settings. Run `go test ./internal/prefs/...`; existing `Settings{…}` literals must pass unchanged.
+- [x] 1.2 Add `HideDetail` to `views.Prefs` (`prefsFrom`, `toSettings`). Extend `resources_test.go` with a `HideDetail: true` round-trip. Verify `go test ./internal/prefs/... ./internal/ui/views/...` passes, with the existing `resources_test`/`saved_prefs_test` literals unchanged.
 
 ## 2. Key binding
 

@@ -149,6 +149,12 @@ func decode(data []byte) (Settings, LoadResult) {
 	if i := object(top["images"]); i != nil {
 		decodeField(i, "all", &s.ImagesAll)
 	}
+	if l := object(top["layout"]); l != nil {
+		var detail bool
+		if decodeField(l, "detail", &detail) {
+			s.HideDetail = !detail
+		}
+	}
 	return s, LoadResult{Status: LoadOK}
 }
 

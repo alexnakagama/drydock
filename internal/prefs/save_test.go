@@ -39,6 +39,8 @@ func TestWriteFileRoundTrip(t *testing.T) {
 		{Stats: true, Sort: SortCPU, ContainersAll: true, ImagesAll: false},
 		{Stats: true, Sort: SortMEM, ContainersAll: false, ImagesAll: true},
 		{Sort: SortName, ContainersAll: true, ImagesAll: true},
+		{Sort: SortName, HideDetail: true},
+		{Stats: true, Sort: SortMEM, ContainersAll: true, ImagesAll: true, HideDetail: true},
 	} {
 		path := filepath.Join(t.TempDir(), "drydock", "state.json")
 		if err := writeFile(path, want); err != nil {
@@ -70,11 +72,34 @@ func TestWriteFileFormat(t *testing.T) {
   },
   "images": {
     "all": true
+  },
+  "layout": {
+    "detail": true
   }
 }
 `
 	if string(data) != want {
 		t.Errorf("file =\n%s\nwant\n%s", data, want)
+	}
+}
+
+// The pane setting is written as the positive "layout.detail".
+func TestWriteFileDetailHidden(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := writeFile(path, Settings{Sort: SortName, HideDetail: true}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f fileFormat
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Version != formatVersion || f.Layout.Detail {
+		t.Errorf("written version %d, layout.detail %v; want %d, false", f.Version, f.Layout.Detail, formatVersion)
 	}
 }
 

@@ -30,6 +30,9 @@ type Prefs struct {
 	// ImagesAll is the `a` mode of the images view: true lists dangling
 	// images too.
 	ImagesAll bool
+	// HideDetail turns the root's detail pane off (`v`). It is inverted so
+	// the zero value, like every other field's, is the default: pane shown.
+	HideDetail bool
 
 	// saver writes the remembered settings; nil never saves.
 	saver *settings.Saver
@@ -44,6 +47,7 @@ func prefsFrom(s settings.Settings, saver *settings.Saver) *Prefs {
 		Sort:          sortFromSetting(s.Sort),
 		ContainersAll: s.ContainersAll,
 		ImagesAll:     s.ImagesAll,
+		HideDetail:    s.HideDetail,
 		saver:         saver,
 	}
 	if p.Sort != sortName {
@@ -59,6 +63,7 @@ func (p *Prefs) toSettings() settings.Settings {
 		Sort:          p.Sort.setting(),
 		ContainersAll: p.ContainersAll,
 		ImagesAll:     p.ImagesAll,
+		HideDetail:    p.HideDetail,
 	}
 }
 
