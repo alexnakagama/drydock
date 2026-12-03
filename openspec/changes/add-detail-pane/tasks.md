@@ -37,12 +37,12 @@
 
 ## 5. View details
 
-- [ ] 5.1 Containers: implement `Detail()` (Container, Compose, Network, Mounts, Usage sections per design §7, `containerGlyph` and row tones, `FormatPorts` per mapping, `humanAge` with an injectable `now`, sanitized values, Usage only while stats are shown, meter via `components.Bar` when a limit is known); networks sorted by name; verify with `containers_detail_test.go` covering a running compose container with ports, two networks (assert their sorted order) and a read-only mount, a stopped container, stats on vs off, no selection, and a label holding an escape sequence
-- [ ] 5.2 Images: implement `Detail()` (ID, TAGS or `<none>`, SIZE, CREATED, Used by with glyphs); verify with tests for a multi-tag image used by a running and an exited container, an unused image (`-`) and a dangling image
-- [ ] 5.3 Volumes: implement `Detail()` (DRIVER, SCOPE, MOUNTPOINT, CREATED parsed from RFC 3339 and passed to `humanAge` as `.Unix()`, or shown raw when it does not parse, Used by); verify with tests for an in-use volume, an unused one, and an unparsable `CreatedAt`
-- [ ] 5.4 Networks: implement `Detail()` (ID, DRIVER, SCOPE, INTERNAL, SUBNET/GATEWAY per IPAM config, Attached); verify with tests for a bridge network with one subnet, a network with two configs, and one without IPAM data
-- [ ] 5.5 Projects: implement `Detail()` from the cached `v.shown` summaries, not `snap.Projects()`: STATE, RUNNING, WORKING DIR, Services with glyph and service, and a One-off section only when one is present. Verify with tests for a partial project (running `web` plus exited `db` gives `partial`, `1/2`) and a project with a one-off container.
-- [ ] 5.6 Add `var _ ui.Detailer = (*xView)(nil)` assertions for the five list views and confirm logs, inspect and exec views do not implement it; verify `go vet ./...` and `go build ./...` pass
+- [x] 5.1 Containers: implement `Detail()` (Container, Compose, Network, Mounts, Usage sections per design §7, `containerGlyph` and row tones, `FormatPorts` per mapping, `humanAge` with an injectable `now`, sanitized values, Usage only while stats are shown, meter via `components.Bar` when a limit is known); networks sorted by name; verify with `containers_detail_test.go` covering a running compose container with ports, two networks (assert their sorted order) and a read-only mount, a stopped container, stats on vs off, no selection, and a label holding an escape sequence
+- [x] 5.2 Images: implement `Detail()` (ID, TAGS or `<none>`, SIZE, CREATED, Used by with glyphs); verify with tests for a multi-tag image used by a running and an exited container, an unused image (`-`) and a dangling image
+- [x] 5.3 Volumes: implement `Detail()` (DRIVER, SCOPE, MOUNTPOINT, CREATED parsed from RFC 3339 and passed to `humanAge` as `.Unix()`, or shown raw when it does not parse, Used by); verify with tests for an in-use volume, an unused one, and an unparsable `CreatedAt`
+- [x] 5.4 Networks: implement `Detail()` (ID, DRIVER, SCOPE, INTERNAL, SUBNET/GATEWAY per IPAM config, Attached); verify with tests for a bridge network with one subnet, a network with two configs, and one without IPAM data
+- [x] 5.5 Projects: implement `Detail()` from the cached `v.shown` summaries, not `snap.Projects()`: STATE, RUNNING, WORKING DIR, Services with glyph and service, and a One-off section only when one is present. Verify with tests for a partial project (running `web` plus exited `db` gives `partial`, `1/2`) and a project with a one-off container.
+- [x] 5.6 Add `var _ ui.Detailer = (*xView)(nil)` assertions for the five list views and confirm logs, inspect and exec views do not implement it; verify `go vet ./...` and `go build ./...` pass
 
 ## 6. Wiring and docs
 

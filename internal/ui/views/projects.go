@@ -51,7 +51,10 @@ func defaultProjectsConfig() projectsConfig {
 	return projectsConfig{home: home}
 }
 
-var _ ui.Positioner = (*projectsView)(nil)
+var (
+	_ ui.Positioner = (*projectsView)(nil)
+	_ ui.Detailer   = (*projectsView)(nil)
+)
 
 // projectsView lists the Compose projects derived from the containers'
 // labels (see store.Snapshot.Projects) and acts on the selected one.
@@ -208,6 +211,52 @@ func (v *projectsView) selected() (store.Project, bool) {
 	}
 	p, ok := v.shown[r.Key]
 	return p, ok
+}
+
+// Detail describes the selected project for the detail pane (ui.Detailer)
+// from its summary cached by refresh: its state, running count and working
+// directory as the row shows them, its service containers, each with its
+// state glyph and service, and, when it has any, its one-off containers
+// the same way.
+func (v *projectsView) Detail() (string, []components.DetailSection, bool) {
+	p, ok := v.selected()
+	if !ok {
+		return "", nil, false
+	}
+	tone := projectTone(p.State)
+	secs := []components.DetailSection{
+		{Title: "Project", Fields: []components.DetailField{
+			{Label: "STATE", Values: []components.DetailValue{toneValue(tone, p.State.String())}},
+			field("RUNNING", strconv.Itoa(p.Running)+"/"+strconv.Itoa(p.Total())),
+			field("WORKING DIR", v.workingDir(p.WorkingDir)),
+		}},
+		{Title: "Services", Fields: []components.DetailField{{Values: serviceValues(p.Services)}}},
+	}
+	if len(p.OneOffs) > 0 {
+		secs = append(secs, components.DetailSection{Title: "One-off",
+			Fields: []components.DetailField{{Values: serviceValues(p.OneOffs)}}})
+	}
+	return p.Name, secs, true
+}
+
+// serviceValues returns one value per container of a project, in the given
+// order: its name after its state glyph, then its Compose service, the
+// services lined up, all in the container's state tone.
+func serviceValues(cs []container.Summary) []components.DetailValue {
+	names := make([]string, len(cs))
+	for i, c := range cs {
+		names[i] = detailText(store.ContainerName(c))
+	}
+	col := pairColumn(names)
+	vals := make([]components.DetailValue, len(cs))
+	for i, c := range cs {
+		service := detailText(c.Labels[store.ComposeServiceLabel])
+		if service == "" {
+			service = noCompose
+		}
+		vals[i] = toneValue(containerTone(c.State), pair(names[i], service, col))
+	}
+	return vals
 }
 
 // refresh rebuilds the rows from the snapshot. Rows are keyed by project

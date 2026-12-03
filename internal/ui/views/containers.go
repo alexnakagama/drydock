@@ -235,6 +235,9 @@ type containersView struct {
 	probing bool
 	// newLogs creates the logs view for a container; tests replace it.
 	newLogs func(containerID, name string) ui.View
+	// now is the reference time for the detail pane's CREATED field; tests
+	// replace it.
+	now func() time.Time
 }
 
 // NewContainers returns the root containers view, listing running
@@ -291,6 +294,7 @@ func newContainersView(st *store.Store, snap store.Snapshot, prefs *Prefs, crumb
 		composeCols: composeCols,
 		conn:        st.State(),
 		exec:        env,
+		now:         time.Now,
 	}
 	v.newLogs = func(id, name string) ui.View { return newLogsView(st, id, name, defaultLogsConfig()) }
 	v.refresh()
