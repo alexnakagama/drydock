@@ -3211,7 +3211,7 @@ func TestHelpListsMarkingKeys(t *testing.T) {
 	if strings.Contains(footer, "space") || strings.Contains(footer, "ctrl+a") || strings.Contains(footer, "mark") {
 		t.Errorf("footer shows a marking key: %q", ansi.Strip(footer))
 	}
-	if want := layoutFooter(m.width, leftSlot{kind: leftHints, hints: hints([]key.Binding{keyLogs, keyDelete, keys.Table.Filter})}, globalGroup()); footer != want {
+	if want := layoutLine(m.width, leftSlot{kind: leftHints, hints: hints([]key.Binding{keyLogs, keyDelete, keys.Table.Filter})}, globalGroup()); footer != want {
 		t.Errorf("footer %q, want the view hints unchanged", ansi.Strip(footer))
 	}
 }

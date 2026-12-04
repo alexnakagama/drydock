@@ -55,6 +55,12 @@ func TestStatusText(t *testing.T) {
 
 // --- layoutFooter ---
 
+// layoutLine returns the line layoutFooter lays out, without its hits.
+func layoutLine(width int, left leftSlot, right []footerHint) string {
+	line, _ := layoutFooter(width, left, right)
+	return line
+}
+
 // footerTestHints are the containers view's hints, in priority order. With
 // keycaps they take, joined, 8, 18, 29, 40, 53, 66, 78, 95, 107, 126, 137
 // and 151 cells.
@@ -128,7 +134,7 @@ func TestLayoutFooterViewHints(t *testing.T) {
 		{9, 0, nil},                             // not even `? more` fits with the edges
 	} {
 		name := "width " + strconv.Itoa(tc.width)
-		line := layoutFooter(tc.width, leftSlot{kind: leftHints, hints: view}, globalGroup())
+		line := layoutLine(tc.width, leftSlot{kind: leftHints, hints: view}, globalGroup())
 		plain := checkFooterLine(t, name, line, tc.width, append(view, plainCommand, plainHelp, plainMore, plainQuit))
 		if strings.Contains(plain, "…") {
 			t.Errorf("%s: %q is cut", name, plain)
@@ -166,7 +172,7 @@ func TestLayoutFooterViewHints(t *testing.T) {
 func TestLayoutFooterSkipsDisabled(t *testing.T) {
 	off := key.NewBinding(key.WithKeys("x"), key.WithHelp("x", "shell"))
 	off.SetEnabled(false)
-	line := layoutFooter(200, leftSlot{kind: leftHints, hints: hints([]key.Binding{keyLogs, off, keyDelete})}, globalGroup())
+	line := layoutLine(200, leftSlot{kind: leftHints, hints: hints([]key.Binding{keyLogs, off, keyDelete})}, globalGroup())
 	plain := ansi.Strip(line)
 	if !strings.HasPrefix(plain, "  l  logs   d  delete ") || strings.Contains(plain, "shell") {
 		t.Errorf("footer %q, want l logs then d delete and no x shell", plain)
@@ -198,7 +204,7 @@ func TestLayoutFooterStatus(t *testing.T) {
 		{"wider than the line at 30", 30, "✗ " + strings.Repeat("e", 40), false, true},
 		{"at 12", 12, "✓ ok", false, false},
 	} {
-		line := layoutFooter(tc.width, leftSlot{kind: leftStatus, text: tc.status}, globalGroup())
+		line := layoutLine(tc.width, leftSlot{kind: leftStatus, text: tc.status}, globalGroup())
 		plain := checkFooterLine(t, tc.name, line, tc.width, nil)
 		hasGroup := strings.Contains(plain, plainQuit) || strings.Contains(plain, plainHelp)
 		if hasGroup != tc.withGroup {
@@ -235,7 +241,7 @@ func TestLayoutFooterRightGroupOrder(t *testing.T) {
 		{2 + 12, plainEsc},
 		{2 + 12 - 1, ""},
 	} {
-		plain := checkFooterLine(t, "input", layoutFooter(tc.width, leftSlot{}, inputGroup()), tc.width, []string{plainEnter, plainEsc})
+		plain := checkFooterLine(t, "input", layoutLine(tc.width, leftSlot{}, inputGroup()), tc.width, []string{plainEnter, plainEsc})
 		if got := strings.TrimSpace(plain); got != strings.TrimSpace(tc.want) {
 			t.Errorf("input group at %d: %q, want %q", tc.width, got, strings.TrimSpace(tc.want))
 		}
@@ -252,7 +258,7 @@ func TestLayoutFooterRightGroupOrder(t *testing.T) {
 		{2 + 8 + 2 + 11 - 1, plainHelp},
 		{2 + 8, plainHelp},
 	} {
-		plain := checkFooterLine(t, "help", layoutFooter(tc.width, leftSlot{}, help), tc.width, nil)
+		plain := checkFooterLine(t, "help", layoutLine(tc.width, leftSlot{}, help), tc.width, nil)
 		if got := strings.TrimSpace(plain); got != strings.TrimSpace(tc.want) {
 			t.Errorf("help group at %d: %q, want %q", tc.width, got, strings.TrimSpace(tc.want))
 		}
@@ -279,7 +285,7 @@ func TestLayoutFooterCommandBar(t *testing.T) {
 			t.Errorf("%s: commandRoom %d, %v, want %d, %v", name, room, keep, tc.room, tc.withGroup)
 		}
 		input := ":" + strings.Repeat("x", 200)
-		plain := checkFooterLine(t, name, layoutFooter(tc.width, leftSlot{kind: leftInput, text: input}, inputGroup()), tc.width, nil)
+		plain := checkFooterLine(t, name, layoutLine(tc.width, leftSlot{kind: leftInput, text: input}, inputGroup()), tc.width, nil)
 		hasGroup := strings.HasSuffix(plain, plainEnter+hintSep+plainEsc+" ")
 		if hasGroup != tc.withGroup {
 			t.Errorf("%s: %q, keycaps shown %v, want %v", name, plain, hasGroup, tc.withGroup)
@@ -292,13 +298,13 @@ func TestLayoutFooterCommandBar(t *testing.T) {
 
 func TestLayoutFooterZeroWidth(t *testing.T) {
 	for _, w := range []int{-1, 0} {
-		if got := layoutFooter(w, leftSlot{kind: leftStatus, text: "x"}, globalGroup()); got != "" {
+		if got := layoutLine(w, leftSlot{kind: leftStatus, text: "x"}, globalGroup()); got != "" {
 			t.Errorf("width %d: %q, want empty", w, got)
 		}
 	}
 	for _, w := range []int{1, 2, 3} {
 		for _, left := range []leftSlot{{}, {kind: leftHints, hints: footerTestHints()}, {kind: leftStatus, text: "✗ boom"}, {kind: leftInput, text: ":abc"}} {
-			if got := ansi.StringWidth(layoutFooter(w, left, globalGroup())); got != w {
+			if got := ansi.StringWidth(layoutLine(w, left, globalGroup())); got != w {
 				t.Errorf("width %d, left %v: line is %d cells", w, left.kind, got)
 			}
 		}

@@ -144,6 +144,111 @@ func (m *Model) bodyHeight() int {
 	return ch
 }
 
+// rect is a rectangle of cells: its top-left cell is (x, y), zero-based
+// from the screen's top-left corner, and it is w cells wide and h lines
+// tall. A rectangle with no cells is empty.
+type rect struct{ x, y, w, h int }
+
+// empty reports whether r has no cells.
+func (r rect) empty() bool { return r.w <= 0 || r.h <= 0 }
+
+// contains reports whether the cell (x, y) is inside r.
+func (r rect) contains(x, y int) bool {
+	return !r.empty() && x >= r.x && x < r.x+r.w && y >= r.y && y < r.y+r.h
+}
+
+// bodyKind says how the body around the content area is drawn.
+type bodyKind int
+
+const (
+	bodyBare  bodyKind = iota // the content alone
+	bodyRule                  // a rule above the content
+	bodyFrame                 // a frame around the content, its right side the scroll track
+	bodyPane                  // a frame split into the content and the detail pane
+)
+
+// screen is the geometry of the screen render draws, for the model's
+// current state: where each region is, in cells. render lays the screen out
+// from it, and mouse hit-testing reads it, so a click is always tested
+// against the regions that are drawn. A line at or beyond the terminal's
+// height is cut by render, so it is reported absent here, as a line number
+// of -1 (see Model.screen for which lines that can be).
+type screen struct {
+	body bodyKind
+	// tabs is the line of the resource tab strip, or -1 if none is drawn.
+	tabs int
+	// content is the area the top view renders into: the list's part of
+	// the frame while the detail pane is shown. Its size is contentSize's.
+	content rect
+	// track is the scroll track, one column wide and level with the
+	// content: the frame's right side, or the divider while the detail
+	// pane is shown. It is empty while no frame is drawn. A thumb is drawn
+	// on it only while scrollWindow reports one.
+	track rect
+	// pane is the detail pane's area, empty while the pane is not shown.
+	pane rect
+	// footer is the footer line, or -1 if it is cut.
+	footer int
+}
+
+// blank reports whether render draws nothing: after quitting, with no view,
+// or with no cells to draw on.
+func (m *Model) blank() bool {
+	return m.quitting || len(m.stack) == 0 || m.width <= 0 || m.height <= 0
+}
+
+// screen returns the screen's geometry (see the screen type). While render
+// draws nothing, every region is absent.
+func (m *Model) screen() screen {
+	s := screen{tabs: -1, footer: -1}
+	if m.blank() {
+		return s
+	}
+	y := 1 // the header
+	if m.showTabs() {
+		s.tabs = y
+		y++
+	}
+	cw, ch := m.contentSize()
+	switch {
+	case m.paneShown():
+		s.body = bodyPane
+	case m.showFrame():
+		s.body = bodyFrame
+	case m.showRule():
+		s.body = bodyRule
+	}
+	x := 0
+	switch s.body {
+	case bodyFrame, bodyPane:
+		x, y = 1, y+1 // the frame's left side and top edge
+	case bodyRule:
+		y++
+	}
+	s.content = rect{x, y, cw, ch}
+	switch s.body {
+	case bodyFrame:
+		s.track = rect{m.width - 1, y, 1, ch}
+	case bodyPane:
+		lw, pw := m.paneWidths()
+		s.track = rect{1 + lw, y, 1, ch}
+		s.pane = rect{2 + lw, y, pw, ch}
+	}
+	y += ch
+	if s.body == bodyFrame || s.body == bodyPane {
+		y++ // the frame's bottom edge
+	}
+	// render cuts the lines at or beyond the terminal's height. While the
+	// content area has lines, the chrome and the content fill the terminal
+	// exactly (contentSizeFor), so only the footer of a terminal shorter
+	// than the chrome is ever cut: the tabs need minTabsHeight lines, and
+	// an empty content area has no lines to cut.
+	if y < m.height {
+		s.footer = y
+	}
+	return s
+}
+
 // View implements tea.Model.
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.render())
@@ -152,17 +257,18 @@ func (m *Model) View() tea.View {
 	return v
 }
 
-// render draws the full screen: header, resource tabs, the content in its
-// frame or below a rule (with any overlay on top), and the footer line with
-// the status area, each fitted to the terminal width.
+// render draws the full screen, laid out as screen describes: header,
+// resource tabs, the content in its frame or below a rule (with any overlay
+// on top), and the footer line with the status area, each fitted to the
+// terminal width.
 func (m *Model) render() string {
-	if m.quitting || len(m.stack) == 0 || m.width <= 0 || m.height <= 0 {
+	if m.blank() {
 		return ""
 	}
-	cw, ch := m.contentSize()
+	s := m.screen()
 	var content []string
-	if ch > 0 {
-		content = padLines(m.top().View(), cw, ch)
+	if !s.content.empty() {
+		content = padLines(m.top().View(), s.content.w, s.content.h)
 	}
 	// The body is the content area with the frame around it or the rule
 	// above it. An overlay is centred over the whole body: the frame and
@@ -170,31 +276,22 @@ func (m *Model) render() string {
 	// 80x24) may cover them rather than be cut.
 	body := make([]string, 0, m.bodyHeight())
 	st := components.Styles
-	switch {
-	case m.paneShown():
+	switch s.body {
+	case bodyPane:
 		body = append(body, m.paneFrame(content)...)
-	case m.showFrame():
-		// Every content line is exactly cw cells (padLines), so the sides
-		// line up. A full reset after each line keeps any style a view
-		// left open from reaching the right side.
-		// The right side is the scroll track: the thumb on the lines it
-		// covers (none while everything fits), the plain side elsewhere.
+	case bodyFrame:
+		// Every content line is exactly the content's width (padLines), so
+		// the sides line up. A full reset after each line keeps any style a
+		// view left open from reaching the right side, which is the scroll
+		// track.
 		side := st.FrameBorder.Render("│")
-		var top, size int
-		if w, ok := m.scrollWindow(); ok {
-			top, size = thumb(len(content), w.first, w.shown, w.total)
-		}
-		knob := st.ScrollThumb.Render("┃")
+		track := m.trackCells(len(content))
 		body = append(body, m.frameTop())
 		for i, l := range content {
-			right := side
-			if i >= top && i < top+size {
-				right = knob
-			}
-			body = append(body, side+l+ansi.ResetStyle+right)
+			body = append(body, side+l+ansi.ResetStyle+track[i])
 		}
 		body = append(body, st.FrameBorder.Render("╰"+strings.Repeat("─", m.width-2)+"╯"))
-	case m.showRule():
+	case bodyRule:
 		body = append(body, st.Rule.Render(strings.Repeat("─", m.width)))
 		body = append(body, content...)
 	default:
@@ -206,7 +303,7 @@ func (m *Model) render() string {
 
 	lines := make([]string, 0, m.height)
 	lines = append(lines, m.headerView())
-	if m.showTabs() {
+	if s.tabs >= 0 {
 		lines = append(lines, m.tabsView())
 	}
 	lines = append(lines, body...)
@@ -233,21 +330,33 @@ func (m *Model) paneFrame(content []string) []string {
 		components.EdgeLine(pw+1, "", "╮", title, "", false, st.FrameBorder, st.FrameTitle))
 
 	side := st.FrameBorder.Render("│")
-	var top, size int
-	if w, ok := m.scrollWindow(); ok {
-		top, size = thumb(len(content), w.first, w.shown, w.total)
-	}
-	knob := st.ScrollThumb.Render("┃")
+	track := m.trackCells(len(content))
 	for i, l := range content {
-		track := side
-		if i >= top && i < top+size {
-			track = knob
-		}
 		// A full reset after each column keeps any style the view or the
 		// pane left open from reaching the next one.
-		out = append(out, side+l+ansi.ResetStyle+track+pane[i]+ansi.ResetStyle+side)
+		out = append(out, side+l+ansi.ResetStyle+track[i]+pane[i]+ansi.ResetStyle+side)
 	}
 	out = append(out, st.FrameBorder.Render("╰"+strings.Repeat("─", lw)+"┴"+strings.Repeat("─", pw)+"╯"))
+	return out
+}
+
+// trackCells returns the scroll track's cells, one per line of a track h
+// lines tall: the thumb (thumb, from scrollWindow) on the lines it covers,
+// none while everything fits, and the plain frame side elsewhere.
+func (m *Model) trackCells(h int) []string {
+	st := components.Styles
+	side, knob := st.FrameBorder.Render("│"), st.ScrollThumb.Render("┃")
+	var top, size int
+	if w, ok := m.scrollWindow(); ok {
+		top, size = thumb(h, w.first, w.shown, w.total)
+	}
+	out := make([]string, h)
+	for i := range out {
+		out[i] = side
+		if i >= top && i < top+size {
+			out[i] = knob
+		}
+	}
 	return out
 }
 
@@ -481,13 +590,40 @@ func frameTop(width int, title, pos, right string) string {
 	return components.EdgeLine(width, "╭", right, title, pos, false, st.FrameBorder, st.FrameTitle)
 }
 
-// tabsView renders the resource tab strip. While no frame is drawn, the
-// top view's position is right-aligned on the same line; the frame shows
-// it in its top edge instead, and the tabs get the full width. The
-// position always wins: the tabs get what is left, with each label
-// shortened to its first alias if the full labels do not fit, and are
-// clipped if even those do not.
+// tabsView renders the resource tab strip (see tabLayout).
 func (m *Model) tabsView() string {
+	line, _ := m.tabLayout()
+	return line
+}
+
+// tabHit is a tab's cells on the tab line: the columns [x0, x1) of the
+// resource at index idx.
+type tabHit struct{ x0, x1, idx int }
+
+// tabHits returns the cells of every tab that is at least partly shown on
+// the tab line (screen's tabs), in order (see tabLayout). It is empty while
+// no tab is shown, or no tab line is drawn.
+func (m *Model) tabHits() []tabHit {
+	if m.screen().tabs < 0 {
+		return nil
+	}
+	_, hits := m.tabLayout()
+	return hits
+}
+
+// tabLayout lays out the resource tab strip and returns it with the cells
+// of each tab it shows. While no frame is drawn, the top view's position is
+// right-aligned on the same line; the frame shows it in its top edge
+// instead, and the tabs get the full width. The position always wins: the
+// tabs get what is left, with each label shortened to its first alias if
+// the full labels do not fit, and are cut with an ellipsis if even those do
+// not.
+//
+// A tab's cells are its pill, padding included, but not the space joining
+// it to the next. A tab cut by the ellipsis keeps the cells it still shows
+// and the ellipsis's; one that shows only the ellipsis, or nothing, has no
+// cells.
+func (m *Model) tabLayout() (string, []tabHit) {
 	var right string
 	if !m.showFrame() {
 		right = m.positionView()
@@ -504,25 +640,59 @@ func (m *Model) tabsView() string {
 	if avail < 1 {
 		// No room for any tab. The position is right-aligned and is only cut
 		// (with an ellipsis) if it is wider than the terminal itself.
-		return components.Fit(strings.Repeat(" ", max(m.width-rw, 0))+right, m.width)
+		return components.Fit(strings.Repeat(" ", max(m.width-rw, 0))+right, m.width), nil
 	}
-	tabs := m.tabLabels(false)
+	pills := m.tabPills(false)
+	tabs := strings.Join(pills, " ")
 	if ansi.StringWidth(tabs) > avail {
-		tabs = m.tabLabels(true)
+		pills = m.tabPills(true)
+		tabs = strings.Join(pills, " ")
 	}
-	if right == "" {
-		return " " + components.Fit(tabs, avail)
+	line := " " + components.Fit(tabs, avail)
+	if right != "" {
+		line += " " + right
 	}
-	return " " + components.Fit(tabs, avail) + " " + right
+	return line, tabCells(pills, tabs, avail)
 }
 
-// tabLabels renders every resource tab as a pill: its number (if a key
+// tabCells returns the cells of pills, joined by one space into tabs and
+// drawn from the tab line's second cell, cut to avail cells as
+// components.Fit cuts them (see tabLayout).
+func tabCells(pills []string, tabs string, avail int) []tabHit {
+	// The cells of the strip that are drawn as they are, and the one that
+	// holds the ellipsis, or -1 if the strip is not cut.
+	shown, ellipsis := ansi.StringWidth(tabs), -1
+	if shown > avail {
+		// Fit keeps what fits beside the ellipsis, which can be less than
+		// avail-1 cells when a wide character is cut.
+		shown = ansi.StringWidth(ansi.Truncate(tabs, avail-1, ""))
+		ellipsis = shown
+	}
+	hits := make([]tabHit, 0, len(pills))
+	x := 0
+	for i, p := range pills {
+		x0, x1 := x, x+ansi.StringWidth(p)
+		x = x1 + 1
+		if x0 >= shown {
+			break
+		}
+		end := min(x1, shown)
+		if x1 > shown && ellipsis >= 0 {
+			end = ellipsis + 1 // the ellipsis stands for the rest of this pill
+		}
+		// The strip is drawn after the line's leading space.
+		hits = append(hits, tabHit{1 + x0, 1 + end, i})
+	}
+	return hits
+}
+
+// tabPills renders every resource tab as a pill: its number (if a key
 // selects it), its name (or, if short, its first alias) and, once the
 // first snapshot has loaded, its count in parentheses, so the count cannot
 // be mistaken for the number. The tab of the stack's root resource is a
 // filled pill. Active and inactive pills are padded alike, so switching
-// tabs never moves the labels, and that padding separates them.
-func (m *Model) tabLabels(short bool) string {
+// tabs never moves the labels, and the strip joins them with one space.
+func (m *Model) tabPills(short bool) []string {
 	st := components.Styles
 	numbered := len(keys.Global.TabKeys())
 	parts := make([]string, 0, len(m.resources))
@@ -545,7 +715,7 @@ func (m *Model) tabLabels(short bool) string {
 		}
 		parts = append(parts, style.Render(strings.Join(label, " ")))
 	}
-	return strings.Join(parts, " ")
+	return parts
 }
 
 // positionView renders the top view's position (see positionText) in the
@@ -773,6 +943,7 @@ type footerHint struct {
 	text string // the rendered hint
 	more string // shown instead of text while view hints are dropped; "" for none
 	drop int    // drop rank: when the group does not fit, the lowest goes first
+	key  string // the key the hint stands for, in either form (see bindingKey)
 }
 
 // width is the most cells the hint takes, whichever of its forms is shown,
@@ -795,7 +966,17 @@ const (
 type leftSlot struct {
 	kind  leftKind
 	hints []string // leftHints: the rendered view hints, in priority order
-	text  string   // leftStatus, leftInput: the rendered text
+	// keys holds, for leftHints, the key each of hints stands for, at the
+	// same index (see bindingKey). A hint with no key there gets no hit.
+	keys []string
+	text string // leftStatus, leftInput: the rendered text
+}
+
+// footerHit is a footer hint's cells on the footer line: the columns
+// [x0, x1), its keycap and its description, and the key it stands for.
+type footerHit struct {
+	x0, x1 int
+	key    string
 }
 
 // layoutFooter lays out a footer line exactly width cells wide: one space,
@@ -812,13 +993,20 @@ type leftSlot struct {
 //     (`? help` becomes `? more`).
 //   - The command bar's input gets the room beside the right group, or the
 //     full line when that room is under minCommandWidth (see commandRoom).
-func layoutFooter(width int, left leftSlot, right []footerHint) string {
+//
+// It also returns the cells of each hint it draws, left to right, for the
+// hints that stand for a key. The status and the command bar's input have
+// none, nor do the spaces between hints.
+func layoutFooter(width int, left leftSlot, right []footerHint) (string, []footerHit) {
 	if width <= 0 {
-		return ""
+		return "", nil
 	}
 	inner := width - footerEdges
 	group := fitGroup(right, inner)
-	var text string
+	var (
+		text string
+		hits []footerHit
+	)
 	switch left.kind {
 	case leftInput:
 		room, keep := commandRoom(width, right)
@@ -830,23 +1018,29 @@ func layoutFooter(width int, left leftSlot, right []footerHint) string {
 		if ansi.StringWidth(left.text) > besideRoom(inner, group) {
 			// The status wins over the right group, and only a status wider
 			// than the line itself is cut.
-			return components.Fit(" "+left.text, width)
+			return components.Fit(" "+left.text, width), nil
 		}
 		text = left.text
 	case leftHints:
 		room := besideRoom(inner, group)
 		var kept []string
 		used := 0
-		for _, h := range left.hints {
-			w := ansi.StringWidth(h)
+		for i, h := range left.hints {
+			sep := 0
 			if len(kept) > 0 {
-				w += len(hintSep)
+				sep = len(hintSep)
 			}
-			if used+w > room {
+			w := ansi.StringWidth(h)
+			if used+sep+w > room {
 				break
 			}
+			if i < len(left.keys) && left.keys[i] != "" {
+				// The left part starts after the line's leading space.
+				x0 := 1 + used + sep
+				hits = append(hits, footerHit{x0, x0 + w, left.keys[i]})
+			}
 			kept = append(kept, h)
-			used += w
+			used += sep + w
 		}
 		if len(kept) < len(left.hints) {
 			group = slices.Clone(group)
@@ -858,14 +1052,16 @@ func layoutFooter(width int, left leftSlot, right []footerHint) string {
 		}
 		text = strings.Join(kept, hintSep)
 	}
-	return joinFooter(width, text, group)
+	line, groupHits := joinFooter(width, text, group)
+	return line, append(hits, groupHits...)
 }
 
 // joinFooter joins left and the right group into a line exactly width
-// cells wide. The caller has made sure they fit with the gap between them.
-func joinFooter(width int, left string, group []footerHint) string {
+// cells wide, and returns it with the cells of the group's hints that stand
+// for a key. The caller has made sure they fit with the gap between them.
+func joinFooter(width int, left string, group []footerHint) (string, []footerHit) {
 	if len(group) == 0 {
-		return components.Fit(" "+left, width)
+		return components.Fit(" "+left, width), nil
 	}
 	texts := make([]string, len(group))
 	for i, h := range group {
@@ -873,7 +1069,16 @@ func joinFooter(width int, left string, group []footerHint) string {
 	}
 	right := strings.Join(texts, hintSep)
 	lw := width - footerEdges - ansi.StringWidth(right)
-	return " " + components.Fit(left, lw) + right + " "
+	var hits []footerHit
+	x := 1 + lw // the group starts after the leading space and the left part
+	for _, h := range group {
+		w := ansi.StringWidth(h.text)
+		if h.key != "" {
+			hits = append(hits, footerHit{x, x + w, h.key})
+		}
+		x += w + len(hintSep)
+	}
+	return " " + components.Fit(left, lw) + right + " ", hits
 }
 
 // groupWidth returns the cells group takes, joined by hintSep, counting
@@ -946,13 +1151,21 @@ func (m *Model) commandWidth() int {
 }
 
 // footerView renders the footer line for the current mode (see
-// layoutFooter). The right group holds the input keys while the command
-// bar or a prompt is open or the top view has an input focused, `?` and
-// `esc close` while the help overlay is open, and the global hints
+// footerLayout).
+func (m *Model) footerView() string {
+	line, _ := m.footerLayout()
+	return line
+}
+
+// footerLayout lays out the footer line for the current mode (see
+// layoutFooter) and returns it with the cells of the hints it draws, on
+// screen's footer line. The right group holds the input keys while the
+// command bar or a prompt is open or the top view has an input focused, `?`
+// and `esc close` while the help overlay is open, and the global hints
 // otherwise. The left part holds the command bar's input while it is open,
 // otherwise the status if there is one, otherwise the top view's hints,
 // which are shown only when no input or help overlay has the keyboard.
-func (m *Model) footerView() string {
+func (m *Model) footerLayout() (string, []footerHit) {
 	if m.overlay == overlayCommand {
 		return layoutFooter(m.width, leftSlot{kind: leftInput, text: m.command.View()}, inputGroup())
 	}
@@ -974,7 +1187,7 @@ func (m *Model) footerView() string {
 	case status != "":
 		left = leftSlot{kind: leftStatus, text: status}
 	case normal:
-		left = leftSlot{kind: leftHints, hints: hints(m.top().KeyHelp())}
+		left = hintSlot(m.top().KeyHelp())
 	}
 	return layoutFooter(m.width, left, right)
 }
@@ -996,8 +1209,10 @@ func group(hs ...hintRank) []footerHint {
 		if t == "" {
 			continue
 		}
-		fh := footerHint{text: t, drop: h.drop}
+		fh := footerHint{text: t, drop: h.drop, key: bindingKey(h.b)}
 		if h.more {
+			// moreHint is display-only, drawn in place of h.b, so its hint
+			// stands for h.b's key.
 			fh.more = hint(moreHint)
 		}
 		out = append(out, fh)
@@ -1022,15 +1237,28 @@ func globalGroup() []footerHint {
 	)
 }
 
-// hints renders one footer hint per enabled binding that has help.
-func hints(bs []key.Binding) []string {
-	parts := make([]string, 0, len(bs))
+// hintSlot is the footer's left part holding the view hints of bs: one per
+// enabled binding that has help, with the key each stands for.
+func hintSlot(bs []key.Binding) leftSlot {
+	s := leftSlot{kind: leftHints, hints: make([]string, 0, len(bs)), keys: make([]string, 0, len(bs))}
 	for _, b := range bs {
 		if h := hint(b); h != "" {
-			parts = append(parts, h)
+			s.hints = append(s.hints, h)
+			s.keys = append(s.keys, bindingKey(b))
 		}
 	}
-	return parts
+	return s
+}
+
+// bindingKey returns the key a footer hint for b stands for: b's first
+// key, which a click on the hint presses (see keyPress). It is not the
+// help label, which may name several keys (`1-5/tab`) or a symbol (`↑/k`).
+// It is "" for a binding with no key.
+func bindingKey(b key.Binding) string {
+	if ks := b.Keys(); len(ks) > 0 {
+		return ks[0]
+	}
+	return ""
 }
 
 // hint renders b as a footer hint, its key as a keycap followed by its
