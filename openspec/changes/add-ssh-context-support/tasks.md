@@ -36,9 +36,9 @@
 
 ## 6. Docs and specs
 
-- [ ] 6.1 README: update Requirements (`ssh` on `PATH`, a remote `docker` CLI of 18.09 or newer, non-interactive auth), the Docker contexts section (remove the ssh exit case and the `ssh -L` advice at lines 125-126), the behavior-change note, and a list of the ssh options drydock sets and that they override `~/.ssh/config`, with `ControlMaster` and `ControlPersist` advice. Verify: `grep -n ssh README.md` shows no stale statement.
-- [ ] 6.2 Add the ssh option-injection class to the `SECURITY.md` scope. Verify: file reads correctly.
-- [ ] 6.3 Run the full checks. Verify: `go build ./...`, `gofmt -l .` prints nothing, `go vet ./...` and `go vet -tags integration ./...`, `golangci-lint run ./...`, `go test -race ./...`, and `openspec validate add-ssh-context-support` all pass.
+- [x] 6.1 README: update Requirements (`ssh` on `PATH`, a remote `docker` CLI of 18.09 or newer, non-interactive auth), the Docker contexts section (remove the ssh exit case and the `ssh -L` advice at lines 125-126), the behavior-change note, and a list of the ssh options drydock sets and that they override `~/.ssh/config`, with `ControlMaster` and `ControlPersist` advice. Verify: `grep -n ssh README.md` shows no stale statement.
+- [x] 6.2 Add the ssh option-injection class to the `SECURITY.md` scope. Verify: file reads correctly.
+- [x] 6.3 Run the full checks. Verify: `go build ./...`, `gofmt -l .` prints nothing, `go vet ./...` and `go vet -tags integration ./...`, `golangci-lint run ./...`, `go test -race ./...`, and `openspec validate add-ssh-context-support` all pass.
 
 ## Workflow follow-up
 

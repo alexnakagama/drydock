@@ -162,7 +162,16 @@ func ConnectErrorMessage(ep dockerctx.Endpoint, host string, err error, timeout 
 			"add your user to the docker group, or point DOCKER_HOST or a Docker context "+
 			"at a socket you can access (%s)", where, errText)
 	default:
-		msg = fmt.Sprintf("cannot connect to the Docker engine %s: %s", where, errText)
+		if se != nil {
+			// Not the raw SSHError text: it carries unredacted, unbounded stderr.
+			status := ""
+			if se.ExitCode >= 0 {
+				status = fmt.Sprintf(" (exit status %d)", se.ExitCode)
+			}
+			msg = fmt.Sprintf("cannot connect to the Docker engine %s: ssh failed%s%s", where, status, detail)
+		} else {
+			msg = fmt.Sprintf("cannot connect to the Docker engine %s: %s", where, errText)
+		}
 	}
 	return SanitizeText(msg)
 }

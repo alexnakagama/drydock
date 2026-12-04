@@ -121,18 +121,25 @@ var (
 // wording is OpenSSH's; anything unknown is SSHFailureOther, never a wrong
 // specific kind.
 func classifySSHFailure(exitCode int, stderr string) SSHErrorKind {
+	// ssh exits 255 for its own errors and otherwise returns the remote
+	// command's status, so OpenSSH wording is trusted only with 255 (or no
+	// normal exit): remote output such as "bash: docker: Permission denied"
+	// (status 126) must not be taken for an ssh failure.
+	own := exitCode == 255 || exitCode < 0
 	switch {
-	case strings.Contains(stderr, "Host key verification failed"),
-		strings.Contains(stderr, "REMOTE HOST IDENTIFICATION HAS CHANGED"):
+	case own && (strings.Contains(stderr, "Host key verification failed") ||
+		strings.Contains(stderr, "REMOTE HOST IDENTIFICATION HAS CHANGED")):
 		return SSHFailureHostKey
-	case strings.Contains(stderr, "Permission denied"):
+	case own && strings.Contains(stderr, "Permission denied"):
 		return SSHFailureAuth
 	case exitCode == 127, remoteDockerMissing.MatchString(stderr):
 		return SSHFailureRemoteDocker
 	}
-	for _, m := range unreachableMarkers {
-		if strings.Contains(stderr, m) {
-			return SSHFailureUnreachable
+	if own {
+		for _, m := range unreachableMarkers {
+			if strings.Contains(stderr, m) {
+				return SSHFailureUnreachable
+			}
 		}
 	}
 	return SSHFailureOther

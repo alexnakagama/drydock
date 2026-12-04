@@ -32,6 +32,10 @@ In scope:
   labels, log output, context names) shown by the UI;
 - reading or writing files outside the intended locations (Docker context
   store, CLI config, saved preferences);
+- ssh option or command injection through an `ssh://` endpoint (from
+  `DOCKER_HOST` or a Docker context), such as a user or host that ssh would
+  parse as an option, or a password or credential leaking into the process
+  arguments or the UI;
 - mishandling of TLS settings or certificates for Docker contexts;
 - flaws in the release process or artifacts, such as a published binary that
   does not match its checksum.

@@ -205,3 +205,25 @@ func TestConnectErrorMessageSSHRedactsRawUser(t *testing.T) {
 		t.Errorf("message lost the ssh text: %q", msg)
 	}
 }
+
+func TestClassifySSHFailureIgnoresRemoteOutput(t *testing.T) {
+	cases := []struct {
+		name   string
+		exit   int
+		stderr string
+		want   SSHErrorKind
+	}{
+		{"remote permission denied", 126, "bash: /usr/bin/docker: Permission denied", SSHFailureOther},
+		{"remote connection refused", 1, "dial tcp: Connection refused", SSHFailureOther},
+		{"ssh auth", 255, "me@h: Permission denied (publickey).", SSHFailureAuth},
+		{"ssh unreachable", 255, "ssh: connect to host h port 22: Connection refused", SSHFailureUnreachable},
+		{"no normal exit", -1, "Permission denied (publickey)", SSHFailureAuth},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			if got := classifySSHFailure(c.exit, c.stderr); got != c.want {
+				t.Errorf("classifySSHFailure(%d, %q) = %v, want %v", c.exit, c.stderr, got, c.want)
+			}
+		})
+	}
+}
