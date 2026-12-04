@@ -95,7 +95,10 @@ func TestIntegrationSSHEvents(t *testing.T) {
 
 	evcancel()
 	select {
-	case <-es.Err:
+	case err := <-es.Err:
+		if err == nil {
+			t.Error("event stream ended without an error")
+		}
 	case <-time.After(10 * time.Second):
 		t.Error("event stream did not end after cancel")
 	}

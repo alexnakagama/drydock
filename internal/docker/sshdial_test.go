@@ -144,7 +144,7 @@ exec cat`, buildBox)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	want := "NOTTY\naskpass=never display=[]\n"
 	buf := make([]byte, len(want))
 	if _, err := io.ReadFull(conn, buf); err != nil || string(buf) != want {
@@ -179,7 +179,7 @@ func TestSSHDialerErrorsBeforeFirstRead(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			defer conn.Close()
+			defer func() { _ = conn.Close() }()
 			_, err = conn.Read(make([]byte, 1))
 			var se *SSHError
 			if !errors.As(err, &se) {
@@ -210,7 +210,7 @@ func TestSSHDialerWriteBeforeFirstReadReportsSSHError(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	var err2 error
 	for range 50 { // the first writes may still land in the pipe buffer
 		if _, err2 = conn.Write([]byte("GET /_ping HTTP/1.1\r\n\r\n")); err2 != nil {
@@ -426,7 +426,10 @@ func TestSSHDialerCloseReapsEveryConnection(t *testing.T) {
 		t.Errorf("liveConns = %d after Close", n)
 	}
 	select {
-	case <-errc:
+	case err := <-errc:
+		if err == nil {
+			t.Error("in-flight Read returned nil error after Close")
+		}
 	case <-time.After(3 * time.Second):
 		t.Fatal("in-flight Read not released by Close")
 	}
@@ -495,7 +498,7 @@ exit 255`, buildBox)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	start := time.Now()
 	_, err = conn.Read(make([]byte, 1))
 	if err == nil {
@@ -512,7 +515,7 @@ func TestSSHDialerReadDeadline(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_ = conn.SetReadDeadline(time.Now().Add(50 * time.Millisecond))
 	_, err = conn.Read(make([]byte, 1))
 	var ne net.Error
@@ -562,7 +565,7 @@ exit 127`, buildBox)
 	if err != nil {
 		t.Fatal(err)
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 	_, err = conn.Read(make([]byte, 1))
 	var se *SSHError
 	if !errors.As(err, &se) || se.ExitCode != 127 || se.Kind != SSHFailureRemoteDocker {

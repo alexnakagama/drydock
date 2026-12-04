@@ -144,14 +144,14 @@ func TestConnectErrorMessageSSHSanitizesAndBoundsStderr(t *testing.T) {
 	t.Parallel()
 	ep := sshEP()
 	host := ep.SSH.String()
-	evil := "\x1b[2J\x1b]0;pwned\x07\u009b31m‮Warning: x\r"
+	evil := "\x1b[2J\x1b]0;pwned\x07\u009b31m\u202eWarning: x\r"
 	for _, kind := range []SSHErrorKind{
 		SSHFailureOther, SSHFailureAuth, SSHFailureHostKey, SSHFailureRemoteDocker, SSHFailureUnreachable, SSHFailureTimeout,
 	} {
 		se := &SSHError{Kind: kind, ExitCode: 255, Stderr: evil, Endpoint: "ssh://build-box:2222"}
 		for _, err := range []error{se, fmt.Errorf("error during connect: %w", se)} {
 			msg := ConnectErrorMessage(ep, host, err, time.Second)
-			if strings.ContainsAny(msg, "\x1b\a\u009b‮\r") {
+			if strings.ContainsAny(msg, "\x1b\a\u009b\u202e\r") {
 				t.Errorf("kind %d: message is not sanitized: %q", kind, msg)
 			}
 			if !strings.Contains(msg, "Warning: x") {
