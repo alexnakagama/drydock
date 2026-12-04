@@ -2,10 +2,10 @@
 
 ## 1. Endpoint parsing and validation (`internal/docker/dockerctx`)
 
-- [ ] 1.1 Add an ssh endpoint parser returning a comparable `SSHTarget` (user, host, port) from the decoded `url.Hostname()`, `User.Username()` and `Port()`. Reject: missing host, a password, a path other than empty or `/`, a query, a fragment, a non-numeric or out-of-range port, whitespace or control characters, and a user or host starting with `-`. Verify: table-driven unit tests for each rejection (using `ssh://-oProxyCommand=x`, `ssh://-oProxyCommand=x@host`, `ssh://me@-ohost`) and for `ssh://host`, `ssh://me@host`, `ssh://me@host:2222` and an IPv6 host.
-- [ ] 1.2 Add `Endpoint.SSH SSHTarget`. Stop returning `ErrSSHUnsupported` from `readContext`; parse ssh endpoints there instead, wrapping failures in `ContextError`. Remove `ErrSSHUnsupported`. Verify: `dockerctx_test` covers a valid ssh context (target filled, `TLS` ignored), a malformed one, and that `Endpoint` stays comparable with `==`.
-- [ ] 1.3 In `Resolve`, parse `DOCKER_HOST` (through `Inputs.Getenv`) for the default context; when it is `ssh://`, fill `SSH` and keep `Host == ""`; an invalid ssh value fails before connecting with a bare error that names `DOCKER_HOST`. Verify: unit tests with valid and invalid `DOCKER_HOST`, and `-context default` honoring it.
-- [ ] 1.4 Update `dockerctx/doc.go`, `errors.go` and the `Resolve` comment. Verify: `go vet ./...` and `grep -rn ErrSSHUnsupported` finds nothing.
+- [x] 1.1 Add an ssh endpoint parser returning a comparable `SSHTarget` (user, host, port) from the decoded `url.Hostname()`, `User.Username()` and `Port()`. Reject: missing host, a password, a path other than empty or `/`, a query, a fragment, a non-numeric or out-of-range port, whitespace or control characters, and a user or host starting with `-`. Verify: table-driven unit tests for each rejection (using `ssh://-oProxyCommand=x`, `ssh://-oProxyCommand=x@host`, `ssh://me@-ohost`) and for `ssh://host`, `ssh://me@host`, `ssh://me@host:2222` and an IPv6 host.
+- [x] 1.2 Add `Endpoint.SSH SSHTarget`. Stop returning `ErrSSHUnsupported` from `readContext`; parse ssh endpoints there instead, wrapping failures in `ContextError`. Remove `ErrSSHUnsupported`. Verify: `dockerctx_test` covers a valid ssh context (target filled, `TLS` ignored), a malformed one, and that `Endpoint` stays comparable with `==`.
+- [x] 1.3 In `Resolve`, parse `DOCKER_HOST` (through `Inputs.Getenv`) for the default context; when it is `ssh://`, fill `SSH` and keep `Host == ""`; an invalid ssh value fails before connecting with a bare error that names `DOCKER_HOST`. Verify: unit tests with valid and invalid `DOCKER_HOST`, and `-context default` honoring it.
+- [x] 1.4 Update `dockerctx/doc.go`, `errors.go` and the `Resolve` comment. Verify: `go vet ./...` and `grep -rn ErrSSHUnsupported` finds nothing.
 
 ## 2. ssh dialer (`internal/docker`)
 

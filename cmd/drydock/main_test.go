@@ -285,10 +285,10 @@ func TestRunContextNotFound(t *testing.T) {
 		`drydock: Docker context "nope" was not found; run "docker context ls" to list the available contexts`)
 }
 
-func TestRunContextSSH(t *testing.T) {
+func TestRunContextSSHInvalid(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	writeContext(t, dir, "box", "ssh://me@build-box")
+	writeContext(t, dir, "box", "ssh://me:secret@build-box")
 	d := fakeDeps(t, nil)
 	d.resolve = storeResolver(dir)
 	var stdout, stderr bytes.Buffer
@@ -296,8 +296,7 @@ func TestRunContextSSH(t *testing.T) {
 		t.Errorf("exit code = %d, want %d", code, exitError)
 	}
 	checkOutput(t, "stderr", stderr.String(),
-		`context "box" uses an ssh:// endpoint, which drydock does not support yet; `+
-			"forward the remote socket (for example with ssh -L) and set DOCKER_HOST to it")
+		`drydock: context "box" has an invalid ssh endpoint: it must not contain a password`)
 }
 
 func TestRunContextMalformedConfig(t *testing.T) {

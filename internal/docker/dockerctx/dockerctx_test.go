@@ -629,18 +629,20 @@ func TestResolveFailures(t *testing.T) {
 		})
 	}
 
-	for _, host := range []string{"ssh://me@build-box", "SSH://me@build-box:2222"} {
-		t.Run("ssh endpoint "+host, func(t *testing.T) {
-			t.Parallel()
-			dir := t.TempDir()
-			writeContext(t, dir, "box", host, false)
-			_, err := Resolve(Inputs{Flag: "box", ConfigDir: dir, Getenv: env(nil)})
-			if !errors.Is(err, ErrSSHUnsupported) {
-				t.Fatalf("err = %v, want ErrSSHUnsupported", err)
-			}
-			assertContextName(t, err, "box")
-		})
-	}
+	t.Run("malformed ssh endpoint", func(t *testing.T) {
+		t.Parallel()
+		dir := t.TempDir()
+		writeContext(t, dir, "box", "ssh://me:secret@build-box", false)
+		_, err := Resolve(Inputs{Flag: "box", ConfigDir: dir, Getenv: env(nil)})
+		var se *SSHEndpointError
+		if !errors.As(err, &se) {
+			t.Fatalf("err = %v, want *SSHEndpointError", err)
+		}
+		if strings.Contains(err.Error(), "secret") {
+			t.Errorf("error echoes the password: %v", err)
+		}
+		assertContextName(t, err, "box")
+	})
 
 	t.Run("pem path is not a regular file", func(t *testing.T) {
 		t.Parallel()
@@ -682,8 +684,8 @@ func TestErrorStrings(t *testing.T) {
 	if got, want := fe.Error(), "/c/config.json: boom"; got != want {
 		t.Errorf("FileError.Error() = %q, want %q", got, want)
 	}
-	ce := &ContextError{Name: "box", Err: ErrSSHUnsupported}
-	if got, want := ce.Error(), `context "box": ssh:// endpoints are not supported`; got != want {
+	ce := &ContextError{Name: "box", Err: &SSHEndpointError{Reason: "the host is missing"}}
+	if got, want := ce.Error(), `context "box": invalid ssh endpoint: the host is missing`; got != want {
 		t.Errorf("ContextError.Error() = %q, want %q", got, want)
 	}
 }

@@ -24,8 +24,13 @@ type Endpoint struct {
 	Context string
 	// Host is the context's docker endpoint. "" means the platform's default
 	// socket, and it is always "" for the default context, whose endpoint
-	// comes from the environment.
+	// comes from the environment (also when that is an ssh:// URL: see SSH).
 	Host string
+	// SSH is the validated target of an ssh:// endpoint, for a named context
+	// and for the default context when $DOCKER_HOST is ssh://. It is the zero
+	// value for every other endpoint. TLS, CertDir, CA, Cert, Key and
+	// SkipTLSVerify are left unset for an ssh endpoint.
+	SSH SSHTarget
 	// TLS reports whether the connection uses TLS: CertDir != "" ||
 	// SkipTLSVerify.
 	TLS bool

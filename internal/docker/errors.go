@@ -103,9 +103,10 @@ func ConnectErrorMessage(ep dockerctx.Endpoint, host string, err error, timeout 
 
 // ContextErrorMessage builds the human-readable message printed when the
 // active Docker context cannot be resolved (an error from dockerctx.Resolve):
-// an unknown context, an unreadable or malformed file, or an ssh://
-// endpoint. Context names and paths come from files and the environment, so
-// the result is sanitized and safe to print to a terminal.
+// an unknown context, an unreadable or malformed file, or a malformed ssh://
+// endpoint (never echoed, since it may carry a password). Context names and
+// paths come from files and the environment, so the result is sanitized and
+// safe to print to a terminal.
 func ContextErrorMessage(err error) string {
 	if err == nil {
 		return ""
@@ -116,13 +117,15 @@ func ContextErrorMessage(err error) string {
 		name = quoteName(ce.Name)
 	}
 	var fe *dockerctx.FileError
+	var se *dockerctx.SSHEndpointError
 	var msg string
 	switch {
 	case errors.Is(err, dockerctx.ErrNotFound):
 		msg = fmt.Sprintf("Docker context %s was not found; run \"docker context ls\" to list the available contexts", name)
-	case errors.Is(err, dockerctx.ErrSSHUnsupported):
-		msg = fmt.Sprintf("context %s uses an ssh:// endpoint, which drydock does not support yet; "+
-			"forward the remote socket (for example with ssh -L) and set DOCKER_HOST to it", name)
+	case errors.As(err, &se) && name != "":
+		msg = fmt.Sprintf("context %s has an invalid ssh endpoint: %s", name, se.Reason)
+	case errors.As(err, &se):
+		msg = "DOCKER_HOST is an invalid ssh endpoint: " + se.Reason
 	case errors.As(err, &fe) && name != "":
 		msg = fmt.Sprintf("cannot read Docker context %s: %s: %s", name, fe.Path, fileErrorReason(fe))
 	case errors.As(err, &fe):
