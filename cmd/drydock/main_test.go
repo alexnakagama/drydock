@@ -285,10 +285,10 @@ func TestRunContextNotFound(t *testing.T) {
 		`drydock: Docker context "nope" was not found; run "docker context ls" to list the available contexts`)
 }
 
-func TestRunContextSSH(t *testing.T) {
+func TestRunContextSSHInvalid(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
-	writeContext(t, dir, "box", "ssh://me@build-box")
+	writeContext(t, dir, "box", "ssh://me:secret@build-box")
 	d := fakeDeps(t, nil)
 	d.resolve = storeResolver(dir)
 	var stdout, stderr bytes.Buffer
@@ -296,8 +296,7 @@ func TestRunContextSSH(t *testing.T) {
 		t.Errorf("exit code = %d, want %d", code, exitError)
 	}
 	checkOutput(t, "stderr", stderr.String(),
-		`context "box" uses an ssh:// endpoint, which drydock does not support yet; `+
-			"forward the remote socket (for example with ssh -L) and set DOCKER_HOST to it")
+		`drydock: context "box" has an invalid ssh endpoint: it must not contain a password`)
 }
 
 func TestRunContextMalformedConfig(t *testing.T) {
@@ -879,5 +878,215 @@ func TestRunNoChangeWritesNothing(t *testing.T) {
 	}
 	if _, err := os.Stat(filepath.Join(dir, "drydock")); !errors.Is(err, os.ErrNotExist) {
 		t.Errorf("settings directory exists after a run with no change (err %v)", err)
+	}
+}
+
+// pingRecorder records the deadline of the ping and returns err.
+type pingRecorder struct {
+	*dockerfake.Service
+	deadline time.Duration
+	err      error
+}
+
+func (p *pingRecorder) Ping(ctx context.Context) (docker.PingResult, error) {
+	if dl, ok := ctx.Deadline(); ok {
+		p.deadline = time.Until(dl)
+	}
+	return docker.PingResult{}, p.err
+}
+
+// sshRunDeps resolves to ep, with distinct local and ssh startup timeouts.
+func sshRunDeps(t *testing.T, svc docker.Service, ep dockerctx.Endpoint) deps {
+	t.Helper()
+	d := fakeDeps(t, svc)
+	d.resolve = func(string) (dockerctx.Endpoint, error) { return ep, nil }
+	d.pingTimeout = 5 * time.Second
+	d.sshPingTimeout = 30 * time.Second
+	return d
+}
+
+// withTUIOutput makes the program draw into out instead of discarding it, so
+// a test can assert that nothing reached the terminal.
+func withTUIOutput(d deps, out io.Writer) deps {
+	d.programOptions = []tea.ProgramOption{
+		tea.WithInput(strings.NewReader("q")),
+		tea.WithOutput(out),
+		tea.WithWindowSize(100, 30),
+		tea.WithEnvironment([]string{"TERM=xterm-256color"}),
+	}
+	return d
+}
+
+func TestRunStartupTimeoutDependsOnEndpoint(t *testing.T) {
+	t.Parallel()
+	ssh := dockerctx.Endpoint{Context: "remote", SSH: dockerctx.SSHTarget{User: "me", Host: "build-box"}}
+	for _, tt := range []struct {
+		name     string
+		ep       dockerctx.Endpoint
+		min, max time.Duration
+	}{
+		{"ssh", ssh, 25 * time.Second, 30 * time.Second},
+		{"local", dockerctx.DefaultEndpoint(), 0, 5 * time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := &pingRecorder{Service: dockerfake.New(), err: errors.New("stop here")}
+			var stdout, stderr bytes.Buffer
+			run(t.Context(), nil, &stdout, &stderr, sshRunDeps(t, p, tt.ep))
+			if p.deadline <= tt.min || p.deadline > tt.max {
+				t.Errorf("ping deadline = %v, want in (%v, %v]", p.deadline, tt.min, tt.max)
+			}
+		})
+	}
+}
+
+func TestRunSSHFailures(t *testing.T) {
+	t.Parallel()
+	ep := dockerctx.Endpoint{Context: "remote", SSH: dockerctx.SSHTarget{User: "me", Host: "build-box", Port: "2222"}}
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"auth", &docker.SSHError{Kind: docker.SSHFailureAuth, ExitCode: 255, Stderr: "me@build-box: Permission denied (publickey).", Endpoint: "ssh://build-box:2222"},
+			`ssh authentication to the Docker engine for context "remote" (ssh://build-box:2222) failed`},
+		{"not found", &docker.SSHError{Kind: docker.SSHFailureNotFound, ExitCode: -1, Endpoint: "ssh://build-box:2222"},
+			"the ssh program was not found"},
+		{"timeout with ssh output", &docker.SSHError{Kind: docker.SSHFailureTimeout, ExitCode: -1,
+			Stderr: "Authenticating to build-box\x1b[2J", Endpoint: "ssh://build-box:2222"},
+			"did not respond within 30s; ssh reported: Authenticating to build-box"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := &pingRecorder{Service: dockerfake.New(), err: tt.err}
+			p.SetHost("ssh://me@build-box:2222")
+			p.SetEndpoint(ep)
+			var stdout, stderr, tui bytes.Buffer
+			code := run(t.Context(), nil, &stdout, &stderr, withTUIOutput(sshRunDeps(t, p, ep), &tui))
+			if code != exitError {
+				t.Errorf("exit code = %d, want %d", code, exitError)
+			}
+			checkOutput(t, "stdout", stdout.String(), "")
+			checkOutput(t, "stderr", stderr.String(), tt.want)
+			if strings.ContainsAny(stderr.String(), "\x1b") ||
+				strings.Contains(stderr.String(), "me@") {
+				t.Errorf("stderr is not clean: %q", stderr.String())
+			}
+			if tui.Len() != 0 {
+				t.Errorf("the terminal was written to before the failure: %q", tui.String())
+			}
+		})
+	}
+}
+
+// A ping that times out against a service that reports ssh output keeps
+// that output instead of the bare deadline error.
+func TestRunSSHTimeoutKeepsSSHOutput(t *testing.T) {
+	t.Parallel()
+	ep := dockerctx.Endpoint{Context: "remote", SSH: dockerctx.SSHTarget{Host: "build-box"}}
+	p := &sshHang{Service: dockerfake.New()}
+	p.SetHost("ssh://build-box")
+	p.SetEndpoint(ep)
+	d := sshRunDeps(t, p, ep)
+	d.sshPingTimeout = 100 * time.Millisecond
+	var stdout, stderr, tui bytes.Buffer
+	if code := run(t.Context(), nil, &stdout, &stderr, withTUIOutput(d, &tui)); code != exitError {
+		t.Errorf("exit code = %d, want %d", code, exitError)
+	}
+	checkOutput(t, "stderr", stderr.String(), "did not respond within 100ms; ssh reported: banner text")
+	if tui.Len() != 0 {
+		t.Errorf("the terminal was written to before the failure: %q", tui.String())
+	}
+}
+
+type sshHang struct{ *dockerfake.Service }
+
+func (h *sshHang) Ping(ctx context.Context) (docker.PingResult, error) {
+	<-ctx.Done()
+	return docker.PingResult{}, &docker.SSHError{Kind: docker.SSHFailureTimeout, ExitCode: -1, Stderr: "banner text", Endpoint: "ssh://build-box"}
+}
+
+// An ssh endpoint, from a context or from DOCKER_HOST, reaches the service
+// as the resolved target and starts the program: exit 0 and nothing written
+// to the terminal's stdout or stderr.
+func TestRunSSHEndpointSucceeds(t *testing.T) {
+	t.Parallel()
+	named := t.TempDir()
+	writeContext(t, named, "box", "ssh://me@build-box:2222")
+	emptyDir := t.TempDir()
+	want := dockerctx.SSHTarget{User: "me", Host: "build-box", Port: "2222"}
+
+	tests := []struct {
+		name    string
+		args    []string
+		resolve func(string) (dockerctx.Endpoint, error)
+	}{
+		{"named context", []string{"-context", "box"}, storeResolver(named)},
+		{"DOCKER_HOST", nil, func(flag string) (dockerctx.Endpoint, error) {
+			return dockerctx.Resolve(dockerctx.Inputs{Flag: flag, ConfigDir: emptyDir, Getenv: func(k string) string {
+				if k == "DOCKER_HOST" {
+					return "ssh://me@build-box:2222"
+				}
+				return ""
+			}})
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			var got dockerctx.Endpoint
+			svc := &pingRecorder{Service: dockerfake.New()}
+			svc.SetHost("ssh://me@build-box:2222")
+			var tui bytes.Buffer
+			d := withTUIOutput(sshRunDeps(t, svc, dockerctx.Endpoint{}), &tui)
+			d.resolve = tt.resolve
+			d.newService = func(ep dockerctx.Endpoint) (docker.Service, error) {
+				got = ep
+				return svc, nil
+			}
+			var stdout, stderr bytes.Buffer
+			if code := run(t.Context(), tt.args, &stdout, &stderr, d); code != exitOK {
+				t.Fatalf("exit code = %d, want %d (stderr: %q)", code, exitOK, stderr.String())
+			}
+			if got.SSH != want {
+				t.Errorf("service got SSH %+v, want %+v", got.SSH, want)
+			}
+			// The startup timeout is pinned by TestRunStartupTimeoutDependsOnEndpoint
+			// (the store pings again later and overwrites the recorded deadline).
+			if svc.deadline == 0 {
+				t.Error("the engine was never pinged")
+			}
+			if tui.Len() == 0 {
+				t.Error("the TUI never started")
+			}
+			checkOutput(t, "stdout", stdout.String(), "")
+			checkOutput(t, "stderr", stderr.String(), "")
+		})
+	}
+}
+
+// An invalid ssh DOCKER_HOST fails before any service is created and names
+// the variable, without echoing a password.
+func TestRunDockerHostSSHInvalid(t *testing.T) {
+	t.Parallel()
+	d := fakeDeps(t, nil) // the service must not be created
+	dir := t.TempDir()
+	d.resolve = func(flag string) (dockerctx.Endpoint, error) {
+		return dockerctx.Resolve(dockerctx.Inputs{Flag: flag, ConfigDir: dir, Getenv: func(k string) string {
+			if k == "DOCKER_HOST" {
+				return "ssh://me:secret@build-box"
+			}
+			return ""
+		}})
+	}
+	var stdout, stderr bytes.Buffer
+	if code := run(t.Context(), nil, &stdout, &stderr, d); code != exitError {
+		t.Errorf("exit code = %d, want %d", code, exitError)
+	}
+	checkOutput(t, "stdout", stdout.String(), "")
+	checkOutput(t, "stderr", stderr.String(), "DOCKER_HOST is an invalid ssh endpoint: it must not contain a password")
+	if strings.Contains(stderr.String(), "secret") {
+		t.Errorf("stderr echoes the password: %q", stderr.String())
 	}
 }

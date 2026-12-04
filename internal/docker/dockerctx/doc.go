@@ -7,6 +7,10 @@
 // config directory. It never opens a network connection, never starts a
 // process and never writes to the config directory or the context store.
 //
+// An ssh:// endpoint, from a named context or from $DOCKER_HOST for the
+// default context, is validated and parsed into Endpoint.SSH by
+// ParseSSHEndpoint. Resolution only parses it: ssh is started elsewhere.
+//
 // The store layout it reads is the one written by `docker context create`:
 //
 //	$DOCKER_CONFIG (default $HOME/.docker)

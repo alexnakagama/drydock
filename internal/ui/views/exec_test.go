@@ -210,6 +210,100 @@ func TestExecCommand(t *testing.T) {
 	}
 }
 
+func TestExecCommandSSH(t *testing.T) {
+	t.Parallel()
+	const sshHost = "ssh://me@build-box:2222"
+	target := dockerctx.SSHTarget{User: "me", Host: "build-box", Port: "2222"}
+	environ := []string{
+		"PATH=/usr/bin",
+		"DOCKER_HOST=tcp://elsewhere:2376",
+		"DOCKER_CONTEXT=remote",
+		"DOCKER_TLS=1",
+		"DOCKER_TLS_VERIFY=1",
+		"DOCKER_CERT_PATH=/home/u/.docker/elsewhere",
+		"DOCKER_CONFIG=/home/u/.docker-other",
+		"HOME=/home/u",
+		"DOCKER_API_VERSION=1.45",
+	}
+
+	t.Run("default context", func(t *testing.T) {
+		t.Parallel()
+		ep := dockerctx.Endpoint{Context: dockerctx.DefaultName, SSH: target}
+		cmd, err := execCommand("/usr/bin/docker", ep, sshHost, cid(0), "/bin/sh", slices.Clone(environ))
+		if err != nil {
+			t.Fatalf("execCommand: %v", err)
+		}
+		wantArgs := []string{"/usr/bin/docker", "exec", "-it", cid(0), "/bin/sh"}
+		if !slices.Equal(cmd.Args, wantArgs) {
+			t.Errorf("Args = %q, want %q", cmd.Args, wantArgs)
+		}
+		// The unredacted URL reaches the CLI (user and port included); the
+		// TLS variables, which make the CLI fail for ssh, are gone.
+		wantEnv := []string{
+			"PATH=/usr/bin",
+			"DOCKER_CONFIG=/home/u/.docker-other",
+			"HOME=/home/u",
+			"DOCKER_API_VERSION=1.45",
+			"DOCKER_HOST=" + sshHost,
+		}
+		if !slices.Equal(cmd.Env, wantEnv) {
+			t.Errorf("Env = %q, want %q", cmd.Env, wantEnv)
+		}
+	})
+
+	t.Run("named context", func(t *testing.T) {
+		t.Parallel()
+		cfgDir := filepath.Join(t.TempDir(), ".docker")
+		ep := dockerctx.Endpoint{Context: "build", SSH: target, ConfigDir: cfgDir}
+		cmd, err := execCommand("/usr/bin/docker", ep, sshHost, cid(0), "/bin/sh", slices.Clone(environ))
+		if err != nil {
+			t.Fatalf("execCommand: %v", err)
+		}
+		wantArgs := []string{"/usr/bin/docker", "--context=build", "exec", "-it", cid(0), "/bin/sh"}
+		if !slices.Equal(cmd.Args, wantArgs) {
+			t.Errorf("Args = %q, want %q", cmd.Args, wantArgs)
+		}
+		wantEnv := []string{
+			"PATH=/usr/bin",
+			"HOME=/home/u",
+			"DOCKER_API_VERSION=1.45",
+			"DOCKER_CONFIG=" + cfgDir,
+		}
+		if !slices.Equal(cmd.Env, wantEnv) {
+			t.Errorf("Env = %q, want %q", cmd.Env, wantEnv)
+		}
+	})
+
+	t.Run("default context, empty host, still targets the ssh engine", func(t *testing.T) {
+		t.Parallel()
+		ep := dockerctx.Endpoint{Context: dockerctx.DefaultName, SSH: target}
+		got := execEnvironFor("linux", environ, ep, "")
+		if !slices.Contains(got, "DOCKER_HOST="+sshHost) {
+			t.Errorf("env = %q, want DOCKER_HOST=%s", got, sshHost)
+		}
+	})
+
+	t.Run("windows names are case-insensitive", func(t *testing.T) {
+		t.Parallel()
+		env := []string{"Path=C:\\bin", "Docker_Tls_Verify=1", "docker_tls=1", "Docker_Cert_Path=C:\\c", "Docker_Config=C:\\cfg"}
+		ep := dockerctx.Endpoint{Context: dockerctx.DefaultName, SSH: target}
+		want := []string{"Path=C:\\bin", "Docker_Config=C:\\cfg", "DOCKER_HOST=" + sshHost}
+		if got := execEnvironFor("windows", env, ep, sshHost); !slices.Equal(got, want) {
+			t.Errorf("env = %q, want %q", got, want)
+		}
+	})
+
+	t.Run("non-ssh default keeps the TLS variables", func(t *testing.T) {
+		t.Parallel()
+		got := execEnvironFor("linux", environ, dockerctx.DefaultEndpoint(), "tcp://engine:2376")
+		for _, k := range []string{"DOCKER_TLS=1", "DOCKER_TLS_VERIFY=1", "DOCKER_CERT_PATH=/home/u/.docker/elsewhere"} {
+			if !slices.Contains(got, k) {
+				t.Errorf("env lost %q: %q", k, got)
+			}
+		}
+	})
+}
+
 func TestExecCommandRejectsNamedContextWithoutConfigDir(t *testing.T) {
 	t.Parallel()
 	for _, dir := range []string{"", "relative/.docker"} {

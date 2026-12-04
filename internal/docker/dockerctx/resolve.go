@@ -33,10 +33,15 @@ const maxFileSize = 1 << 20
 // no current context. The default context never touches the context store.
 //
 // A named context that does not exist yields an error wrapping ErrNotFound;
-// an unreadable or malformed file yields a *FileError; an ssh:// endpoint
-// yields an error wrapping ErrSSHUnsupported. Errors about a named context
-// are wrapped in a *ContextError carrying its name. Resolve never falls back
-// to another context on error.
+// an unreadable or malformed file yields a *FileError; a malformed ssh://
+// endpoint yields a *SSHEndpointError. Errors about a named context are
+// wrapped in a *ContextError carrying its name. Resolve never falls back to
+// another context on error.
+//
+// An ssh:// endpoint is parsed here, once, into Endpoint.SSH: for a named
+// context from its stored endpoint, and for the default context from
+// $DOCKER_HOST. An invalid $DOCKER_HOST ssh value fails before anything
+// connects, with a bare error naming DOCKER_HOST.
 func Resolve(in Inputs) (Endpoint, error) {
 	getenv := in.Getenv
 	if getenv == nil {
@@ -52,7 +57,7 @@ func Resolve(in Inputs) (Endpoint, error) {
 	}
 
 	if name == DefaultName {
-		return DefaultEndpoint(), nil
+		return defaultEndpoint(getenv)
 	}
 
 	// Only now is a file needed: config.json when nothing named a context,
@@ -72,12 +77,27 @@ func Resolve(in Inputs) (Endpoint, error) {
 		name = current
 	}
 	if name == "" || name == DefaultName {
-		return DefaultEndpoint(), nil
+		return defaultEndpoint(getenv)
 	}
 
 	ep, err := readContext(dir, name)
 	if err != nil {
 		return Endpoint{}, &ContextError{Name: name, Err: err}
+	}
+	return ep, nil
+}
+
+// defaultEndpoint returns the default context's endpoint. When $DOCKER_HOST
+// is an ssh:// URL it is parsed into SSH (Host stays ""); any other value is
+// left to the client, which reads it from the environment itself.
+func defaultEndpoint(getenv func(string) string) (Endpoint, error) {
+	ep := DefaultEndpoint()
+	if host := getenv("DOCKER_HOST"); hasScheme(host, "ssh") {
+		target, err := ParseSSHEndpoint(host)
+		if err != nil {
+			return Endpoint{}, fmt.Errorf("DOCKER_HOST: %w", err)
+		}
+		ep.SSH = target
 	}
 	return ep, nil
 }
@@ -193,16 +213,23 @@ func readContext(dir, name string) (Endpoint, error) {
 	if docker == nil {
 		return Endpoint{}, &FileError{Path: path, Err: errors.New("no docker endpoint")}
 	}
-	if hasScheme(docker.Host, "ssh") {
-		return Endpoint{}, ErrSSHUnsupported
-	}
 
 	ep := Endpoint{
-		Context:       name,
-		Host:          docker.Host,
-		SkipTLSVerify: docker.SkipTLSVerify,
-		ConfigDir:     dir,
+		Context:   name,
+		Host:      docker.Host,
+		ConfigDir: dir,
 	}
+	if hasScheme(docker.Host, "ssh") {
+		// ssh authenticates with the user's ssh setup, so the context's TLS
+		// settings and files do not apply and are not read.
+		target, err := ParseSSHEndpoint(docker.Host)
+		if err != nil {
+			return Endpoint{}, err
+		}
+		ep.SSH = target
+		return ep, nil
+	}
+	ep.SkipTLSVerify = docker.SkipTLSVerify
 	if err := readTLS(&ep, filepath.Join(dir, "contexts", "tls", hash, "docker")); err != nil {
 		return Endpoint{}, err
 	}

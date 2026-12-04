@@ -44,6 +44,13 @@ golangci-lint run --build-tags integration ./...
 go test -tags integration ./...
 ```
 
+The ssh tests in that set run only when `DRYDOCK_TEST_SSH_HOST` is set to an
+`ssh://[user@]host[:port]` endpoint, for example
+`DRYDOCK_TEST_SSH_HOST=ssh://me@localhost go test -tags integration ./internal/docker/`.
+The login must work without prompts (an agent or an unencrypted key, and a
+host key already in `known_hosts`), and the remote side needs a `docker` CLI
+that supports `docker system dial-stdio`. Without the variable they skip.
+
 The README's [Development](README.md#development) section has more detail.
 
 ## Project layout

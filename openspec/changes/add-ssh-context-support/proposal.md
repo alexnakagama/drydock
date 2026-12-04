@@ -30,7 +30,7 @@ None.
 
 - `internal/docker/dockerctx`: `readContext` stops rejecting ssh; `ErrSSHUnsupported` is removed; ssh URL parsing and validation is added; `Endpoint` gains a comparable `SSH` target filled for named contexts and for a default context whose `DOCKER_HOST` is `ssh://`.
 - `internal/docker`: new ssh dialer (with a typed error and a registry of live connections) used by `NewSDKService`, `ClassifyConnectError` and `ConnectErrorMessage` for ssh failures, a longer startup timeout for ssh endpoints, and removal of the unsupported-ssh message.
-- `internal/ui/views/exec.go`: no code change expected (it already passes `Service.Host()` unredacted); tests added.
+- `internal/ui/views/exec.go`: passes `Service.Host()` unredacted and drops `DOCKER_TLS`, `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH` for a default ssh endpoint (they make the CLI fail); tests added.
 - `cmd/drydock`: no flag changes.
 - Dependencies: none new. Requires `ssh` on `PATH` for ssh endpoints, and a `docker` CLI (18.09 or newer) on the remote host.
 - Docs: README (Requirements, Docker contexts) and `SECURITY.md` scope.

@@ -427,9 +427,12 @@ func TestContextErrorMessage(t *testing.T) {
 			`Docker context "nope" was not found; run "docker context ls" to list the available contexts`,
 		},
 		{
-			"ssh", &dockerctx.ContextError{Name: "box", Err: dockerctx.ErrSSHUnsupported},
-			`context "box" uses an ssh:// endpoint, which drydock does not support yet; ` +
-				"forward the remote socket (for example with ssh -L) and set DOCKER_HOST to it",
+			"ssh", &dockerctx.ContextError{Name: "box", Err: &dockerctx.SSHEndpointError{Reason: "the host is missing"}},
+			`context "box" has an invalid ssh endpoint: the host is missing`,
+		},
+		{
+			"ssh DOCKER_HOST", fmt.Errorf("DOCKER_HOST: %w", &dockerctx.SSHEndpointError{Reason: "it must not contain a password"}),
+			"DOCKER_HOST is an invalid ssh endpoint: it must not contain a password",
 		},
 		{
 			"context file", &dockerctx.ContextError{Name: "colima", Err: &dockerctx.FileError{
@@ -466,7 +469,7 @@ func TestContextErrorMessageSanitizes(t *testing.T) {
 	const path = "/tmp/\x1b[31mcfg/config.json"
 	for _, err := range []error{
 		&dockerctx.ContextError{Name: name, Err: dockerctx.ErrNotFound},
-		&dockerctx.ContextError{Name: name, Err: dockerctx.ErrSSHUnsupported},
+		&dockerctx.ContextError{Name: name, Err: &dockerctx.SSHEndpointError{Reason: "the host is missing"}},
 		&dockerctx.ContextError{Name: name, Err: &dockerctx.FileError{Path: path, Err: errors.New("bad\x1b[0m")}},
 		&dockerctx.FileError{Path: path, Err: errors.New("bad\x07")},
 	} {

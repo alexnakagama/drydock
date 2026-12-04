@@ -74,7 +74,7 @@ This installs into `$(go env GOPATH)/bin`, which must be on your `PATH`.
 - **Linux or macOS.** Linux is the primary platform. On macOS, the unit
   tests run in CI, but drydock is not tested against a real engine there.
   Windows is not supported.
-- **Access to a Docker engine socket.** drydock talks to the engine directly
+- **Access to a Docker engine.** drydock talks to the engine directly
   through the Docker Engine Go SDK, using the endpoint of the active Docker
   context (see [Docker contexts](#docker-contexts) below). With the `default`
   context, the endpoint is `DOCKER_HOST` (with `DOCKER_TLS_VERIFY` and
@@ -94,6 +94,13 @@ This installs into `$(go env GOPATH)/bin`, which must be on your `PATH`.
   ```sh
   export DOCKER_HOST="unix://$XDG_RUNTIME_DIR/docker.sock"
   ```
+- **For `ssh://` endpoints: `ssh` on `PATH` and a remote `docker` CLI.**
+  drydock runs `ssh <host> docker system dial-stdio`, as the `docker` CLI
+  does, so the OpenSSH client must be installed locally and the remote host
+  needs the `docker` CLI, version 18.09 or newer. Authentication must be
+  non-interactive (an agent, an unencrypted key or a hardware key that needs
+  no prompt), and the host key must already be in `known_hosts`: drydock
+  never asks for a password, passphrase or host-key confirmation.
 - **The `docker` CLI on `PATH`**, only for the exec-shell feature. drydock
   hands the terminal to `docker exec -it` to open a shell in a container.
   Everything else works without the CLI.
@@ -115,6 +122,50 @@ The `default` context uses `DOCKER_HOST`, `DOCKER_TLS_VERIFY` and
 docker endpoint, TLS certificates and TLS verification setting stored for it
 by `docker context create`, under `$DOCKER_CONFIG/contexts`.
 
+An endpoint of the form `ssh://[user@]host[:port]` (from `DOCKER_HOST` or from
+a context, for example `docker context create remote --docker
+host=ssh://me@build-box`) is reached over SSH. TLS settings do not apply to
+it and are ignored. The endpoint accepts no password, no path (other than a
+trailing `/`), no query and no fragment; the port must be 1-65535 and the
+user and host cannot start with `-`. An invalid endpoint makes drydock exit
+before connecting.
+
+The exec-shell feature runs the `docker` CLI, which makes its own ssh
+connection without the options below. It runs in your terminal, so it can
+prompt for a password or passphrase there.
+
+#### SSH options
+
+For `ssh://` endpoints drydock runs:
+
+```sh
+ssh -T -o BatchMode=yes -o ConnectTimeout=10 \
+    -o ServerAliveInterval=15 -o ServerAliveCountMax=3 \
+    [-l user] [-p port] -- host docker system dial-stdio
+```
+
+Options given with `-o` on the command line win over `~/.ssh/config`, so for
+drydock's connections these four override your own `BatchMode`,
+`ConnectTimeout`, `ServerAliveInterval` and `ServerAliveCountMax`; the user
+and port in the endpoint likewise override `User` and `Port`. `-T`
+prevents a `RequestTTY` setting from corrupting the stream. Everything else
+in `~/.ssh/config` (`ProxyJump`, `IdentityFile`, `ControlMaster` and so on)
+applies as usual.
+
+drydock opens one ssh process per connection to the engine, and a busy
+session opens several (requests, events, logs and stats streams). To avoid a
+full handshake each time, enable connection sharing for that host:
+
+```
+Host build-box
+    ControlMaster auto
+    ControlPath ~/.ssh/cm-%C
+    ControlPersist 10m
+```
+
+A persisted master process outlives drydock by design; stop it with
+`ssh -O exit build-box`.
+
 drydock exits with status 1, before connecting and without falling back to
 another engine, when:
 
@@ -122,9 +173,8 @@ another engine, when:
 - the CLI config file (read only when no flag, `DOCKER_CONTEXT` or
   `DOCKER_HOST` selects a context) or the context's stored files cannot be
   read or are malformed (the message names the file);
-- the context's docker endpoint uses `ssh://`, which is not supported yet.
-  Forward the remote socket instead (for example with `ssh -L`) and point
-  `DOCKER_HOST` at the local end.
+- the context's docker endpoint (or `DOCKER_HOST`) is an invalid `ssh://`
+  URL.
 
 `-version` and `-h` never read the CLI config or the context store, so they
 work even when those files are broken.
@@ -134,12 +184,18 @@ work even when those files are broken.
 > `currentContext` set in the CLI config (for example by `docker context use`)
 > is now honored. To get the previous behavior, run `drydock -context default`.
 
+> **Behavior change:** an `ssh://` endpoint used to make drydock exit with an
+> "unsupported" error. It is now connected over SSH, so a context or
+> `DOCKER_HOST` that points at a remote host will open a session there
+> instead of failing.
+
 ## Build and run
 
 Running `drydock` first checks that the engine is reachable (waiting at most
-5 seconds). If it cannot be reached, drydock prints the endpoint it tried and
-why (engine not running, permission denied, or timeout) and exits with status
-1. Otherwise it opens the full-screen terminal UI on the containers view.
+5 seconds, or 30 seconds for an `ssh://` endpoint). If it cannot be reached,
+drydock prints the endpoint it tried and why (engine not running, permission
+denied, ssh authentication or host key failure, or timeout) and exits with
+status 1. Otherwise it opens the full-screen terminal UI on the containers view.
 `q` or Ctrl+C quits with status 0 and restores the terminal.
 
 Building from source needs **Go 1.27** or newer. Run from a checkout:

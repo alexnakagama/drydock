@@ -220,7 +220,8 @@ func recheckContext(resolve func(dockerctx.Inputs) (dockerctx.Endpoint, error), 
 //
 //   - default context: DOCKER_CONTEXT is removed and DOCKER_HOST is set to
 //     host; the TLS environment variables are passed through, as the SDK
-//     reads the same ones.
+//     reads the same ones, except for an ssh endpoint (see execEnviron).
+//     host is the real ssh://[user@]host[:port] URL, not the redacted one.
 //   - named context: the CLI is given --context=<name> before "exec", with
 //     DOCKER_CONFIG set to the config directory drydock read the context
 //     from, so it loads the same context store entry, TLS material and
@@ -254,7 +255,9 @@ func execCommand(dockerPath string, ep dockerctx.Endpoint, host, containerID, sh
 // execEnviron returns the environment for the CLI: environ without the
 // variables that would select an engine other than ep's. For the default
 // context, DOCKER_HOST and DOCKER_CONTEXT are removed and DOCKER_HOST is
-// set to host (unless host is empty). For a named context, DOCKER_TLS,
+// set to host (unless host is empty); when ep is an ssh endpoint, DOCKER_TLS,
+// DOCKER_TLS_VERIFY and DOCKER_CERT_PATH are removed as well, because they
+// make the CLI fail for an ssh:// host. For a named context, DOCKER_TLS,
 // DOCKER_TLS_VERIFY, DOCKER_CERT_PATH and DOCKER_CONFIG are removed too,
 // and DOCKER_CONFIG is set to ep.ConfigDir; the context itself is selected
 // by a flag (see execCommand).
@@ -267,8 +270,18 @@ func execEnviron(environ []string, ep dockerctx.Endpoint, host string) []string 
 func execEnvironFor(goos string, environ []string, ep dockerctx.Endpoint, host string) []string {
 	drop := map[string]bool{"DOCKER_HOST": true, "DOCKER_CONTEXT": true}
 	named := !ep.IsDefault()
-	if named {
+	switch {
+	case named:
 		for _, k := range []string{"DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH", "DOCKER_CONFIG"} {
+			drop[k] = true
+		}
+	case !ep.SSH.IsZero():
+		// The SDK ignores TLS settings for ssh, but the docker CLI does
+		// not: with DOCKER_TLS or DOCKER_TLS_VERIFY set it tries to load
+		// ca.pem and fails ("unable to resolve docker endpoint") before it
+		// ever starts ssh. Dropping them keeps the shell on the same
+		// engine drydock reached.
+		for _, k := range []string{"DOCKER_TLS", "DOCKER_TLS_VERIFY", "DOCKER_CERT_PATH"} {
 			drop[k] = true
 		}
 	}
@@ -279,6 +292,14 @@ func execEnvironFor(goos string, environ []string, ep dockerctx.Endpoint, host s
 			continue
 		}
 		out = append(out, kv)
+	}
+	if !named && host == "" {
+		// An ssh endpoint always selects its own engine: never fall back
+		// to the CLI's local default.
+		host = ep.SSH.String()
+		if ep.SSH.IsZero() {
+			host = ""
+		}
 	}
 	switch {
 	case named:

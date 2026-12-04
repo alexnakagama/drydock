@@ -9,10 +9,6 @@ import (
 // name.
 var ErrNotFound = errors.New("context not found")
 
-// ErrSSHUnsupported means the context's docker endpoint uses ssh://, which
-// drydock cannot reach without starting a process.
-var ErrSSHUnsupported = errors.New("ssh:// endpoints are not supported")
-
 // FileError means a CLI config or context store file could not be read or
 // parsed. Path is the file at fault.
 type FileError struct {
@@ -26,7 +22,7 @@ func (e *FileError) Error() string { return e.Path + ": " + e.Err.Error() }
 func (e *FileError) Unwrap() error { return e.Err }
 
 // ContextError names the context whose resolution failed. It wraps
-// ErrNotFound, ErrSSHUnsupported or a *FileError, so errors.Is and
+// ErrNotFound, a *SSHEndpointError or a *FileError, so errors.Is and
 // errors.As see through it. Errors from config.json, which are found before
 // any context is known, are returned as a bare *FileError.
 type ContextError struct {

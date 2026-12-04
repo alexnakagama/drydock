@@ -34,8 +34,14 @@ const (
 	exitInterrupted = 130 // 128 + SIGINT; main reports the signal actually caught
 )
 
-// pingTimeout bounds the startup connection check.
-const pingTimeout = 5 * time.Second
+const (
+	// pingTimeout bounds the startup connection check.
+	pingTimeout = 5 * time.Second
+	// sshPingTimeout is the startup check for an ssh endpoint: key
+	// exchange and authentication (a hardware key touch, a ProxyJump) often
+	// take longer than pingTimeout.
+	sshPingTimeout = 30 * time.Second
+)
 
 // deps holds what run needs from the outside world, so tests can replace it.
 type deps struct {
@@ -44,8 +50,12 @@ type deps struct {
 	// must not connect.
 	resolve func(flag string) (dockerctx.Endpoint, error)
 	// newService creates the engine service for ep. It must not connect.
-	newService  func(ep dockerctx.Endpoint) (docker.Service, error)
+	newService func(ep dockerctx.Endpoint) (docker.Service, error)
+	// pingTimeout bounds the startup check, except for ssh endpoints, which
+	// use sshPingTimeout.
 	pingTimeout time.Duration
+	// sshPingTimeout is the startup check's bound for an ssh endpoint.
+	sshPingTimeout time.Duration
 	// programOptions are appended to the TUI program's options; tests use
 	// them to replace the terminal.
 	programOptions []tea.ProgramOption
@@ -62,8 +72,9 @@ func defaultDeps() deps {
 		newService: func(ep dockerctx.Endpoint) (docker.Service, error) {
 			return docker.NewSDKService(userAgent(), ep)
 		},
-		pingTimeout: pingTimeout,
-		prefsEnv:    prefs.Env{Getenv: os.Getenv, LookupHome: lookupHome},
+		pingTimeout:    pingTimeout,
+		sshPingTimeout: sshPingTimeout,
+		prefsEnv:       prefs.Env{Getenv: os.Getenv, LookupHome: lookupHome},
 	}
 }
 
@@ -172,7 +183,11 @@ func run(ctx context.Context, args []string, stdout, stderr io.Writer, d deps) i
 	// nothing useful to do with a failure at that point.
 	defer func() { _ = svc.Close() }()
 
-	if code, ok := checkConnection(ctx, svc, stderr, d.pingTimeout); !ok {
+	timeout := d.pingTimeout
+	if !ep.SSH.IsZero() {
+		timeout = d.sshPingTimeout
+	}
+	if code, ok := checkConnection(ctx, svc, stderr, timeout); !ok {
 		return code
 	}
 
@@ -294,7 +309,8 @@ func checkConnection(ctx context.Context, svc docker.Service, stderr io.Writer, 
 		_, _ = fmt.Fprintln(stderr, "drydock: interrupted")
 		return exitInterrupted, false
 	}
-	if errors.Is(err, context.DeadlineExceeded) || pctx.Err() != nil {
+	var sshErr *docker.SSHError
+	if (errors.Is(err, context.DeadlineExceeded) || pctx.Err() != nil) && !errors.As(err, &sshErr) {
 		err = context.DeadlineExceeded
 	}
 	_, _ = fmt.Fprintf(stderr, "drydock: %s\n", docker.ConnectErrorMessage(svc.Endpoint(), svc.Host(), err, timeout))
