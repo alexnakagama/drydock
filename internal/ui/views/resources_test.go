@@ -121,6 +121,18 @@ func TestPrefsFromSettings(t *testing.T) {
 			back: settings.Settings{Stats: true, Sort: settings.SortCPU, ContainersAll: true, ImagesAll: true, HideDetail: true},
 		},
 		{
+			name: "mouse off",
+			in:   settings.Settings{Sort: settings.SortName, NoMouse: true},
+			want: Prefs{NoMouse: true},
+			back: settings.Settings{Sort: settings.SortName, NoMouse: true},
+		},
+		{
+			name: "every field, pane hidden, mouse off",
+			in:   settings.Settings{Stats: true, Sort: settings.SortMEM, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true},
+			want: Prefs{Stats: true, Sort: sortMem, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true},
+			back: settings.Settings{Stats: true, Sort: settings.SortMEM, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true},
+		},
+		{
 			name: "stats on, name order",
 			in:   settings.Settings{Stats: true, Sort: settings.SortName},
 			want: Prefs{Stats: true},
@@ -191,7 +203,7 @@ func TestPrefsSaveWithoutSaver(t *testing.T) {
 	}
 }
 
-// The option Resources returns is wired to the views' shared settings: it
+// The options Resources returns are wired to the views' shared settings: it
 // starts the pane as the saved settings say (shown by default), and `v`
 // records the new choice in the Prefs every view reads.
 func TestResourcesDetailOption(t *testing.T) {
@@ -205,11 +217,11 @@ func TestResourcesDetailOption(t *testing.T) {
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			st := store.New(dockerfake.New(), func(tea.Msg) {})
-			rs, detail := Resources(st, tc.saved, nil)
-			if detail == nil {
-				t.Fatal("Resources returned no detail pane option")
+			rs, opts := Resources(st, tc.saved, nil)
+			if len(opts) == 0 {
+				t.Fatal("Resources returned no root options")
 			}
-			m := ui.New(rs, "containers", detail)
+			m := ui.New(rs, "containers", opts...)
 			t.Cleanup(m.Close)
 			m.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
 			if got := paneOnScreen(m); got != tc.shown {
@@ -225,6 +237,40 @@ func TestResourcesDetailOption(t *testing.T) {
 			}
 			if cv.prefs.HideDetail != tc.shown {
 				t.Errorf("shared HideDetail = %v after v, want %v", cv.prefs.HideDetail, tc.shown)
+			}
+		})
+	}
+}
+
+// The options Resources returns also wire the mouse to the views' shared
+// settings: reporting starts as the saved settings say (on by default), and
+// `m` records the new choice in the Prefs every view reads.
+func TestResourcesMouseOption(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		saved settings.Settings
+		on    bool
+	}{
+		{"defaults", settings.Settings{}, true},
+		{"off", settings.Settings{Sort: settings.SortName, NoMouse: true}, false},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			st := store.New(dockerfake.New(), func(tea.Msg) {})
+			rs, opts := Resources(st, tc.saved, nil)
+			m := ui.New(rs, "containers", opts...)
+			t.Cleanup(m.Close)
+			m.Update(tea.WindowSizeMsg{Width: 160, Height: 30})
+			if got := m.View().MouseMode == tea.MouseModeCellMotion; got != tc.on {
+				t.Fatalf("mouse on %v, want %v (MouseMode %v)", got, tc.on, m.View().MouseMode)
+			}
+			cv := rs[0].New(store.Snapshot{}).(*containersView)
+			t.Cleanup(cv.Close)
+			m.Update(uitest.KeyPress("m"))
+			if got := m.View().MouseMode == tea.MouseModeCellMotion; got == tc.on {
+				t.Error("m did not toggle the mouse")
+			}
+			if cv.prefs.NoMouse != tc.on {
+				t.Errorf("shared NoMouse = %v after m, want %v", cv.prefs.NoMouse, tc.on)
 			}
 		})
 	}

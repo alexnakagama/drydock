@@ -509,6 +509,7 @@ Global keys and list navigation:
 | `Ctrl+A`          | Mark every listed row, or unmark them all                     |
 | `v`               | Show or hide the detail pane in list views (needs the frame and 139 columns) |
 | `Esc`             | Clear the filter, then the marks, otherwise go back to the previous view |
+| `m`               | Turn the mouse on or off (see [Mouse](#mouse))                |
 | `?`               | Help                                                          |
 | `q`               | Quit (Ctrl+C quits from anywhere, even inside a text input)   |
 
@@ -537,6 +538,35 @@ Flags:
 | `-version`        | Print version information and exit.                      |
 | `-h`              | Show usage and exit.                                     |
 
+### Mouse
+
+drydock uses the mouse while it is turned on, which it is by default:
+
+- The wheel moves the selection one row per step in the list views, and
+  scrolls the logs and inspect views three lines per step (sideways with a
+  horizontal wheel). Scrolling the logs up pauses following, and scrolling
+  back to the newest line resumes it, as the keys do.
+- A click on a row selects it, and the detail pane follows.
+- A click on a tab switches to that resource, as its number key does.
+- A click on a footer hint, its keycap or its description, acts as pressing
+  that key: `l logs` opens the logs, and `d delete` asks for confirmation as
+  `d` does.
+- A click on the scrollbar jumps to that point of the list or the output,
+  and dragging along it keeps scrolling until the button is released.
+
+While a dialog, the help or the command bar is open, or a filter or search
+is being typed, only footer hints respond to the mouse, as only the keys
+they name would. The wheel and clicks over the detail pane, the header and
+the frame's edges do nothing, and so do right and middle clicks.
+
+While drydock captures the mouse, a plain drag no longer selects text in
+the terminal. Most terminals still select with Shift held while dragging. To
+get plain selection back, press `m`: the status area reads
+`mouse off: drag selects text`. `m` turns the mouse on again, and the choice
+is remembered for the next run (see
+[Remembered settings](#remembered-settings)). `m` is listed under `Global`
+in `?`, but not in the footer.
+
 ### Remembered settings
 
 drydock remembers a few display choices across runs, saving them each time
@@ -546,15 +576,16 @@ you change one, with no command and no file to edit:
 - `o`: the containers sort order (name, CPU or MEM);
 - `a` in the root containers view: running containers only, or all;
 - `a` in the images view: dangling images hidden or shown;
-- `v`: the detail pane shown or hidden.
+- `v`: the detail pane shown or hidden;
+- `m`: the mouse on or off.
 
 Nothing else is saved: not filters, marks, the selection or the current
 view, and not the `a` mode of a containers drill-down (the containers using
 an image, volume, network or project), which always starts showing all
 containers. The first time you run drydock it starts with stats off, sorted
-by name, running containers only, dangling images hidden and the detail pane
-shown. A setting the file does not record, such as the detail pane in a file
-saved by an earlier version, takes its default. A remembered
+by name, running containers only, dangling images hidden, the detail pane
+shown and the mouse on. A setting the file does not record, such as the mouse
+in a file saved by an earlier version, takes its default. A remembered
 CPU or MEM sort always starts with stats on. The root
 containers view and the images view start in the remembered `a` mode
 whenever they are opened, including with `:containers`, `:images`, a number
@@ -586,13 +617,16 @@ With every setting at its default, the file reads:
   },
   "layout": {
     "detail": true
+  },
+  "input": {
+    "mouse": true
   }
 }
 ```
 
 `sort` is `name`, `cpu` or `mem`, `containers.all` is the root containers
-view's `a` mode, `images.all` the images view's, and `layout.detail` whether
-the detail pane is shown.
+view's `a` mode, `images.all` the images view's, `layout.detail` whether
+the detail pane is shown, and `input.mouse` whether the mouse is on.
 
 The file is read once, when the terminal UI starts: `-version`, `-h` and
 startup errors never touch it. Several drydock instances do not see each

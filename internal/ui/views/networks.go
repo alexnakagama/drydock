@@ -77,9 +77,12 @@ func networkSubnet(n network.Summary) string {
 }
 
 var (
-	_ ui.Positioner = (*networksView)(nil)
-	_ ui.Marker     = (*networksView)(nil)
-	_ ui.Detailer   = (*networksView)(nil)
+	_ ui.Positioner  = (*networksView)(nil)
+	_ ui.Marker      = (*networksView)(nil)
+	_ ui.Detailer    = (*networksView)(nil)
+	_ ui.Wheeler     = (*networksView)(nil)
+	_ ui.LineClicker = (*networksView)(nil)
+	_ ui.Seeker      = (*networksView)(nil)
 )
 
 // networksView lists networks and acts on the selected one.
@@ -163,6 +166,17 @@ func (v *networksView) Position() (selected, listed, total int, filtered bool) {
 func (v *networksView) Window() (first, shown, listed int) {
 	return v.table.Window()
 }
+
+// Wheel moves the selection one row per vertical wheel step (ui.Wheeler).
+// A list does not scroll sideways, so dx is ignored.
+func (v *networksView) Wheel(dy, _ int) { wheelTable(&v.table, dy) }
+
+// ClickLine selects the row drawn on line y and reports whether the
+// selection changed (ui.LineClicker).
+func (v *networksView) ClickLine(y int) bool { return clickTableLine(&v.table, y) }
+
+// Seek selects the row at fraction f of the listed rows (ui.Seeker).
+func (v *networksView) Seek(f float64) { seekTable(&v.table, f) }
 
 // Marks reports how many networks are marked and how many of those are not
 // listed (ui.Marker).

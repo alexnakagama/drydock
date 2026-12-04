@@ -272,9 +272,11 @@ func runTUI(ctx context.Context, svc docker.Service, start startup, opts []tea.P
 // context svc was built for, and start's warning, if any, in the status area.
 // A zero start uses the defaults and never saves.
 func newModel(st *store.Store, svc docker.Service, start startup) *ui.Model {
-	res, detail := views.Resources(st, start.settings, start.saver)
-	return ui.New(res, initialResource,
-		ui.WithContext(svc.Endpoint().Context), ui.WithStartupError(start.warning), detail)
+	res, prefOpts := views.Resources(st, start.settings, start.saver)
+	opts := append([]ui.Option{
+		ui.WithContext(svc.Endpoint().Context), ui.WithStartupError(start.warning),
+	}, prefOpts...)
+	return ui.New(res, initialResource, opts...)
 }
 
 // checkConnection pings the engine before the TUI takes over the terminal,

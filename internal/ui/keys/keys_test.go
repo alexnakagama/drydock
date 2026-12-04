@@ -43,7 +43,7 @@ func TestSwitchKeysReserved(t *testing.T) {
 		"projects":   Projects.Bindings(),
 		"networks":   Networks.Bindings(),
 		"logs":       {Logs.Follow, Logs.Search, Logs.Reopen},
-		"global":     {Global.Command, Global.Help, Global.Back, Global.Quit, Global.ForceQuit, Global.Detail},
+		"global":     {Global.Command, Global.Help, Global.Mouse, Global.Back, Global.Quit, Global.ForceQuit, Global.Detail},
 	}
 	for name, bs := range maps {
 		for _, b := range bs {
@@ -238,7 +238,7 @@ func TestMarkKeysDistinct(t *testing.T) {
 		"volumes":    Volumes.Bindings(),
 		"networks":   Networks.Bindings(),
 		"table":      Table.Bindings(),
-		"global":     {Global.Command, Global.Help, Global.Back, Global.Quit, Global.ForceQuit, Global.Detail},
+		"global":     {Global.Command, Global.Help, Global.Mouse, Global.Back, Global.Quit, Global.ForceQuit, Global.Detail},
 		"switching":  slices.Concat(Global.TabKeys(), []key.Binding{Global.NextTab, Global.PrevTab}),
 	}
 	for _, m := range []key.Binding{Mark, MarkAll} {
@@ -275,7 +275,7 @@ func TestKindOf(t *testing.T) {
 		bs   []key.Binding
 		want []Kind
 	}{
-		{"global", Global.Bindings(), []Kind{A, A, A, A, A, A}},
+		{"global", Global.Bindings(), []Kind{A, A, A, A, A, A, A}},
 		{"table", Table.Bindings(), []Kind{N, N, N, N, N, N, A}},
 		{"pager", Pager.Bindings(), []Kind{N, N, N, N, N, N, N, N}},
 		{"containers", Containers.Bindings(), []Kind{A, A, A, A, A, A, A, T, A, T, T}},
@@ -505,6 +505,59 @@ func TestDetailKeyReserved(t *testing.T) {
 		for name, b := range others {
 			if slices.Contains(b.Keys(), k) {
 				t.Errorf("detail key %q is also bound by %s (%q %q)", k, name, b.Help().Key, b.Help().Desc)
+			}
+		}
+	}
+}
+
+// TestMouseKeyReserved fails if any key the root takes to toggle the mouse
+// is also bound by a view keymap, by the marking keys or by another global
+// binding: the root matches it before the top view sees it, so such a
+// binding would be shadowed. Every binding field of every keymap is checked,
+// not only those listed by a Bindings method. It also pins the binding
+// itself and its place in Global.Bindings, right after Help.
+func TestMouseKeyReserved(t *testing.T) {
+	mk := Global.Mouse
+	if !slices.Equal(mk.Keys(), []string{"m"}) || mk.Help().Key != "m" || mk.Help().Desc != "mouse" {
+		t.Errorf("Global.Mouse = keys %q help %q %q, want \"m\" \"m\" \"mouse\"", mk.Keys(), mk.Help().Key, mk.Help().Desc)
+	}
+	if !mk.Enabled() {
+		t.Error("Global.Mouse is disabled, so the help overlay would dim it")
+	}
+	bs := Global.Bindings()
+	i := slices.IndexFunc(bs, func(b key.Binding) bool { return b.Help() == Global.Help.Help() })
+	if i < 0 || i+1 >= len(bs) || !slices.Equal(bs[i+1].Keys(), mk.Keys()) || bs[i+1].Help() != mk.Help() {
+		t.Errorf("Global.Bindings() does not list Global.Mouse right after Help")
+	}
+
+	maps := map[string]any{
+		"table":      Table,
+		"pager":      Pager,
+		"containers": Containers,
+		"images":     Images,
+		"volumes":    Volumes,
+		"networks":   Networks,
+		"projects":   Projects,
+		"logs":       Logs,
+	}
+	others := map[string]key.Binding{"Mark": Mark, "MarkAll": MarkAll}
+	for name, m := range maps {
+		for field, b := range fieldBindings(t, m) {
+			others[name+"."+field] = b
+		}
+	}
+	for field, b := range fieldBindings(t, Global) {
+		if field != "Mouse" {
+			others["global."+field] = b
+		}
+	}
+	for _, k := range mk.Keys() {
+		if slices.Contains(switchKeys, k) {
+			t.Errorf("mouse key %q is a reserved switch key", k)
+		}
+		for name, b := range others {
+			if slices.Contains(b.Keys(), k) {
+				t.Errorf("mouse key %q is also bound by %s (%q %q)", k, name, b.Help().Key, b.Help().Desc)
 			}
 		}
 	}

@@ -1,6 +1,7 @@
 package components
 
 import (
+	"math"
 	"strings"
 
 	"charm.land/bubbles/v2/key"
@@ -12,6 +13,9 @@ import (
 
 // horizontalStep is how many cells one left/right key press scrolls.
 const horizontalStep = 8
+
+// wheelStep is how many lines one mouse wheel step scrolls.
+const wheelStep = 3
 
 // Pager is the scroll state of a window over a list of text lines. It does
 // not own the lines: the view that embeds it reports how many there are
@@ -71,6 +75,37 @@ func (p *Pager) GotoTop() {
 func (p *Pager) GotoBottom() {
 	p.top = p.maxTop()
 	p.clamp()
+}
+
+// Wheel scrolls by mouse wheel steps: dy steps of wheelStep lines down (up
+// when negative) and dx steps of horizontalStep cells right (left when
+// negative), as one press of the left or right key scrolls per step. The
+// window never scrolls past either end of the lines or of the widest line.
+func (p *Pager) Wheel(dy, dx int) {
+	// Bound the steps first so that the products cannot overflow: no more
+	// steps are ever needed than there are lines or cells to scroll.
+	dy = min(max(dy, -p.total), p.total)
+	dx = min(max(dx, -p.contentWidth), p.contentWidth)
+	p.top += dy * wheelStep
+	p.left += dx * horizontalStep
+	p.clamp()
+}
+
+// Seek scrolls to fraction f of the vertical scroll range: the first line
+// shown is round(f × maxTop), so 0 shows the first line at the top and 1
+// the last line at the bottom. f is clamped to [0, 1], and NaN counts as 0.
+// With every line fitting the window it does nothing.
+func (p *Pager) Seek(f float64) {
+	p.top = int(math.Round(clampFraction(f) * float64(p.maxTop())))
+	p.clamp()
+}
+
+// clampFraction clamps f to [0, 1], mapping NaN to 0, for the Seek methods.
+func clampFraction(f float64) float64 {
+	if math.IsNaN(f) {
+		return 0
+	}
+	return min(max(f, 0), 1)
 }
 
 // Visible returns the 1-based numbers of the first and last lines in the

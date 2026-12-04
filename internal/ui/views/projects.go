@@ -52,8 +52,11 @@ func defaultProjectsConfig() projectsConfig {
 }
 
 var (
-	_ ui.Positioner = (*projectsView)(nil)
-	_ ui.Detailer   = (*projectsView)(nil)
+	_ ui.Positioner  = (*projectsView)(nil)
+	_ ui.Detailer    = (*projectsView)(nil)
+	_ ui.Wheeler     = (*projectsView)(nil)
+	_ ui.LineClicker = (*projectsView)(nil)
+	_ ui.Seeker      = (*projectsView)(nil)
 )
 
 // projectsView lists the Compose projects derived from the containers'
@@ -145,6 +148,17 @@ func (v *projectsView) Position() (selected, listed, total int, filtered bool) {
 func (v *projectsView) Window() (first, shown, listed int) {
 	return v.table.Window()
 }
+
+// Wheel moves the selection one row per vertical wheel step (ui.Wheeler).
+// A list does not scroll sideways, so dx is ignored.
+func (v *projectsView) Wheel(dy, _ int) { wheelTable(&v.table, dy) }
+
+// ClickLine selects the row drawn on line y and reports whether the
+// selection changed (ui.LineClicker).
+func (v *projectsView) ClickLine(y int) bool { return clickTableLine(&v.table, y) }
+
+// Seek selects the row at fraction f of the listed rows (ui.Seeker).
+func (v *projectsView) Seek(f float64) { seekTable(&v.table, f) }
 
 func (v *projectsView) InputFocused() bool { return v.table.InputFocused() }
 

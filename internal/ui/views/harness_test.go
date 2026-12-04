@@ -69,6 +69,8 @@ type env struct {
 	execResult error
 	// detailPane wires the root's detail pane to prefs (see withDetailPane).
 	detailPane bool
+	// mouse wires the root's mouse reporting to prefs (see withMouse).
+	mouse bool
 
 	// confirmBodies are the bodies of the confirmations the views asked
 	// for, in order (see recordConfirm).
@@ -100,6 +102,14 @@ func withDetailPane() envOption {
 	return func(e *env) { e.detailPane = true }
 }
 
+// withMouse wires the root's mouse reporting to the env's session settings,
+// as drydock does through Resources: reporting starts as the settings say
+// and `m` saves the choice. Without it the root is built with no mouse
+// option, so the mouse starts off and `m` toggles it only for the session.
+func withMouse() envOption {
+	return func(e *env) { e.mouse = true }
+}
+
 // newEnvPrefs is newEnvOn with p as the session settings the views share,
 // as Resources builds them from the saved settings at startup.
 func newEnvPrefs(t *testing.T, svc docker.Service, f *dockerfake.Service, width, height int, p *Prefs, opts ...envOption) *env {
@@ -112,6 +122,9 @@ func newEnvPrefs(t *testing.T, svc docker.Service, f *dockerfake.Service, width,
 	var uiOpts []ui.Option
 	if e.detailPane {
 		uiOpts = append(uiOpts, e.prefs.detailOption())
+	}
+	if e.mouse {
+		uiOpts = append(uiOpts, e.prefs.mouseOption())
 	}
 	e.logsCfg = defaultLogsConfig()
 	e.execEnv = execEnv{

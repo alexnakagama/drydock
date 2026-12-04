@@ -562,6 +562,31 @@ func TestNewModelDetailPane(t *testing.T) {
 	}
 }
 
+// TestNewModelMouse checks that newModel wires the mouse to the saved
+// settings: on by default, off when the settings say so. Without the option
+// the root would start with it off.
+func TestNewModelMouse(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		start startup
+		want  tea.MouseMode
+	}{
+		{"defaults", startup{}, tea.MouseModeCellMotion},
+		{"off", startup{settings: prefs.Settings{Sort: prefs.SortName, NoMouse: true}}, tea.MouseModeNone},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := dockerfake.New()
+			st := store.New(svc, func(tea.Msg) {})
+			m := newModel(st, svc, tc.start)
+			t.Cleanup(m.Close)
+			m.Update(tea.WindowSizeMsg{Width: 100, Height: 30})
+			if got := m.View().MouseMode; got != tc.want {
+				t.Errorf("MouseMode = %v, want %v", got, tc.want)
+			}
+		})
+	}
+}
+
 // --- saved settings ---
 
 // writeStateFile writes data as the settings file under the XDG state

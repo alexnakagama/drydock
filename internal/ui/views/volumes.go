@@ -38,9 +38,12 @@ var volumeColumns = []components.Column{
 }
 
 var (
-	_ ui.Positioner = (*volumesView)(nil)
-	_ ui.Marker     = (*volumesView)(nil)
-	_ ui.Detailer   = (*volumesView)(nil)
+	_ ui.Positioner  = (*volumesView)(nil)
+	_ ui.Marker      = (*volumesView)(nil)
+	_ ui.Detailer    = (*volumesView)(nil)
+	_ ui.Wheeler     = (*volumesView)(nil)
+	_ ui.LineClicker = (*volumesView)(nil)
+	_ ui.Seeker      = (*volumesView)(nil)
 )
 
 // volumesView lists volumes and acts on the selected one.
@@ -122,6 +125,17 @@ func (v *volumesView) Position() (selected, listed, total int, filtered bool) {
 func (v *volumesView) Window() (first, shown, listed int) {
 	return v.table.Window()
 }
+
+// Wheel moves the selection one row per vertical wheel step (ui.Wheeler).
+// A list does not scroll sideways, so dx is ignored.
+func (v *volumesView) Wheel(dy, _ int) { wheelTable(&v.table, dy) }
+
+// ClickLine selects the row drawn on line y and reports whether the
+// selection changed (ui.LineClicker).
+func (v *volumesView) ClickLine(y int) bool { return clickTableLine(&v.table, y) }
+
+// Seek selects the row at fraction f of the listed rows (ui.Seeker).
+func (v *volumesView) Seek(f float64) { seekTable(&v.table, f) }
 
 // Marks reports how many volumes are marked and how many of those are not
 // listed (ui.Marker).

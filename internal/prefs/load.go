@@ -155,6 +155,12 @@ func decode(data []byte) (Settings, LoadResult) {
 			s.HideDetail = !detail
 		}
 	}
+	if in := object(top["input"]); in != nil {
+		var mouse bool
+		if decodeField(in, "mouse", &mouse) {
+			s.NoMouse = !mouse
+		}
+	}
 	return s, LoadResult{Status: LoadOK}
 }
 

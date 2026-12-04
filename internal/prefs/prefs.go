@@ -21,11 +21,15 @@ type Settings struct {
 	// zero value means the default, pane shown; the file records the
 	// positive "layout.detail" instead.
 	HideDetail bool
+	// NoMouse turns mouse reporting off. It is stored inverted so the zero
+	// value means the default, mouse on; the file records the positive
+	// "input.mouse" instead.
+	NoMouse bool
 }
 
 // Defaults returns the settings used when nothing has been saved: stats off,
 // sorted by name, running containers only, dangling images hidden, detail
-// pane shown.
+// pane shown, mouse on.
 func Defaults() Settings {
 	return Settings{Sort: SortName}
 }

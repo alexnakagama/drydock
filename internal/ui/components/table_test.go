@@ -3,6 +3,7 @@ package components
 import (
 	"fmt"
 	"image/color"
+	"math"
 	"math/rand/v2"
 	"regexp"
 	"slices"
@@ -2962,6 +2963,309 @@ func TestTableLeftoverWidth(t *testing.T) {
 		tb.SetRows([]Row{{Key: "1", Cells: []string{"x", "y"}}})
 		if ws := tb.widths(); !slices.Equal(ws, []int{4, 4}) {
 			t.Errorf("widths %v, want [4 4]", ws)
+		}
+	})
+}
+
+// mouseTable returns a newTestTable-shaped table of n rows named row-0,
+// row-1, ..., keyed k0, k1, ..., whose area is height lines: the column
+// header and height-1 body lines.
+func mouseTable(n, height int) Table {
+	rows := make([]Row, n)
+	for i := range rows {
+		rows[i] = row(fmt.Sprintf("k%d", i), fmt.Sprintf("row-%d", i), "img", "up")
+	}
+	tb := newTestTable(rows...)
+	tb.SetSize(60, height)
+	return tb
+}
+
+// checkWindow fails unless the selection is the row at index sel and the
+// body shows the rows from index first on.
+func checkWindow(t *testing.T, tb *Table, sel, first int) {
+	t.Helper()
+	if got, want := selectedKey(tb), fmt.Sprintf("k%d", sel); got != want {
+		t.Errorf("selected %q, want %q", got, want)
+	}
+	if f, _, _ := tb.Window(); f != first+1 {
+		t.Errorf("body starts at index %d, want %d", f-1, first)
+	}
+}
+
+func TestTableWheel(t *testing.T) {
+	tb := mouseTable(40, 21) // a 20-row body
+	tb.Wheel(-1)
+	checkWindow(t, &tb, 0, 0) // clamped at the top
+	tb.Wheel(1)
+	checkWindow(t, &tb, 1, 0)
+	tb.Wheel(-1)
+	checkWindow(t, &tb, 0, 0)
+
+	tb.SelectIndex(19) // the body's last line
+	checkWindow(t, &tb, 19, 0)
+	tb.Wheel(1) // scrolls one row to keep the selection shown
+	checkWindow(t, &tb, 20, 1)
+	tb.Wheel(-1) // still shown: no scroll
+	checkWindow(t, &tb, 19, 1)
+
+	tb.Wheel(100)
+	checkWindow(t, &tb, 39, 20) // clamped at the bottom
+	tb.Wheel(1)
+	checkWindow(t, &tb, 39, 20)
+	tb.Wheel(-100)
+	checkWindow(t, &tb, 0, 0)
+
+	tb.Wheel(0)
+	checkWindow(t, &tb, 0, 0)
+}
+
+func TestTableRowAtLine(t *testing.T) {
+	// checkLines fails unless RowAtLine maps every line of the area, and a
+	// few outside it, to want (index, or -1 for none), and every line it maps
+	// to a row is the line View draws that row on.
+	checkLines := func(t *testing.T, tb *Table, want func(y int) int) {
+		t.Helper()
+		height := tb.height
+		lines := strings.Split(ansi.Strip(tb.View()), "\n")
+		for y := -2; y < height+3; y++ {
+			got, ok := tb.RowAtLine(y)
+			w := want(y)
+			switch {
+			case w < 0 && ok:
+				t.Errorf("RowAtLine(%d) = %d, want none", y, got)
+			case w >= 0 && (!ok || got != w):
+				t.Errorf("RowAtLine(%d) = %d, %v; want %d", y, got, ok, w)
+			case ok && (y < 0 || y >= len(lines)):
+				t.Errorf("RowAtLine(%d) = %d, but View draws %d lines", y, got, len(lines))
+			case ok && !strings.Contains(lines[y], fmt.Sprintf("row-%d ", got)):
+				t.Errorf("RowAtLine(%d) = %d, but the line shows %q", y, got, lines[y])
+			}
+		}
+	}
+
+	t.Run("scrolled", func(t *testing.T) {
+		tb := mouseTable(40, 21)
+		tb.SelectIndex(39)
+		tb.SelectIndex(10) // scrolls up to offset 10
+		checkWindow(t, &tb, 10, 10)
+		checkLines(t, &tb, func(y int) int {
+			if y >= 1 && y <= 20 {
+				return 10 + y - 1
+			}
+			return -1
+		})
+	})
+
+	t.Run("below the last row", func(t *testing.T) {
+		tb := mouseTable(3, 21)
+		checkLines(t, &tb, func(y int) int {
+			if y >= 1 && y <= 3 {
+				return y - 1
+			}
+			return -1
+		})
+	})
+
+	t.Run("filter input line", func(t *testing.T) {
+		tb := mouseTable(40, 21)
+		press(t, &tb, "/") // 19 body lines, the input on line 20
+		if !tb.InputFocused() {
+			t.Fatal("filter input not focused")
+		}
+		checkLines(t, &tb, func(y int) int {
+			if y >= 1 && y <= 19 {
+				return y - 1
+			}
+			return -1
+		})
+	})
+
+	t.Run("filter input alone", func(t *testing.T) {
+		tb := mouseTable(40, 1)
+		press(t, &tb, "/")
+		for y := -1; y <= 2; y++ {
+			if got, ok := tb.RowAtLine(y); ok {
+				t.Errorf("RowAtLine(%d) = %d with only the input shown, want none", y, got)
+			}
+		}
+	})
+
+	t.Run("filtered rows", func(t *testing.T) {
+		tb := mouseTable(40, 21)
+		press(t, &tb, "/")
+		typeText(&tb, "row-3") // row-3 and row-30..row-39
+		press(t, &tb, "enter")
+		if got, ok := tb.RowAtLine(2); !ok || got != 1 || tb.visible[got].Key != "k30" {
+			t.Errorf("RowAtLine(2) = %d, %v; want index 1 (k30)", got, ok)
+		}
+		if _, ok := tb.RowAtLine(12); ok {
+			t.Error("RowAtLine(12) found a row below the 11 listed")
+		}
+	})
+}
+
+func TestTableSelectIndex(t *testing.T) {
+	tb := markTestTable()
+	tb.ToggleMark(nil) // marks a, selects b
+	tb.ToggleMark(nil) // marks b, selects c
+	if !tb.SelectIndex(3) {
+		t.Error("SelectIndex(3) reported no change")
+	}
+	checkMarks(t, &tb, []string{"a", "b"}, 2, 0, "d")
+	if !tb.SelectIndex(0) {
+		t.Error("SelectIndex(0) reported no change")
+	}
+	checkMarks(t, &tb, []string{"a", "b"}, 2, 0, "a")
+
+	for _, i := range []int{0, -1, 4, 100} {
+		if tb.SelectIndex(i) {
+			t.Errorf("SelectIndex(%d) reported a change", i)
+		}
+		checkMarks(t, &tb, []string{"a", "b"}, 2, 0, "a")
+	}
+
+	// It scrolls to keep the selection shown.
+	long := mouseTable(40, 21)
+	long.SelectIndex(30)
+	checkWindow(t, &long, 30, 11)
+}
+
+func TestTableSeek(t *testing.T) {
+	tb := mouseTable(101, 21) // a 20-row body
+	for _, tc := range []struct {
+		f    float64
+		want int
+	}{
+		{0.5, 50}, {1, 100}, {0, 0}, {0.25, 25}, {0.999, 100}, {0.001, 0},
+		{-1, 0}, {2, 100}, {math.NaN(), 0}, {math.Inf(1), 100}, {math.Inf(-1), 0},
+	} {
+		tb.Seek(tc.f)
+		if got, want := selectedKey(&tb), fmt.Sprintf("k%d", tc.want); got != want {
+			t.Errorf("Seek(%v) selected %q, want %q", tc.f, got, want)
+		}
+		first, shown, _ := tb.Window()
+		if sel := tc.want + 1; sel < first || sel >= first+shown {
+			t.Errorf("Seek(%v): row %d is outside the body's rows %d..%d", tc.f, sel, first, first+shown-1)
+		}
+	}
+
+	one := mouseTable(1, 21)
+	for _, f := range []float64{0, 0.5, 1} {
+		one.Seek(f)
+		checkWindow(t, &one, 0, 0)
+	}
+}
+
+func TestTableMouseMethodsOnEmptyTable(t *testing.T) {
+	check := func(t *testing.T, tb *Table) {
+		t.Helper()
+		before := tb.View()
+		tb.Wheel(1)
+		tb.Wheel(-1)
+		tb.Seek(0)
+		tb.Seek(0.5)
+		tb.Seek(1)
+		for _, i := range []int{-1, 0, 1} {
+			if tb.SelectIndex(i) {
+				t.Errorf("SelectIndex(%d) reported a change", i)
+			}
+		}
+		for y := -1; y <= tb.height; y++ {
+			if got, ok := tb.RowAtLine(y); ok {
+				t.Errorf("RowAtLine(%d) = %d", y, got)
+			}
+		}
+		if _, ok := tb.Selected(); ok {
+			t.Error("empty table reports a selection")
+		}
+		if tb.cursor != 0 || tb.offset != 0 {
+			t.Errorf("cursor %d, offset %d; want 0, 0", tb.cursor, tb.offset)
+		}
+		if after := tb.View(); after != before {
+			t.Errorf("view changed:\n%s\nwant\n%s", after, before)
+		}
+	}
+	t.Run("no rows", func(t *testing.T) {
+		tb := mouseTable(0, 21)
+		check(t, &tb)
+	})
+	t.Run("filtered to nothing", func(t *testing.T) {
+		tb := mouseTable(40, 21)
+		press(t, &tb, "/")
+		typeText(&tb, "nothing matches")
+		press(t, &tb, "enter")
+		check(t, &tb)
+	})
+	t.Run("zero size", func(t *testing.T) {
+		tb := mouseTable(0, 0)
+		check(t, &tb)
+	})
+}
+
+func TestTableMouseMethodsEdges(t *testing.T) {
+	t.Run("huge steps", func(t *testing.T) {
+		tb := mouseTable(40, 21)
+		tb.SelectIndex(5)
+		tb.Wheel(math.MaxInt)
+		checkWindow(t, &tb, 39, 20)
+		tb.Wheel(math.MinInt)
+		checkWindow(t, &tb, 0, 0)
+	})
+
+	t.Run("one-line body", func(t *testing.T) {
+		tb := mouseTable(10, 2)
+		tb.Wheel(3)
+		checkWindow(t, &tb, 3, 3)
+		if got, ok := tb.RowAtLine(1); !ok || got != 3 {
+			t.Errorf("RowAtLine(1) = %d, %v; want 3", got, ok)
+		}
+		if _, ok := tb.RowAtLine(2); ok {
+			t.Error("RowAtLine(2) found a row below a one-line body")
+		}
+		tb.Seek(1)
+		checkWindow(t, &tb, 9, 9)
+	})
+
+	t.Run("no body", func(t *testing.T) {
+		tb := mouseTable(10, 1) // the header alone
+		tb.Wheel(2)
+		tb.Seek(0.5)
+		if got := selectedKey(&tb); got != "k5" {
+			t.Errorf("selected %q, want k5", got)
+		}
+		for y := -1; y <= 2; y++ {
+			if got, ok := tb.RowAtLine(y); ok {
+				t.Errorf("RowAtLine(%d) = %d with no body", y, got)
+			}
+		}
+	})
+
+	t.Run("zero width", func(t *testing.T) {
+		tb := mouseTable(10, 21)
+		tb.SetSize(0, 21)
+		for y := 0; y <= 21; y++ {
+			if got, ok := tb.RowAtLine(y); ok {
+				t.Errorf("RowAtLine(%d) = %d in a table with no width", y, got)
+			}
+		}
+	})
+
+	t.Run("filtered", func(t *testing.T) {
+		tb := mouseTable(40, 21)
+		press(t, &tb, "/")
+		typeText(&tb, "row-3") // row-3, row-30..row-39
+		press(t, &tb, "enter")
+		tb.Seek(1)
+		if got := selectedKey(&tb); got != "k39" {
+			t.Errorf("Seek(1) selected %q, want k39", got)
+		}
+		tb.Wheel(-1)
+		if got := selectedKey(&tb); got != "k38" {
+			t.Errorf("Wheel(-1) selected %q, want k38", got)
+		}
+		tb.Seek(0)
+		if got := selectedKey(&tb); got != "k3" {
+			t.Errorf("Seek(0) selected %q, want k3", got)
 		}
 	})
 }

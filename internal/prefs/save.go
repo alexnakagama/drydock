@@ -19,6 +19,7 @@ type fileFormat struct {
 	Containers containersGroup `json:"containers"`
 	Images     imagesGroup     `json:"images"`
 	Layout     layoutGroup     `json:"layout"`
+	Input      inputGroup      `json:"input"`
 }
 
 type containersGroup struct {
@@ -37,6 +38,12 @@ type layoutGroup struct {
 	Detail bool `json:"detail"`
 }
 
+// inputGroup holds the input device settings. Mouse is the positive
+// "mouse on", the inverse of Settings.NoMouse.
+type inputGroup struct {
+	Mouse bool `json:"mouse"`
+}
+
 // encode renders s as the indented file content, writing an unknown sort
 // order as SortName so the file always loads back cleanly.
 func encode(s Settings) ([]byte, error) {
@@ -49,6 +56,7 @@ func encode(s Settings) ([]byte, error) {
 		Containers: containersGroup{Stats: s.Stats, Sort: sort, All: s.ContainersAll},
 		Images:     imagesGroup{All: s.ImagesAll},
 		Layout:     layoutGroup{Detail: !s.HideDetail},
+		Input:      inputGroup{Mouse: !s.NoMouse},
 	}, "", "  ")
 	if err != nil {
 		return nil, err

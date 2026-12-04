@@ -127,6 +127,18 @@ type Model struct {
 	// onDetail is called with the new setting each time `v` toggles the
 	// pane, so it can be remembered; nil saves nothing.
 	onDetail func(bool) tea.Cmd
+
+	// mouse reports whether mouse reporting is turned on (see View and
+	// handleMouse).
+	mouse bool
+	// onMouse is called with the new setting each time `m` toggles the
+	// mouse, so it can be remembered; nil saves nothing.
+	onMouse func(bool) tea.Cmd
+	// dragging reports whether a left-button press on the scroll track
+	// started a drag that has not ended yet; dragOf is the id of the view it
+	// scrolls, so a drag never moves a view that replaced it on top.
+	dragging bool
+	dragOf   uint64
 }
 
 // Option configures a Model built by New.
@@ -165,6 +177,15 @@ func WithStartupError(text string) Option {
 // still toggles it for the session.
 func WithDetailPane(shown bool, onToggle func(bool) tea.Cmd) Option {
 	return func(m *Model) { m.detail, m.onDetail = shown, onToggle }
+}
+
+// WithMouse sets whether mouse reporting starts turned on, and the function
+// called with the new setting each time the user toggles it with `m` (on
+// the UI goroutine, inside Update), whose command is run; a nil onToggle
+// saves nothing. Without this option the mouse starts off, and `m` still
+// toggles it for the session.
+func WithMouse(on bool, onToggle func(bool) tea.Cmd) Option {
+	return func(m *Model) { m.mouse, m.onMouse = on, onToggle }
 }
 
 // New returns the root model with the view stack holding the resource view
@@ -276,6 +297,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.handleKey(msg)
 	case tea.PasteMsg:
 		return m, m.handleInput(msg)
+	case tea.MouseMsg:
+		// Handled by the root alone: views get mouse input only through
+		// the Wheeler, LineClicker and Seeker methods.
+		return m, m.handleMouse(msg)
 	case tea.WindowSizeMsg:
 		m.width, m.height = max(msg.Width, 0), max(msg.Height, 0)
 		m.sizeCommand()
@@ -441,7 +466,8 @@ func (m *Model) updateTop(msg tea.Msg) tea.Cmd {
 
 // handleKey routes a key press: Ctrl+C first, then the open overlay, then
 // the top view's focused input, then the global keys (including the
-// resource-switching keys), then the top view.
+// resource-switching keys, and `m`, which toggles the mouse in every view),
+// then the top view.
 func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	g := keys.Global
 	if key.Matches(msg, g.ForceQuit) {
@@ -452,6 +478,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	}
 	if m.top().InputFocused() {
 		return m.updateTop(msg)
+	}
+	if key.Matches(msg, g.Mouse) {
+		return m.toggleMouse()
 	}
 	if key.Matches(msg, g.Detail) {
 		// Only list views have a pane; elsewhere the key is the view's.
