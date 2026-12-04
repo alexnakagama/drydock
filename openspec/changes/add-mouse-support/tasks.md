@@ -22,8 +22,8 @@
 
 ## 4. Views
 
-- [ ] 4.1 Add the `Wheeler`, `LineClicker` and `Seeker` interfaces to `internal/ui/view.go` with doc comments. Implement all three in the containers, images, volumes, projects and networks views by delegating to their table, and do nothing while the filter input is focused. Add `var _` assertions. Verify with a views test per list view: `ClickLine` on a body line selects that row and `Detail()` reports it, `Wheel(1)` moves the selection, `Seek(1)` selects the last listed row, and nothing changes while filtering.
-- [ ] 4.2 Implement `Wheeler` and `Seeker` in the inspect view (pager delegation) and in the logs view (pager delegation, then `follow = pager.AtBottom()`). Neither implements `LineClicker`. Verify with `logs_test.go` cases: wheel up while following pauses following and the `following` indicator disappears, wheel down back to the bottom resumes it, `Seek(0)` pauses following, and `Seek(1)` resumes it. Add an inspect test for `Wheel(1)` showing lines 4–23.
+- [x] 4.1 Add the `Wheeler`, `LineClicker` and `Seeker` interfaces to `internal/ui/view.go` with doc comments. Implement all three in the containers, images, volumes, projects and networks views by delegating to their table, and do nothing while the filter input is focused. Add `var _` assertions. Verify with a views test per list view: `ClickLine` on a body line selects that row and `Detail()` reports it, `Wheel(1)` moves the selection, `Seek(1)` selects the last listed row, and nothing changes while filtering.
+- [x] 4.2 Implement `Wheeler` and `Seeker` in the inspect view (pager delegation) and in the logs view (pager delegation, then `follow = pager.AtBottom()`). Neither implements `LineClicker`. Verify with `logs_test.go` cases: wheel up while following pauses following and the `following` indicator disappears, wheel down back to the bottom resumes it, `Seek(0)` pauses following, and `Seek(1)` resumes it. Add an inspect test for `Wheel(1)` showing lines 4–23.
 
 ## 5. Root geometry and hit regions
 

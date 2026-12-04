@@ -101,6 +101,43 @@ type Windower interface {
 	Window() (first, shown, listed int)
 }
 
+// Wheeler is implemented by views that scroll with the mouse wheel. The root
+// detects it with a type assertion and calls Wheel for each wheel step over
+// the content area, while no overlay is open and no text input of the view
+// is focused.
+type Wheeler interface {
+	// Wheel scrolls by wheel steps: dy steps down (up when negative) and dx
+	// steps right (left when negative). A list moves its selection one row
+	// per vertical step and ignores dx; a window of lines scrolls by a few
+	// lines per vertical step and sideways as the left and right keys do.
+	// The view never scrolls past either end.
+	Wheel(dy, dx int)
+}
+
+// LineClicker is implemented by list views whose rows can be selected with a
+// click. The root detects it with a type assertion and calls ClickLine for a
+// left-button press inside the content area, while no overlay is open and no
+// text input of the view is focused.
+type LineClicker interface {
+	// ClickLine selects the row the view draws on line y of its area
+	// (0-based, the first line of the area SetSize gave), as moving to it
+	// with the keyboard does, and reports whether the selection changed. A
+	// line that shows no row (a column header, the empty-list message, a
+	// blank line, an input) changes nothing. Marks are not touched.
+	ClickLine(y int) bool
+}
+
+// Seeker is implemented by views with a scroll range that the scrollbar can
+// move through. The root detects it with a type assertion and calls Seek for
+// a press or a drag on the scroll track, while no overlay is open and no
+// text input of the view is focused.
+type Seeker interface {
+	// Seek scrolls to fraction f of the scroll range: 0 shows the first
+	// line and 1 the last. A list selects the row at that point. f outside
+	// [0, 1] is clamped, and NaN counts as 0.
+	Seek(f float64)
+}
+
 // Marker is implemented by list views whose rows can be marked. The root
 // detects it with a type assertion: it shows the mark count after the list
 // position and lists the marking keys in the help overlay (never in the

@@ -190,7 +190,20 @@ func (v *inspectView) SetSize(w, h int) {
 	v.pager.SetSize(v.width, v.height)
 }
 
-var _ ui.Scroller = (*inspectView)(nil)
+var (
+	_ ui.Scroller = (*inspectView)(nil)
+	_ ui.Wheeler  = (*inspectView)(nil)
+	_ ui.Seeker   = (*inspectView)(nil)
+)
+
+// Wheel scrolls three lines per vertical wheel step and sideways as the
+// left and right keys do (ui.Wheeler). It does nothing until the inspection
+// has loaded.
+func (v *inspectView) Wheel(dy, dx int) { v.pager.Wheel(dy, dx) }
+
+// Seek scrolls to fraction f of the inspection (ui.Seeker): 0 shows its
+// first line and 1 its last.
+func (v *inspectView) Seek(f float64) { v.pager.Seek(f) }
 
 // ScrollPosition reports the shown window of lines (see ui.Scroller). No
 // position is reported while the inspection is loading, has failed or has

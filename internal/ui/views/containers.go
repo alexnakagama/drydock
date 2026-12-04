@@ -168,6 +168,9 @@ var (
 	_ ui.Positioner  = (*containersView)(nil)
 	_ ui.Activatable = (*containersView)(nil)
 	_ ui.Marker      = (*containersView)(nil)
+	_ ui.Wheeler     = (*containersView)(nil)
+	_ ui.LineClicker = (*containersView)(nil)
+	_ ui.Seeker      = (*containersView)(nil)
 )
 
 // statsMsg delivers a stats batch to the containers view, and the
@@ -386,6 +389,17 @@ func (v *containersView) Position() (selected, listed, total int, filtered bool)
 func (v *containersView) Window() (first, shown, listed int) {
 	return v.table.Window()
 }
+
+// Wheel moves the selection one row per vertical wheel step (ui.Wheeler).
+// A list does not scroll sideways, so dx is ignored.
+func (v *containersView) Wheel(dy, _ int) { wheelTable(&v.table, dy) }
+
+// ClickLine selects the row drawn on line y and reports whether the
+// selection changed (ui.LineClicker).
+func (v *containersView) ClickLine(y int) bool { return clickTableLine(&v.table, y) }
+
+// Seek selects the row at fraction f of the listed rows (ui.Seeker).
+func (v *containersView) Seek(f float64) { seekTable(&v.table, f) }
 
 // Marks reports how many containers are marked and how many of those are
 // not listed (ui.Marker).

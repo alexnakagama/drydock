@@ -35,9 +35,12 @@ const (
 )
 
 var (
-	_ ui.Positioner = (*imagesView)(nil)
-	_ ui.Marker     = (*imagesView)(nil)
-	_ ui.Detailer   = (*imagesView)(nil)
+	_ ui.Positioner  = (*imagesView)(nil)
+	_ ui.Marker      = (*imagesView)(nil)
+	_ ui.Detailer    = (*imagesView)(nil)
+	_ ui.Wheeler     = (*imagesView)(nil)
+	_ ui.LineClicker = (*imagesView)(nil)
+	_ ui.Seeker      = (*imagesView)(nil)
 )
 
 // imageColumns are the images view's columns. REPOSITORY:TAG is searched by
@@ -176,6 +179,17 @@ func (v *imagesView) Position() (selected, listed, total int, filtered bool) {
 func (v *imagesView) Window() (first, shown, listed int) {
 	return v.table.Window()
 }
+
+// Wheel moves the selection one row per vertical wheel step (ui.Wheeler).
+// A list does not scroll sideways, so dx is ignored.
+func (v *imagesView) Wheel(dy, _ int) { wheelTable(&v.table, dy) }
+
+// ClickLine selects the row drawn on line y and reports whether the
+// selection changed (ui.LineClicker).
+func (v *imagesView) ClickLine(y int) bool { return clickTableLine(&v.table, y) }
+
+// Seek selects the row at fraction f of the listed rows (ui.Seeker).
+func (v *imagesView) Seek(f float64) { seekTable(&v.table, f) }
 
 // Marks reports how many image rows are marked and how many of those are
 // not listed (ui.Marker).

@@ -715,7 +715,37 @@ func (v *logsView) SetSize(w, h int) {
 	v.layout()
 }
 
-var _ ui.Scroller = (*logsView)(nil)
+var (
+	_ ui.Scroller = (*logsView)(nil)
+	_ ui.Wheeler  = (*logsView)(nil)
+	_ ui.Seeker   = (*logsView)(nil)
+)
+
+// Wheel scrolls three lines per vertical wheel step and sideways as the
+// left and right keys do (ui.Wheeler). Like the scrolling keys, it then
+// sets following to whether the newest line is shown: scrolling away from it
+// pauses following and scrolling back to it resumes it. It does nothing
+// while the search input is focused.
+func (v *logsView) Wheel(dy, dx int) {
+	if v.searching {
+		return
+	}
+	v.pager.Wheel(dy, dx)
+	v.follow = v.pager.AtBottom()
+}
+
+// Seek scrolls to fraction f of the shown lines (ui.Seeker): 0 shows the
+// oldest kept line and 1 the newest. Like Wheel, it then sets following to
+// whether the newest line is shown, so 1 resumes following and 0 pauses it
+// unless every line fits the window. It does nothing while the search input
+// is focused.
+func (v *logsView) Seek(f float64) {
+	if v.searching {
+		return
+	}
+	v.pager.Seek(f)
+	v.follow = v.pager.AtBottom()
+}
 
 // ScrollPosition reports the shown window of lines (see ui.Scroller).
 // During a search it counts matching lines only, since those are the lines
