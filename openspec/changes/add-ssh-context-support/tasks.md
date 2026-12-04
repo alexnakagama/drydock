@@ -30,9 +30,9 @@
 
 ## 5. Lifecycle and integration
 
-- [ ] 5.1 Verify recovery: a fake ssh that dies shows disconnected and a retry starts a new process. Verify: test through the real SDK service with the fake ssh.
-- [ ] 5.2 Add an opt-in integration test (build tag `integration`, skipped unless `DRYDOCK_TEST_SSH_HOST` is set) that pings, lists containers and streams events through real ssh. Verify: it skips cleanly in CI and passes against a local sshd with Docker.
-- [ ] 5.3 Check `cmd/drydock` end to end: an ssh endpoint succeeds, and each failure exits 1 with the new messages and an unaltered terminal. Verify: `main_test.go` cases with a stubbed service.
+- [x] 5.1 Verify recovery: a fake ssh that dies shows disconnected and a retry starts a new process. Verify: test through the real SDK service with the fake ssh.
+- [x] 5.2 Add an opt-in integration test (build tag `integration`, skipped unless `DRYDOCK_TEST_SSH_HOST` is set) that pings, lists containers and streams events through real ssh. Verify: it skips cleanly in CI and passes against a local sshd with Docker.
+- [x] 5.3 Check `cmd/drydock` end to end: an ssh endpoint succeeds, and each failure exits 1 with the new messages and an unaltered terminal. Verify: `main_test.go` cases with a stubbed service.
 
 ## 6. Docs and specs
 
