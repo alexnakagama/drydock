@@ -3384,3 +3384,180 @@ func TestEmptyScrollWindowHidden(t *testing.T) {
 		}
 	}
 }
+
+// --- Pop and ReplaceTop ---
+
+func TestPopFromTopViewPopsIt(t *testing.T) {
+	var log []string
+	h := newActiveHarness(t, &log)
+	child := newActiveView("child", &log)
+	h.send(Push(child))
+	log = nil
+	_, cmd := h.m.Update(popMsg{origin: h.m.topID()})
+	h.send(cmd)
+	if h.top() == View(child) || len(h.m.stack) != 1 {
+		t.Fatalf("stack has %d views, top %T", len(h.m.stack), h.top())
+	}
+	checkLog(t, "pop", &log, "child:close", "containers:active")
+}
+
+func TestPopFromViewNoLongerOnTopDoesNothing(t *testing.T) {
+	h := newHarness(t)
+	h.press("l")
+	below := h.m.stack[0].id
+	d := h.top().(*detailView)
+	h.update(popMsg{origin: below})
+	if len(h.m.stack) != 2 || h.top() != View(d) || d.closed != 0 {
+		t.Fatalf("stale pop changed the stack: %d views", len(h.m.stack))
+	}
+}
+
+func TestPopViaCommandIsTaggedWithItsView(t *testing.T) {
+	h := newHarness(t)
+	h.press("l")
+	tagged := tagCmd(h.m.topID(), Pop())
+	h.press("esc") // the view is gone before the request lands
+	h.press("l")   // another view is on top now
+	d := h.top().(*detailView)
+	h.send(tagged)
+	if len(h.m.stack) != 2 || d.closed != 0 {
+		t.Fatal("a pop from a view that is gone popped another view")
+	}
+}
+
+func TestPopWithOverlayOpenDoesNothing(t *testing.T) {
+	h := newHarness(t)
+	h.press("l")
+	h.send(Prompt("Name", "", func(string) tea.Cmd { return nil }))
+	h.update(popMsg{origin: h.m.topID()})
+	if len(h.m.stack) != 2 {
+		t.Fatal("pop closed a view under an open dialog")
+	}
+}
+
+func TestPopOnRootViewDoesNothing(t *testing.T) {
+	h := newHarness(t)
+	h.update(popMsg{origin: h.m.topID()})
+	h.update(popMsg{})
+	if len(h.m.stack) != 1 {
+		t.Fatalf("root view popped: %d views", len(h.m.stack))
+	}
+}
+
+func TestReplaceTopSwapsTopViewAndCrumbs(t *testing.T) {
+	h := newHarness(t)
+	h.press("l")
+	old := h.top().(*detailView)
+	nv := &detailView{crumbs: []string{"db", "run"}}
+	_, cmd := h.m.Update(replaceTopMsg{view: nv, origin: h.m.topID()})
+	h.send(cmd)
+	if len(h.m.stack) != 2 || h.top() != View(nv) {
+		t.Fatalf("stack has %d views, top %T", len(h.m.stack), h.top())
+	}
+	if old.closed != 1 || nv.closed != 0 {
+		t.Errorf("closed: old %d, new %d, want 1, 0", old.closed, nv.closed)
+	}
+	c := h.m.crumbs()
+	if len(c) < 2 || c[len(c)-2] != "db" || c[len(c)-1] != "run" {
+		t.Errorf("crumbs %q do not reflect the new view", c)
+	}
+	if nv.w == 0 || nv.h == 0 {
+		t.Error("the new view was not sized")
+	}
+}
+
+func TestReplaceTopDroppedClosesNewView(t *testing.T) {
+	t.Run("stale origin", func(t *testing.T) {
+		h := newHarness(t)
+		h.press("l")
+		old := h.top().(*detailView)
+		nv := &detailView{}
+		h.update(replaceTopMsg{view: nv, origin: h.m.stack[0].id})
+		if nv.closed != 1 || old.closed != 0 || h.top() != View(old) {
+			t.Fatalf("new closed %d, old closed %d", nv.closed, old.closed)
+		}
+	})
+	t.Run("overlay open", func(t *testing.T) {
+		h := newHarness(t)
+		h.press("l")
+		h.send(Prompt("Name", "", func(string) tea.Cmd { return nil }))
+		nv := &detailView{}
+		h.update(replaceTopMsg{view: nv, origin: h.m.topID()})
+		if nv.closed != 1 || len(h.m.stack) != 2 {
+			t.Fatalf("new closed %d, %d views", nv.closed, len(h.m.stack))
+		}
+	})
+	t.Run("root view", func(t *testing.T) {
+		h := newHarness(t)
+		root := h.top()
+		nv := &detailView{}
+		h.update(replaceTopMsg{view: nv, origin: h.m.topID()})
+		if nv.closed != 1 || h.top() != root || len(h.m.stack) != 1 {
+			t.Fatalf("new closed %d, %d views", nv.closed, len(h.m.stack))
+		}
+	})
+}
+
+func TestReplaceTopDoesNotActivateRevealedView(t *testing.T) {
+	var log []string
+	h := newActiveHarness(t, &log)
+	h.send(Push(newActiveView("a", &log)))
+	log = nil
+	h.send(tagCmd(h.m.topID(), ReplaceTop(newActiveView("b", &log))))
+	checkLog(t, "replace", &log, "a:close", "b:init", "b:active")
+	h.press("esc")
+	checkLog(t, "esc", &log, "b:close", "containers:active")
+}
+
+func TestReplaceTopAfterQuitClosesView(t *testing.T) {
+	h := newHarness(t)
+	h.press("l")
+	h.press("q")
+	nv := &detailView{}
+	h.m.Update(replaceTopMsg{view: nv})
+	if nv.closed != 1 {
+		t.Errorf("view replaced in after quit closed %d times, want 1", nv.closed)
+	}
+}
+
+func TestReplaceTopNilViewIsIgnored(t *testing.T) {
+	h := newHarness(t)
+	h.press("l")
+	h.update(replaceTopMsg{origin: h.m.topID()})
+	if len(h.m.stack) != 2 {
+		t.Fatalf("a nil view changed the stack: %d views", len(h.m.stack))
+	}
+}
+
+func TestQuitAfterReplaceTopClosesEveryViewOnce(t *testing.T) {
+	h := newHarness(t)
+	h.press("l")
+	old := h.top().(*detailView)
+	nv := &detailView{}
+	h.send(tagCmd(h.m.topID(), ReplaceTop(nv)))
+	h.press("q")
+	h.m.Close()
+	if old.closed != 1 || nv.closed != 1 {
+		t.Errorf("closed: old %d, new %d, want 1, 1", old.closed, nv.closed)
+	}
+}
+
+func TestPopAndReplaceTopInBatchCarryOrigin(t *testing.T) {
+	for name, mk := range map[string]func() tea.Cmd{
+		"pop":     func() tea.Cmd { return tea.Batch(nil, Pop()) },
+		"replace": func() tea.Cmd { return tea.Batch(ReplaceTop(&detailView{})) },
+	} {
+		t.Run(name, func(t *testing.T) {
+			h := newHarness(t)
+			h.press("l")
+			cmd := tagCmd(h.m.topID(), mk())
+			h.press("esc")
+			h.press("l")
+			d := h.top().(*detailView)
+			h.send(cmd)
+			if len(h.m.stack) != 2 || h.top() != View(d) || d.closed != 0 {
+				t.Fatal("a request from a view that is gone acted on another view")
+			}
+		})
+	}
+}
