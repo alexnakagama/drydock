@@ -4,6 +4,7 @@ import (
 	"reflect"
 	"slices"
 	"testing"
+	"unicode/utf8"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -279,7 +280,7 @@ func TestKindOf(t *testing.T) {
 		{"table", Table.Bindings(), []Kind{N, N, N, N, N, N, A}},
 		{"pager", Pager.Bindings(), []Kind{N, N, N, N, N, N, N, N}},
 		{"containers", Containers.Bindings(), []Kind{A, A, A, A, A, A, A, T, A, T, T}},
-		{"images", Images.Bindings(), []Kind{A, A, A, A, A, T}},
+		{"images", Images.Bindings(), []Kind{A, A, A, A, A, A, T}},
 		{"volumes", Volumes.Bindings(), []Kind{A, A, A, A, A}},
 		{"networks", Networks.Bindings(), []Kind{A, A, A, A}},
 		{"projects", Projects.Bindings(), []Kind{A, A, A}},
@@ -560,5 +561,65 @@ func TestMouseKeyReserved(t *testing.T) {
 				t.Errorf("mouse key %q is also bound by %s (%q %q)", k, name, b.Help().Key, b.Help().Desc)
 			}
 		}
+	}
+}
+
+// TestRunFormKeys pins the run form's keys and help texts, and checks that
+// no two of its bindings share a key. The form is input-focused, so the root
+// hands it every key: its keys may overlap the reserved switch keys, but not
+// each other.
+func TestRunFormKeys(t *testing.T) {
+	for name, want := range map[string]struct {
+		b    key.Binding
+		keys []string
+		desc string
+	}{
+		"Submit":    {RunForm.Submit, []string{"enter"}, "run"},
+		"Next":      {RunForm.Next, []string{"tab", "down"}, "next field"},
+		"Prev":      {RunForm.Prev, []string{"shift+tab", "up"}, "previous field"},
+		"Cancel":    {RunForm.Cancel, []string{"esc"}, "cancel"},
+		"CycleNext": {RunForm.CycleNext, []string{"space", "right"}, "next value"},
+		"CyclePrev": {RunForm.CyclePrev, []string{"left"}, "previous value"},
+	} {
+		if !slices.Equal(want.b.Keys(), want.keys) || want.b.Help().Desc != want.desc {
+			t.Errorf("RunForm.%s = keys %q desc %q, want %q %q", name, want.b.Keys(), want.b.Help().Desc, want.keys, want.desc)
+		}
+		if !want.b.Enabled() || want.b.Help().Key == "" {
+			t.Errorf("RunForm.%s is disabled or has no help key", name)
+		}
+	}
+	if n := len(RunForm.Bindings()); n != 6 {
+		t.Errorf("RunForm.Bindings() has %d bindings, want 6", n)
+	}
+	// Apart from space, no form key may be printable: the text fields must
+	// type every other character, including the global keys : ? m q v.
+	owner := map[string]string{}
+	for _, b := range RunForm.Bindings() {
+		for _, k := range b.Keys() {
+			if prev, ok := owner[k]; ok {
+				t.Errorf("run form key %q is bound by both %q and %q", k, prev, b.Help().Desc)
+			}
+			owner[k] = b.Help().Desc
+			if k != "space" && utf8.RuneCountInString(k) == 1 {
+				t.Errorf("run form key %q is a printable character a text field must type", k)
+			}
+		}
+	}
+}
+
+// TestImagesRunKey pins the images view's run binding and checks that it
+// is an action listed after inspect.
+func TestImagesRunKey(t *testing.T) {
+	r := Images.Run
+	if !slices.Equal(r.Keys(), []string{"r"}) || r.Help().Key != "r" || r.Help().Desc != "run" || !r.Enabled() {
+		t.Errorf("Images.Run = keys %q help %q %q, want \"r\" \"r\" \"run\"", r.Keys(), r.Help().Key, r.Help().Desc)
+	}
+	if got := KindOf(r); got != KindAction {
+		t.Errorf("KindOf(Images.Run) = %v, want action", got)
+	}
+	bs := Images.Bindings()
+	i := slices.IndexFunc(bs, func(b key.Binding) bool { return b.Help() == Images.Inspect.Help() })
+	if i < 0 || i+1 >= len(bs) || bs[i+1].Help() != r.Help() {
+		t.Error("Images.Bindings() does not list Run right after Inspect")
 	}
 }

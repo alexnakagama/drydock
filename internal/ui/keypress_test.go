@@ -91,6 +91,7 @@ func boundKeys(t *testing.T) map[string]key.Binding {
 		"Volumes":    keys.Volumes.Bindings(),
 		"Networks":   keys.Networks.Bindings(),
 		"Projects":   keys.Projects.Bindings(),
+		"RunForm":    keys.RunForm.Bindings(),
 	}
 	for name, l := range listed {
 		if len(l) == 0 {
@@ -110,6 +111,7 @@ func boundKeys(t *testing.T) map[string]key.Binding {
 		"Networks":   keys.Networks,
 		"Projects":   keys.Projects,
 		"Logs":       keys.Logs,
+		"RunForm":    keys.RunForm,
 		"Input":      keys.Input,
 		"Confirm":    keys.Confirm,
 	} {

@@ -17,7 +17,7 @@
 
 ## 4. Keys
 
-- [ ] 4.1 Add `keys.Images.Run` (`r`, help `run`) to `ImagesMap` and `Bindings()`, and a `keys.RunForm` map (`Submit` enter, `Next` tab/down, `Prev` shift+tab/up, `Cancel` esc, `CycleNext` space/right, `CyclePrev` left) with help texts `run`, `next field`, `previous field`, `cancel`, `next value`, `previous value`. Update every keymap test that enumerates the images bindings: `keys_test.go`'s tables (around lines 38-44, 236-240, 278-285, 307-309 and 340-342), including `TestKindOf`'s images row, which becomes `{A,A,A,A,A,A,T}`. Verify with `go test ./internal/ui/keys/...`.
+- [x] 4.1 Add `keys.Images.Run` (`r`, help `run`) to `ImagesMap` and `Bindings()`, and a `keys.RunForm` map (`Submit` enter, `Next` tab/down, `Prev` shift+tab/up, `Cancel` esc, `CycleNext` space/right, `CyclePrev` left) with help texts `run`, `next field`, `previous field`, `cancel`, `next value`, `previous value`. Update every keymap test that enumerates the images bindings: `keys_test.go`'s tables (around lines 38-44, 236-240, 278-285, 307-309 and 340-342), including `TestKindOf`'s images row, which becomes `{A,A,A,A,A,A,T}`. Verify with `go test ./internal/ui/keys/...`.
 
 ## 5. Containers drill-down selection
 
