@@ -1,6 +1,7 @@
 package components
 
 import (
+	"math"
 	"slices"
 	"strings"
 
@@ -263,6 +264,53 @@ func (t *Table) Select(rowKey string) bool {
 		}
 	}
 	return false
+}
+
+// SelectIndex moves the selection to the listed row at index i (0-based,
+// after filtering) and scrolls to keep it shown. It reports whether the
+// selection changed: an index out of range, or the row already selected,
+// leaves the table as it is. Marks are not touched.
+func (t *Table) SelectIndex(i int) bool {
+	if i < 0 || i >= len(t.visible) || i == t.cursor {
+		return false
+	}
+	t.cursor = i
+	t.clampOffset()
+	return true
+}
+
+// Wheel moves the selection by dy rows (down when positive), as that many
+// presses of the down or up key would, stopping at the first and last row.
+// The body scrolls to keep the selection shown. With no row listed it does
+// nothing.
+func (t *Table) Wheel(dy int) { t.move(dy) }
+
+// RowAtLine returns the index among the listed rows of the row drawn on line
+// y of the table's area (0-based, as View lays it out), and false when that
+// line shows no row: the column header (line 0), a line below the last row
+// (the empty-list message included), the filter input line, or a line
+// outside the area.
+func (t *Table) RowAtLine(y int) (int, bool) {
+	first, shown, _ := t.Window()
+	// View draws nothing in an area with no width.
+	if t.width <= 0 || y < 1 || y > shown {
+		return 0, false
+	}
+	// Window's first is 1-based and body line 1 shows it.
+	return first - 1 + y - 1, true
+}
+
+// Seek selects the listed row at fraction f of the list: the row at index
+// round(f × (listed − 1)), so 0 selects the first row and 1 the last. f is
+// clamped to [0, 1], and NaN counts as 0. The body scrolls to keep the
+// selection shown. With no row listed it does nothing.
+func (t *Table) Seek(f float64) {
+	n := len(t.visible)
+	if n == 0 {
+		return
+	}
+	t.cursor = int(math.Round(clampFraction(f) * float64(n-1)))
+	t.clampOffset()
 }
 
 // Len returns the number of rows shown (after filtering).
@@ -615,10 +663,13 @@ func matches(cells []string, needle string) bool {
 }
 
 func (t *Table) move(delta int) {
-	if len(t.visible) == 0 {
+	n := len(t.visible)
+	if n == 0 {
 		return
 	}
-	t.cursor = min(max(t.cursor+delta, 0), len(t.visible)-1)
+	// Bound delta first so that cursor+delta cannot overflow.
+	delta = min(max(delta, -n), n)
+	t.cursor = min(max(t.cursor+delta, 0), n-1)
 	t.clampOffset()
 }
 

@@ -2,6 +2,7 @@ package components
 
 import (
 	"fmt"
+	"math"
 	"strings"
 	"testing"
 
@@ -183,5 +184,164 @@ func TestPagerVisible(t *testing.T) {
 				t.Errorf("Visible() = %d, %d, %d; want %d, %d, %d", first, last, total, tc.first, tc.last, tc.wantTot)
 			}
 		})
+	}
+}
+
+// checkVisible fails unless the pager shows lines first to last (1-based).
+func checkVisible(t *testing.T, p *Pager, first, last int) {
+	t.Helper()
+	if f, l, _ := p.Visible(); f != first || l != last {
+		t.Errorf("shows lines %d–%d, want %d–%d", f, l, first, last)
+	}
+}
+
+func TestPagerWheel(t *testing.T) {
+	var p Pager
+	p.SetSize(40, 20)
+	p.SetTotal(100)
+
+	p.Wheel(1, 0)
+	checkVisible(t, &p, 4, 23)
+	p.Wheel(-1, 0)
+	checkVisible(t, &p, 1, 20)
+	p.Wheel(-1, 0) // clamped at the top
+	checkVisible(t, &p, 1, 20)
+
+	p.ScrollBy(1)
+	checkVisible(t, &p, 2, 21)
+	p.Wheel(-1, 0) // three lines up, clamped at the first line
+	checkVisible(t, &p, 1, 20)
+
+	p.Wheel(2, 0)
+	checkVisible(t, &p, 7, 26)
+	p.Wheel(100, 0) // clamped at the bottom
+	checkVisible(t, &p, 81, 100)
+	if !p.AtBottom() {
+		t.Error("not at the bottom after wheeling past it")
+	}
+	p.ScrollBy(-2)
+	p.Wheel(1, 0) // three lines down, clamped at the last line
+	checkVisible(t, &p, 81, 100)
+
+	p.Wheel(0, 0)
+	checkVisible(t, &p, 81, 100)
+}
+
+func TestPagerWheelHorizontal(t *testing.T) {
+	line := func(int) string { return "abcdefghijklmnopqrst" }
+	newPager := func() *Pager {
+		p := &Pager{}
+		p.SetSize(5, 1)
+		p.SetTotal(1)
+		p.SetContentWidth(20)
+		return p
+	}
+	// Each sideways step scrolls as one press of the matching arrow key.
+	wheeled, pressed := newPager(), newPager()
+	for _, step := range []struct {
+		dx  int
+		key string
+	}{
+		{1, "right"}, {1, "right"}, {1, "right"}, {-1, "left"}, {-1, "left"}, {-1, "left"},
+	} {
+		wheeled.Wheel(0, step.dx)
+		pressed.Update(uitest.KeyPress(step.key))
+		if got, want := wheeled.View(line), pressed.View(line); got != want {
+			t.Errorf("after wheel %+d: %q, want %q as after %s", step.dx, got, want, step.key)
+		}
+	}
+
+	p := newPager()
+	p.Wheel(0, 1)
+	if got := p.View(line); got != "ijklm" {
+		t.Errorf("after one step right = %q", got)
+	}
+	p.Wheel(0, 10) // clamped at the content width
+	if got := p.View(line); got != "pqrst" {
+		t.Errorf("scrolled past the end: %q", got)
+	}
+	p.Wheel(0, -10) // clamped at the left edge
+	if got := p.View(line); got != "abcd…" {
+		t.Errorf("scrolled past the start: %q", got)
+	}
+
+	// Content no wider than the window: no sideways scroll.
+	p.SetContentWidth(5)
+	p.Wheel(0, 1)
+	if got := p.View(func(int) string { return "abcde" }); got != "abcde" {
+		t.Errorf("narrow content scrolled: %q", got)
+	}
+}
+
+func TestPagerSeek(t *testing.T) {
+	var p Pager
+	p.SetSize(40, 20)
+	p.SetTotal(100) // maxTop 80
+	for _, tc := range []struct {
+		f           float64
+		first, last int
+	}{
+		{1, 81, 100}, {0, 1, 20}, {0.5, 41, 60}, {0.25, 21, 40},
+		{0.994, 81, 100}, {0.006, 1, 20}, {0.01, 2, 21},
+		{-1, 1, 20}, {2, 81, 100}, {math.NaN(), 1, 20}, {math.Inf(1), 81, 100},
+	} {
+		p.Seek(tc.f)
+		if f, l, _ := p.Visible(); f != tc.first || l != tc.last {
+			t.Errorf("Seek(%v) shows lines %d–%d, want %d–%d", tc.f, f, l, tc.first, tc.last)
+		}
+	}
+	p.Seek(1)
+	if !p.AtBottom() {
+		t.Error("Seek(1) is not at the bottom")
+	}
+}
+
+func TestPagerMouseNoOpWhenContentFits(t *testing.T) {
+	var p Pager
+	p.SetSize(40, 20)
+	p.SetTotal(10)
+	p.SetContentWidth(30)
+	for _, op := range []struct {
+		name string
+		do   func()
+	}{
+		{"wheel down", func() { p.Wheel(1, 0) }},
+		{"wheel up", func() { p.Wheel(-1, 0) }},
+		{"wheel right", func() { p.Wheel(0, 1) }},
+		{"wheel left", func() { p.Wheel(0, -1) }},
+		{"seek 1", func() { p.Seek(1) }},
+		{"seek 0.5", func() { p.Seek(0.5) }},
+		{"seek 0", func() { p.Seek(0) }},
+	} {
+		op.do()
+		if p.Top() != 0 || p.left != 0 {
+			t.Errorf("%s: top %d, left %d; want 0, 0", op.name, p.Top(), p.left)
+		}
+		checkVisible(t, &p, 1, 10)
+	}
+
+	// The zero value: nothing to scroll, and no panic.
+	var z Pager
+	z.Wheel(1, 1)
+	z.Seek(1)
+	if z.Top() != 0 || z.left != 0 {
+		t.Errorf("zero pager: top %d, left %d", z.Top(), z.left)
+	}
+}
+
+func TestPagerWheelHugeSteps(t *testing.T) {
+	var p Pager
+	p.SetSize(5, 20)
+	p.SetTotal(100)
+	p.SetContentWidth(20)
+	p.Wheel(math.MaxInt, math.MaxInt)
+	checkVisible(t, &p, 81, 100)
+	if p.left != 15 {
+		t.Errorf("left %d, want 15", p.left)
+	}
+	p.Wheel(math.MinInt, math.MinInt)
+	checkVisible(t, &p, 1, 20)
+	if p.left != 0 {
+		t.Errorf("left %d, want 0", p.left)
 	}
 }

@@ -12,13 +12,13 @@
 
 ## 3. Components
 
-- [ ] 3.1 `Table`: add `Wheel(dy)`, `RowAtLine(y) (int, bool)`, `SelectIndex(i)` and `Seek(f)` (design §4). Verify with `table_test.go` cases:
+- [x] 3.1 `Table`: add `Wheel(dy)`, `RowAtLine(y) (int, bool)`, `SelectIndex(i)` and `Seek(f)` (design §4). Verify with `table_test.go` cases:
   - wheel down and up, clamped at both ends, scrolling a 40-row table with a 20-row body
   - `RowAtLine` gives none for the header line (0), the row for lines 1..n in a scrolled table (offset 10, line 1 gives index 10), none below the last row, and none on the filter input line
   - `SelectIndex` keeps marks
   - `Seek(0)`, `Seek(0.5)` and `Seek(1)` on 101 rows select indexes 0, 50 and 100, and keep the selection shown
   - every method is a no-op on an empty table
-- [ ] 3.2 `Pager`: add `Wheel(dy, dx)` (3 lines per step, `horizontalStep` per sideways step, clamped) and `Seek(f)` (`top = round(f × maxTop)`). Verify with `pager` tests: 100 lines with a height of 20, wheel down from the top shows 4–23, wheel up from 2–21 shows 1–20, `Seek(1)` shows 81–100, `Seek(0)` shows 1–20, horizontal steps clamp at the content width, and everything is a no-op with fewer lines than the height.
+- [x] 3.2 `Pager`: add `Wheel(dy, dx)` (3 lines per step, `horizontalStep` per sideways step, clamped) and `Seek(f)` (`top = round(f × maxTop)`). Verify with `pager` tests: 100 lines with a height of 20, wheel down from the top shows 4–23, wheel up from 2–21 shows 1–20, `Seek(1)` shows 81–100, `Seek(0)` shows 1–20, horizontal steps clamp at the content width, and everything is a no-op with fewer lines than the height.
 
 ## 4. Views
 
