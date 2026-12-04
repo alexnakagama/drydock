@@ -6,11 +6,13 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"syscall"
 	"time"
 	"unicode"
+	"unicode/utf8"
 
 	cerrdefs "github.com/containerd/errdefs"
 
@@ -41,6 +43,18 @@ const (
 	FailurePermission
 	// FailureTimeout means the engine did not answer in time.
 	FailureTimeout
+	// FailureSSHNotFound means the ssh program is not installed.
+	FailureSSHNotFound
+	// FailureSSHAuth means the ssh host refused our authentication.
+	FailureSSHAuth
+	// FailureSSHHostKey means the ssh host key is unknown or has changed.
+	FailureSSHHostKey
+	// FailureSSHRemoteDocker means `docker system dial-stdio` could not run
+	// on the ssh host.
+	FailureSSHRemoteDocker
+	// FailureSSHUnreachable means the ssh host could not be resolved or
+	// reached.
+	FailureSSHUnreachable
 )
 
 // ClassifyConnectError classifies an error returned by Ping.
@@ -49,9 +63,32 @@ const (
 // connection and a permission error are both reported with a fresh message),
 // so matching on the wrapped error is complemented by matching the SDK's
 // message text.
+//
+// An *SSHError is classified first and by its own kind: its stderr is ssh's
+// or the remote docker's output, so text matching on it would suggest local
+// remedies (the docker group, a local socket) that do not apply.
 func ClassifyConnectError(err error) ConnectFailure {
 	if err == nil {
 		return FailureOther
+	}
+	var se *SSHError
+	if errors.As(err, &se) {
+		switch se.Kind {
+		case SSHFailureNotFound:
+			return FailureSSHNotFound
+		case SSHFailureAuth:
+			return FailureSSHAuth
+		case SSHFailureHostKey:
+			return FailureSSHHostKey
+		case SSHFailureRemoteDocker:
+			return FailureSSHRemoteDocker
+		case SSHFailureUnreachable:
+			return FailureSSHUnreachable
+		case SSHFailureTimeout:
+			return FailureTimeout
+		default:
+			return FailureOther
+		}
 	}
 	msg := strings.ToLower(err.Error())
 	switch {
@@ -85,20 +122,64 @@ func ConnectErrorMessage(ep dockerctx.Endpoint, host string, err error, timeout 
 	if err != nil {
 		errText = redactCredentials(err.Error(), host)
 	}
+	var se *SSHError
+	errors.As(err, &se)
+	// What ssh reported, if anything. It is raw process output, bounded
+	// and sanitized with the rest of the message.
+	tail, detail := "", ""
+	if se != nil {
+		tail = lastBytes(strings.TrimSpace(redactSSHUser(redactCredentials(se.Stderr, host), ep.SSH.User)), sshMessageTail)
+		if tail != "" {
+			detail = " (ssh said: " + tail + ")"
+		}
+	}
 	var msg string
 	switch ClassifyConnectError(err) {
+	case FailureSSHNotFound:
+		msg = fmt.Sprintf("the ssh program was not found: it is required to reach the Docker engine %s; "+
+			"install an OpenSSH client and make sure it is on your PATH", where)
+	case FailureSSHAuth:
+		msg = fmt.Sprintf("ssh authentication to the Docker engine %s failed%s; load your key into ssh-agent, "+
+			"or check that ssh to the host works without any prompt (drydock runs ssh non-interactively)", where, detail)
+	case FailureSSHHostKey:
+		msg = fmt.Sprintf("the ssh host key of the Docker engine %s could not be verified%s; run ssh to the host "+
+			"once to check and accept its key, or fix known_hosts if the key changed", where, detail)
+	case FailureSSHRemoteDocker:
+		msg = fmt.Sprintf("\"docker system dial-stdio\" could not run on the remote host of the Docker engine %s%s; "+
+			"the host needs a docker CLI of version 18.09 or newer on the PATH of non-interactive ssh sessions", where, detail)
+	case FailureSSHUnreachable:
+		msg = fmt.Sprintf("cannot reach the host of the Docker engine %s%s; check the host name, the port and "+
+			"your network", where, detail)
+	case FailureTimeout:
+		msg = fmt.Sprintf("the Docker engine %s did not respond within %s", where, timeout)
+		if tail != "" {
+			msg += "; ssh reported: " + tail
+		}
 	case FailureNotRunning:
 		msg = fmt.Sprintf("cannot connect to the Docker engine %s: the engine may not be running (%s)", where, errText)
 	case FailurePermission:
 		msg = fmt.Sprintf("permission denied for the Docker engine %s: your user cannot access it; "+
 			"add your user to the docker group, or point DOCKER_HOST or a Docker context "+
 			"at a socket you can access (%s)", where, errText)
-	case FailureTimeout:
-		msg = fmt.Sprintf("the Docker engine %s did not respond within %s", where, timeout)
 	default:
 		msg = fmt.Sprintf("cannot connect to the Docker engine %s: %s", where, errText)
 	}
 	return SanitizeText(msg)
+}
+
+// sshMessageTail is how much of ssh's stderr a message quotes.
+const sshMessageTail = 1024
+
+// lastBytes returns the last n bytes of s, cut at a character boundary.
+func lastBytes(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	s = s[len(s)-n:]
+	for len(s) > 0 && !utf8.RuneStart(s[0]) {
+		s = s[1:]
+	}
+	return "..." + s
 }
 
 // ContextErrorMessage builds the human-readable message printed when the
@@ -185,6 +266,17 @@ func hostUserinfo(host string) string {
 		return ""
 	}
 	return authority[:i]
+}
+
+// redactSSHUser removes "user@" from text where it starts a word. ssh prints
+// the raw user name, which the URL-escaped userinfo of the endpoint does not
+// always match.
+func redactSSHUser(text, user string) string {
+	if user == "" {
+		return text
+	}
+	re := regexp.MustCompile(`(^|[^\w.-])` + regexp.QuoteMeta(user) + `@`)
+	return re.ReplaceAllString(text, "$1")
 }
 
 // redactCredentials removes host's credentials from text, wherever they

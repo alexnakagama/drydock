@@ -19,10 +19,10 @@
 
 ## 3. Errors and messages
 
-- [ ] 3.1 Extend `ClassifyConnectError` and `ConnectErrorMessage`: check `errors.As(*SSHError)` before the text matching; kinds for ssh-not-found, authentication, host key, remote docker missing (exit 127, or `docker: (command )?not found`, or `'dial-stdio' is not a docker command`), and unreachable host. Each names the redacted endpoint and the next step, and none suggests the docker group or a local socket. Verify: table tests per OpenSSH message including the unknown-wording fallback, and a full-SDK-path test asserting the output never contains `docker.example.com`.
-- [ ] 3.2 Use a 30-second startup timeout for ssh endpoints, leave others at 5 seconds, and include the ssh stderr tail in the timeout message. Verify: `main_test.go` cases with a stubbed service for both timeouts and the message content.
-- [ ] 3.3 Remove the unsupported-ssh branch from `ContextErrorMessage` (and the existing cases in `docker_test.go` and `main_test.go`); add messages for an invalid ssh endpoint that name the context or `DOCKER_HOST` and never echo a password. Verify: updated tests.
-- [ ] 3.4 Pass every ssh-derived string shown to the user through `SanitizeText`. Verify: a test with stderr containing escape sequences.
+- [x] 3.1 Extend `ClassifyConnectError` and `ConnectErrorMessage`: check `errors.As(*SSHError)` before the text matching; kinds for ssh-not-found, authentication, host key, remote docker missing (exit 127, or `docker: (command )?not found`, or `'dial-stdio' is not a docker command`), and unreachable host. Each names the redacted endpoint and the next step, and none suggests the docker group or a local socket. Verify: table tests per OpenSSH message including the unknown-wording fallback, and a full-SDK-path test asserting the output never contains `docker.example.com`.
+- [x] 3.2 Use a 30-second startup timeout for ssh endpoints, leave others at 5 seconds, and include the ssh stderr tail in the timeout message. Verify: `main_test.go` cases with a stubbed service for both timeouts and the message content.
+- [x] 3.3 Remove the unsupported-ssh branch from `ContextErrorMessage` (and the existing cases in `docker_test.go` and `main_test.go`); add messages for an invalid ssh endpoint that name the context or `DOCKER_HOST` and never echo a password. Verify: updated tests.
+- [x] 3.4 Pass every ssh-derived string shown to the user through `SanitizeText`. Verify: a test with stderr containing escape sequences.
 
 ## 4. Exec shell
 

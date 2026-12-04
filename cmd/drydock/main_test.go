@@ -880,3 +880,108 @@ func TestRunNoChangeWritesNothing(t *testing.T) {
 		t.Errorf("settings directory exists after a run with no change (err %v)", err)
 	}
 }
+
+// pingRecorder records the deadline of the ping and returns err.
+type pingRecorder struct {
+	*dockerfake.Service
+	deadline time.Duration
+	err      error
+}
+
+func (p *pingRecorder) Ping(ctx context.Context) (docker.PingResult, error) {
+	if dl, ok := ctx.Deadline(); ok {
+		p.deadline = time.Until(dl)
+	}
+	return docker.PingResult{}, p.err
+}
+
+// sshRunDeps resolves to ep, with distinct local and ssh startup timeouts.
+func sshRunDeps(t *testing.T, svc docker.Service, ep dockerctx.Endpoint) deps {
+	t.Helper()
+	d := fakeDeps(t, svc)
+	d.resolve = func(string) (dockerctx.Endpoint, error) { return ep, nil }
+	d.pingTimeout = 5 * time.Second
+	d.sshPingTimeout = 30 * time.Second
+	return d
+}
+
+func TestRunStartupTimeoutDependsOnEndpoint(t *testing.T) {
+	t.Parallel()
+	ssh := dockerctx.Endpoint{Context: "remote", SSH: dockerctx.SSHTarget{User: "me", Host: "build-box"}}
+	for _, tt := range []struct {
+		name     string
+		ep       dockerctx.Endpoint
+		min, max time.Duration
+	}{
+		{"ssh", ssh, 25 * time.Second, 30 * time.Second},
+		{"local", dockerctx.DefaultEndpoint(), 0, 5 * time.Second},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := &pingRecorder{Service: dockerfake.New(), err: errors.New("stop here")}
+			var stdout, stderr bytes.Buffer
+			run(t.Context(), nil, &stdout, &stderr, sshRunDeps(t, p, tt.ep))
+			if p.deadline <= tt.min || p.deadline > tt.max {
+				t.Errorf("ping deadline = %v, want in (%v, %v]", p.deadline, tt.min, tt.max)
+			}
+		})
+	}
+}
+
+func TestRunSSHFailures(t *testing.T) {
+	t.Parallel()
+	ep := dockerctx.Endpoint{Context: "remote", SSH: dockerctx.SSHTarget{User: "me", Host: "build-box", Port: "2222"}}
+	tests := []struct {
+		name string
+		err  error
+		want string
+	}{
+		{"auth", &docker.SSHError{Kind: docker.SSHFailureAuth, ExitCode: 255, Stderr: "Permission denied (publickey).", Endpoint: "ssh://build-box:2222"},
+			"ssh authentication to the Docker engine at ssh://build-box:2222 failed"},
+		{"not found", &docker.SSHError{Kind: docker.SSHFailureNotFound, ExitCode: -1, Endpoint: "ssh://build-box:2222"},
+			"the ssh program was not found"},
+		{"timeout with ssh output", &docker.SSHError{Kind: docker.SSHFailureTimeout, ExitCode: -1,
+			Stderr: "Authenticating to build-box\x1b[2J", Endpoint: "ssh://build-box:2222"},
+			"did not respond within 30s; ssh reported: Authenticating to build-box"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			p := &pingRecorder{Service: dockerfake.New(), err: tt.err}
+			p.SetHost("ssh://me@build-box:2222")
+			var stdout, stderr bytes.Buffer
+			code := run(t.Context(), nil, &stdout, &stderr, sshRunDeps(t, p, ep))
+			if code != exitError {
+				t.Errorf("exit code = %d, want %d", code, exitError)
+			}
+			checkOutput(t, "stdout", stdout.String(), "")
+			checkOutput(t, "stderr", stderr.String(), tt.want)
+			if strings.ContainsAny(stderr.String(), "\x1b") || strings.Contains(stderr.String(), "me@") {
+				t.Errorf("stderr is not clean: %q", stderr.String())
+			}
+		})
+	}
+}
+
+// A ping that times out against a service that reports ssh output keeps
+// that output instead of the bare deadline error.
+func TestRunSSHTimeoutKeepsSSHOutput(t *testing.T) {
+	t.Parallel()
+	ep := dockerctx.Endpoint{Context: "remote", SSH: dockerctx.SSHTarget{Host: "build-box"}}
+	p := &sshHang{Service: dockerfake.New()}
+	p.SetHost("ssh://build-box")
+	d := sshRunDeps(t, p, ep)
+	d.sshPingTimeout = 100 * time.Millisecond
+	var stdout, stderr bytes.Buffer
+	if code := run(t.Context(), nil, &stdout, &stderr, d); code != exitError {
+		t.Errorf("exit code = %d, want %d", code, exitError)
+	}
+	checkOutput(t, "stderr", stderr.String(), "did not respond within 100ms; ssh reported: banner text")
+}
+
+type sshHang struct{ *dockerfake.Service }
+
+func (h *sshHang) Ping(ctx context.Context) (docker.PingResult, error) {
+	<-ctx.Done()
+	return docker.PingResult{}, &docker.SSHError{Kind: docker.SSHFailureTimeout, ExitCode: -1, Stderr: "banner text", Endpoint: "ssh://build-box"}
+}

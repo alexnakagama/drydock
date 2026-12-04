@@ -329,3 +329,82 @@ func TestSSHServicePingCancelledKeepsContextError(t *testing.T) {
 		t.Errorf("Ping error = %v, want context.DeadlineExceeded", err)
 	}
 }
+
+// The whole path, from a real SDK service and a fake ssh to the message
+// printed at startup: whatever the SDK does with the error, the output names
+// the real endpoint (without its user) and never the client's placeholder.
+func TestSSHServiceConnectErrorMessageNeverShowsPlaceholder(t *testing.T) {
+	cases := []struct {
+		name, script, want string
+	}{
+		{"auth", `echo 'me@build-box: Permission denied (publickey).' >&2; exit 255`, "authentication"},
+		{"host key", `echo 'Host key verification failed.' >&2; exit 255`, "host key"},
+		{"refused", `echo 'ssh: connect to host build-box port 22: Connection refused' >&2; exit 255`, "cannot reach the host"},
+		{"remote docker", `echo 'bash: docker: command not found' >&2; exit 127`, "dial-stdio"},
+		{"sdk rewritten", `echo 'dial unix /var/run/docker.sock: connect: connection refused' >&2; exit 1`, "exit status 1"},
+		{"escapes", "printf 'Permission denied \\033[2J\\033]0;x\\007\\n' >&2; exit 255", "authentication"},
+	}
+	for _, tt := range cases {
+		t.Run(tt.name, func(t *testing.T) {
+			useFakeSSH(t, tt.script)
+			ep := sshEndpoint(t, "ssh://me@build-box:2222")
+			svc := newTestService(t, ep)
+			_, err := svc.Ping(context.Background())
+			if err == nil {
+				t.Fatal("Ping succeeded")
+			}
+			msg := ConnectErrorMessage(ep, svc.Host(), err, 30*time.Second)
+			if !strings.Contains(msg, tt.want) || !strings.Contains(msg, "ssh://build-box:2222") {
+				t.Errorf("message = %q, want %q and the endpoint", msg, tt.want)
+			}
+			for _, bad := range []string{"docker.example.com", "placeholder", "ssh://me@", "docker group"} {
+				if strings.Contains(msg, bad) {
+					t.Errorf("message contains %q: %q", bad, msg)
+				}
+			}
+			if strings.ContainsAny(msg, "\x1b\a") {
+				t.Errorf("message has control characters: %q", msg)
+			}
+		})
+	}
+}
+
+// A ping that runs out of time carries what ssh had printed by then.
+func TestSSHServicePingTimeoutCarriesSSHStderr(t *testing.T) {
+	useFakeSSH(t, `echo "Warning: Permanently added 'build-box' to the list of known hosts." >&2; exec sleep 60`)
+	ep := sshEndpoint(t, "ssh://me@build-box")
+	svc := newTestService(t, ep)
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	_, err := svc.Ping(ctx)
+	if !errors.Is(err, context.DeadlineExceeded) {
+		t.Fatalf("Ping error = %v, want context.DeadlineExceeded", err)
+	}
+	var se *SSHError
+	if !errors.As(err, &se) || se.Kind != SSHFailureTimeout {
+		t.Fatalf("Ping error = %v (%T), want a timeout *SSHError", err, err)
+	}
+	if !strings.Contains(se.Stderr, "Permanently added") {
+		t.Errorf("stderr = %q, want what ssh printed", se.Stderr)
+	}
+	msg := ConnectErrorMessage(ep, svc.Host(), err, 30*time.Second)
+	if !strings.Contains(msg, "did not respond within 30s") || !strings.Contains(msg, "Permanently added") {
+		t.Errorf("message = %q", msg)
+	}
+}
+
+// A cancellation (the user interrupting) is not turned into a timeout.
+func TestSSHServicePingCancelIsNotATimeout(t *testing.T) {
+	useFakeSSH(t, `exec sleep 60`)
+	svc := newTestService(t, sshEndpoint(t, "ssh://me@build-box"))
+	ctx, cancel := context.WithCancel(context.Background())
+	time.AfterFunc(100*time.Millisecond, cancel)
+	_, err := svc.Ping(ctx)
+	var se *SSHError
+	if errors.As(err, &se) {
+		t.Errorf("Ping error = %v, want no *SSHError for a cancellation", err)
+	}
+	if !errors.Is(err, context.Canceled) {
+		t.Errorf("Ping error = %v, want context.Canceled", err)
+	}
+}

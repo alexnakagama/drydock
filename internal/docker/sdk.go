@@ -190,6 +190,26 @@ func (s *SDKService) sshCause(seq uint64, err error) error {
 	return err
 }
 
+// sshTimeout returns, for a ping that ran out of time on an ssh endpoint, an
+// *SSHError holding what ssh had reported by then (a banner, a warning, the
+// last step of the handshake), which the plain deadline error would drop. It
+// returns err unchanged for any other failure, including a cancellation.
+func (s *SDKService) sshTimeout(mark uint64, ctx context.Context, err error) error {
+	if s.ssh == nil || !errors.Is(ctx.Err(), context.DeadlineExceeded) {
+		return err
+	}
+	var se *SSHError
+	if errors.As(err, &se) {
+		return err
+	}
+	return &SSHError{
+		Kind:     SSHFailureTimeout,
+		ExitCode: -1,
+		Stderr:   s.ssh.stderrSince(mark),
+		Endpoint: s.ssh.endpoint,
+	}
+}
+
 // APIVersion implements Service.
 func (s *SDKService) APIVersion() string { return s.cli.ClientVersion() }
 
@@ -208,13 +228,13 @@ func (s *SDKService) Close() error {
 
 // Ping implements Service.
 func (s *SDKService) Ping(ctx context.Context) (PingResult, error) {
-	var seq uint64
+	var seq, mark uint64
 	if s.ssh != nil {
-		seq = s.ssh.failureSeq()
+		seq, mark = s.ssh.failureSeq(), s.ssh.connMark()
 	}
 	res, err := s.cli.Ping(ctx, client.PingOptions{NegotiateAPIVersion: true})
 	if err != nil {
-		return PingResult{}, s.sshCause(seq, err)
+		return PingResult{}, s.sshTimeout(mark, ctx, s.sshCause(seq, err))
 	}
 	return PingResult{APIVersion: res.APIVersion, OSType: res.OSType}, nil
 }

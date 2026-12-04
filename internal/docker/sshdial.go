@@ -55,6 +55,9 @@ const (
 	SSHFailureRemoteDocker
 	// SSHFailureUnreachable means the host could not be resolved or reached.
 	SSHFailureUnreachable
+	// SSHFailureTimeout means the engine did not answer in time; Stderr
+	// holds what ssh had reported until then.
+	SSHFailureTimeout
 )
 
 // SSHError is returned by the ssh dialer when the ssh process fails before
@@ -78,6 +81,8 @@ func (e *SSHError) Error() string {
 	switch e.Kind {
 	case SSHFailureNotFound:
 		fmt.Fprintf(&b, "the ssh program was not found, needed to reach %s", e.Endpoint)
+	case SSHFailureTimeout:
+		fmt.Fprintf(&b, "ssh to %s did not answer in time", e.Endpoint)
 	default:
 		fmt.Fprintf(&b, "ssh to %s failed", e.Endpoint)
 		if e.ExitCode >= 0 {
@@ -89,6 +94,15 @@ func (e *SSHError) Error() string {
 		b.WriteString(SanitizeText(s))
 	}
 	return b.String()
+}
+
+// Unwrap makes a timeout *SSHError match context.DeadlineExceeded, as the
+// plain error it replaces did. No other kind wraps anything.
+func (e *SSHError) Unwrap() error {
+	if e.Kind == SSHFailureTimeout {
+		return context.DeadlineExceeded
+	}
+	return nil
 }
 
 var (
@@ -147,6 +161,10 @@ type sshDialer struct {
 	conns   map[*sshConn]struct{}
 	lastErr *SSHError // the latest failure of any connection
 	errSeq  uint64    // counts recorded failures
+
+	connSeq        uint64 // counts connections started
+	lastClosedID   uint64 // id of the latest closed connection with stderr
+	lastClosedTail string // that connection's stderr
 }
 
 func newSSHDialer(program string, target dockerctx.SSHTarget) *sshDialer {
@@ -303,14 +321,54 @@ func (d *sshDialer) register(c *sshConn) bool {
 	if d.closed {
 		return false
 	}
+	d.connSeq++
+	c.id = d.connSeq
 	d.conns[c] = struct{}{}
 	return true
 }
 
+// unregister removes c from the live connections, remembering its stderr so
+// a failure that outlives the connection can still be explained.
 func (d *sshDialer) unregister(c *sshConn) {
+	tail := c.stderr.String()
 	d.mu.Lock()
 	delete(d.conns, c)
+	if tail != "" && c.id > d.lastClosedID {
+		d.lastClosedID, d.lastClosedTail = c.id, tail
+	}
 	d.mu.Unlock()
+}
+
+// connMark returns a marker for stderrSince: connections started later
+// have a higher id.
+func (d *sshDialer) connMark() uint64 {
+	d.mu.Lock()
+	defer d.mu.Unlock()
+	return d.connSeq
+}
+
+// stderrSince returns what ssh wrote to stderr, as far as the newest
+// connection started after mark is concerned (live or already closed), or
+// "". It is raw process output: sanitize it before display.
+func (d *sshDialer) stderrSince(mark uint64) string {
+	d.mu.Lock()
+	var newest *sshConn
+	for c := range d.conns {
+		if c.id > mark && (newest == nil || c.id > newest.id) {
+			newest = c
+		}
+	}
+	closedID, closedTail := d.lastClosedID, d.lastClosedTail
+	d.mu.Unlock()
+	if newest != nil && closedID <= newest.id {
+		if s := newest.stderr.String(); s != "" {
+			return s
+		}
+	}
+	if closedID > mark {
+		return closedTail
+	}
+	return ""
 }
 
 // recordError remembers e as the latest failure.
@@ -378,6 +436,7 @@ type sshConn struct {
 	stdout *os.File
 	stderr *tailBuffer
 
+	id      uint64        // 1 + the number of connections started before it
 	done    chan struct{} // closed once the process has been waited for
 	waitErr error         // valid after done is closed
 
