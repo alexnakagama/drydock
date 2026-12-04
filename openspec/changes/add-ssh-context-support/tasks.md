@@ -26,7 +26,7 @@
 
 ## 4. Exec shell
 
-- [ ] 4.1 Add tests that `execEnviron` writes the unredacted `ssh://me@build-box:2222` to `DOCKER_HOST` for a default ssh context, and that a named ssh context uses `--context` and `DOCKER_CONFIG`. Confirm what the docker CLI does with `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH` when `DOCKER_HOST` is `ssh://`, and drop them from the CLI environment if they change its behavior. Verify: new cases in `exec_test.go`.
+- [x] 4.1 Add tests that `execEnviron` writes the unredacted `ssh://me@build-box:2222` to `DOCKER_HOST` for a default ssh context, and that a named ssh context uses `--context` and `DOCKER_CONFIG`. Confirm what the docker CLI does with `DOCKER_TLS_VERIFY` and `DOCKER_CERT_PATH` when `DOCKER_HOST` is `ssh://`, and drop them from the CLI environment if they change its behavior. Verify: new cases in `exec_test.go`.
 
 ## 5. Lifecycle and integration
 
