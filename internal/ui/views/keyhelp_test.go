@@ -264,16 +264,16 @@ func TestImagesKeyHelp(t *testing.T) {
 
 	e.selectImage("nginx:1.27")
 	checkHelp(t, "used image", v.KeyHelp(), []string{
-		"enter containers", "i inspect", "p pull", "d delete", "/ filter", "a all/tagged", "P prune dangling",
+		"enter containers", "i inspect", "r run", "p pull", "d delete", "/ filter", "a all/tagged", "P prune dangling",
 	})
 	e.selectImage("app:latest")
 	checkHelp(t, "unused image", v.KeyHelp(), []string{
-		"-enter containers", "i inspect", "p pull", "d delete", "/ filter", "a all/tagged", "P prune dangling",
+		"-enter containers", "i inspect", "r run", "p pull", "d delete", "/ filter", "a all/tagged", "P prune dangling",
 	})
 
 	e = imagesEnv(t, dockerfake.New(), 100, 8)
 	checkHelp(t, "empty list", e.imagesView().KeyHelp(), []string{
-		"-enter containers", "-i inspect", "p pull", "-d delete", "/ filter", "a all/tagged", "P prune dangling",
+		"-enter containers", "-i inspect", "-r run", "p pull", "-d delete", "/ filter", "a all/tagged", "P prune dangling",
 	})
 }
 

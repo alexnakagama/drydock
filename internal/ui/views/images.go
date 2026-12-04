@@ -156,18 +156,18 @@ func (v *imagesView) Indicators() []string {
 // are marked, `d` counts the marked rows it would delete instead.
 func (v *imagesView) KeyHelp() []key.Binding {
 	km := keys.Images
-	ctrs, inspect, del := km.Containers, km.Inspect, km.Delete
+	ctrs, inspect, run, del := km.Containers, km.Inspect, km.Run, km.Delete
 	r, ok := v.selected()
 	switch {
 	case !ok:
-		disable(&ctrs, &inspect, &del)
+		disable(&ctrs, &inspect, &run, &del)
 	case v.snap.ImageUseCount(r.img.ID) == 0:
 		disable(&ctrs)
 	}
 	if marked := v.table.Marked(); len(marked) > 0 {
 		del = bulkDeleteHint(km.Delete, len(v.markedImages(marked)))
 	}
-	return []key.Binding{ctrs, inspect, km.Pull, del, keys.Table.Filter, km.ToggleAll, km.Prune}
+	return []key.Binding{ctrs, inspect, run, km.Pull, del, keys.Table.Filter, km.ToggleAll, km.Prune}
 }
 
 // Position reports the table's selection and row counts (ui.Positioner).
@@ -263,6 +263,8 @@ func (v *imagesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.confirmDelete(r)
 	case key.Matches(msg, km.Inspect):
 		return v.inspect(r)
+	case key.Matches(msg, km.Run):
+		return ui.Push(newRunView(v.st, v.snap, v.prefs, r))
 	}
 	return nil
 }

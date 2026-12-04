@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	tea "charm.land/bubbletea/v2"
 	"github.com/charmbracelet/x/ansi"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/image"
@@ -859,5 +860,36 @@ func TestImageActionsRefusedWhileDisconnected(t *testing.T) {
 		return c.Method == dockerfake.MethodImageRemove || c.Method == dockerfake.MethodImagePull
 	}) {
 		t.Errorf("engine called while disconnected: %v", c)
+	}
+}
+
+func TestRunKeyOpensRunForm(t *testing.T) {
+	e := imagesEnv(t, imageSample(), 100, 20)
+	e.selectImage("nginx:1.27")
+	e.press("r")
+	e.until("run form shown", func() bool { return e.location() == "drydock > images > nginx:1.27 > run" })
+}
+
+func TestRunKeyWithoutSelection(t *testing.T) {
+	e := imagesEnv(t, dockerfake.New(), 100, 8)
+	if cmd := e.imagesView().handleKey(tea.KeyPressMsg{Code: 'r', Text: "r"}); cmd != nil {
+		t.Errorf("r on an empty list returned a command")
+	}
+	e.press("r")
+	e.settle()
+	if got := e.location(); got != "drydock > images" {
+		t.Errorf("location = %q, want the images view still on top", got)
+	}
+}
+
+func TestRunHintFollowsSelection(t *testing.T) {
+	e := imagesEnv(t, imageSample(), 80, 12)
+	e.selectImage("nginx:1.27")
+	if got := e.footer(); !strings.Contains(got, "r  run") {
+		t.Errorf("footer with a selection = %q, want r run", got)
+	}
+	e = imagesEnv(t, dockerfake.New(), 80, 8)
+	if got := e.footer(); strings.Contains(got, "r  run") {
+		t.Errorf("footer without a selection = %q, want no r run", got)
 	}
 }
