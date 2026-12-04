@@ -254,6 +254,11 @@ func (m *Model) View() tea.View {
 	v := tea.NewView(m.render())
 	v.AltScreen = true
 	v.WindowTitle = "drydock"
+	if m.mouse && !m.quitting {
+		// Presses, releases, wheel steps and motion only while a button is
+		// held (for scrollbar drags): plain motion is never needed.
+		v.MouseMode = tea.MouseModeCellMotion
+	}
 	return v
 }
 

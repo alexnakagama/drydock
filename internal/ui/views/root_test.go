@@ -269,6 +269,9 @@ func TestHelpFitsAt80x24(t *testing.T) {
 	if !hasHelpEntry(s, "t", "stats") {
 		t.Errorf("help lacks t stats:\n%s", s)
 	}
+	if !hasHelpEntry(s, "m", "mouse") {
+		t.Errorf("help lacks m mouse:\n%s", s)
+	}
 }
 
 // TestBackgroundColorRestylesViewInputs checks that the real views restyle

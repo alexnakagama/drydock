@@ -36,8 +36,8 @@
 
 ## 6. Mouse routing and toggle
 
-- [ ] 6.1 Add `WithMouse(on bool, onToggle func(bool) tea.Cmd)` and the `mouse`/`onMouse`/`dragging` fields to `Model`. With no option the mouse is **off**, so existing model tests are unaffected. Set `MouseMode = tea.MouseModeCellMotion` in `View()` while it is on. Verify with model tests on the `View().MouseMode` value with the option on, off and absent.
-- [ ] 6.2 Implement `handleMouse` (design §5) for wheel, left clicks on rows, tabs and footer hints, and ignored buttons. Verify with model tests that send `tea.MouseClickMsg`/`tea.MouseWheelMsg` at coordinates taken from `screen`, `tabHits()` and the footer hits:
+- [x] 6.1 Add `WithMouse(on bool, onToggle func(bool) tea.Cmd)` and the `mouse`/`onMouse`/`dragging` fields to `Model`. With no option the mouse is **off**, so existing model tests are unaffected. Set `MouseMode = tea.MouseModeCellMotion` in `View()` while it is on. Verify with model tests on the `View().MouseMode` value with the option on, off and absent.
+- [x] 6.2 Implement `handleMouse` (design §5) for wheel, left clicks on rows, tabs and footer hints, and ignored buttons. Verify with model tests that send `tea.MouseClickMsg`/`tea.MouseWheelMsg` at coordinates taken from `screen`, `tabHits()` and the footer hits:
   - wheel over the list moves the selection, and wheel over the pane, the header and the footer does not
   - a click on a row selects it, a click on the header row does not
   - a click on a tab switches resources, and on the active sole tab it does nothing
@@ -46,9 +46,9 @@
   - with the filter focused, wheel changes nothing
   - right and middle clicks change nothing
   - no mouse message reaches `broadcast` (a recording view sees none)
-- [ ] 6.3 Implement scrollbar press and drag (design §5 step 7, §6): a press on the track with a thumb starts a drag and seeks, motion while dragging seeks to the clamped line, and a release or motion with no button ends it. Verify with model tests: 101 rows and a 21-line track, a click on line 11 selects row 51; a drag from the first to a line below the frame ends on the last row; a click on the divider with the pane shown seeks the list; with no thumb, a track press changes nothing; after a release, motion does nothing.
-- [ ] 6.4 Handle `m` in `handleKey` after the overlay and input checks: flip `mouse`, end any drag, run `onMouse`, and show a `statusInfo` message naming the new state (design §7). Verify with model tests: toggle off and on changes `View().MouseMode` and shows the message with no `✓`/`✗` glyph, `m` with a focused filter reaches the view, `m` with help open does not toggle, `m` in a logs view toggles, and mouse messages are ignored while off.
-- [ ] 6.5 Check the help overlay with `m mouse` added to `Global`. Verify that the help tests list it in `Global` for containers, logs and inspect, that the footer output is unchanged, and that the help goldens and the 80×24 help layout still fit. Regenerate only the help goldens that change, and only by the added line, after reviewing their diff.
+- [x] 6.3 Implement scrollbar press and drag (design §5 step 7, §6): a press on the track with a thumb starts a drag and seeks, motion while dragging seeks to the clamped line, and a release or motion with no button ends it. Verify with model tests: 101 rows and a 21-line track, a click on line 11 selects row 51; a drag from the first to a line below the frame ends on the last row; a click on the divider with the pane shown seeks the list; with no thumb, a track press changes nothing; after a release, motion does nothing.
+- [x] 6.4 Handle `m` in `handleKey` after the overlay and input checks: flip `mouse`, end any drag, run `onMouse`, and show a `statusInfo` message naming the new state (design §7). Verify with model tests: toggle off and on changes `View().MouseMode` and shows the message with no `✓`/`✗` glyph, `m` with a focused filter reaches the view, `m` with help open does not toggle, `m` in a logs view toggles, and mouse messages are ignored while off.
+- [x] 6.5 Check the help overlay with `m mouse` added to `Global`. Verify that the help tests list it in `Global` for containers, logs and inspect, that the footer output is unchanged, and that the help goldens and the 80×24 help layout still fit. Regenerate only the help goldens that change, and only by the added line, after reviewing their diff.
 
 ## 7. Wiring and docs
 

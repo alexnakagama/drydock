@@ -472,3 +472,39 @@ func TestHelpColumnWidthsMatchesRender(t *testing.T) {
 		}
 	}
 }
+
+// Spec "Mouse key in the help overlay": the Global section lists `m mouse`,
+// after `? help`, in the containers, logs and inspect views alike, and the
+// footer never shows it.
+func TestHelpSectionsListMouse(t *testing.T) {
+	logsKeys := []key.Binding{keys.Logs.Follow, keys.Logs.Search, keys.Pager.Up, keys.Pager.Down}
+	for _, tc := range []struct {
+		name string
+		v    View
+	}{
+		{"containers", markHelpStub{helpStub{newListView("containers", row("c1", "web", "nginx", "Up")), containersKeyHelp()}}},
+		{"logs", detailHelpStub{&detailView{crumbs: []string{"web", "logs"}}, logsKeys}},
+		{"inspect", detailHelpStub{&detailView{crumbs: []string{"web", "inspect"}}, keys.Pager.Bindings()}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			m := helpModel(t, tc.name, tc.v)
+			global, ok := sectionKeys(m.helpSections(), "Global")
+			if !ok {
+				t.Fatal("no Global section")
+			}
+			i, j := slices.Index(global, "? help"), slices.Index(global, "m mouse")
+			if j < 0 || j != i+1 {
+				t.Errorf("Global %v: want m mouse right after ? help", global)
+			}
+			m.Update(uitest.KeyPress("?"))
+			if s := ansi.Strip(m.render()); !regexp.MustCompile(`(^|\s)m +mouse\b`).MatchString(s) {
+				t.Errorf("help overlay does not show m mouse:\n%s", s)
+			}
+			m.Update(uitest.KeyPress("esc"))
+			lines := strings.Split(ansi.Strip(m.render()), "\n")
+			if footer := lines[len(lines)-1]; strings.Contains(footer, "mouse") {
+				t.Errorf("footer %q shows the mouse key", footer)
+			}
+		})
+	}
+}
