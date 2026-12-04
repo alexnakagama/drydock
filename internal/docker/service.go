@@ -146,6 +146,32 @@ type ContainerListOptions struct {
 	All bool
 }
 
+// ContainerCreateOptions configures the creation of a container. Only these
+// settings are applied; everything else (command, entrypoint, working
+// directory, user, healthcheck) comes from the image.
+type ContainerCreateOptions struct {
+	// Name is the container's name, without the leading "/". Empty lets the
+	// engine generate one.
+	Name string
+	// Image is the image reference or ID the container is created from. It
+	// is recorded as the container's image.
+	Image string
+	// Env holds KEY=value entries.
+	Env []string
+	// ExposedPorts lists every container port that PortBindings publishes.
+	ExposedPorts network.PortSet
+	// PortBindings maps container ports to host bindings. A binding with an
+	// empty HostPort publishes on a host port the engine chooses.
+	PortBindings network.PortMap
+	// Binds holds bind mounts and named volumes in `docker run -v` syntax:
+	// "source:target" or "source:target:ro|rw".
+	Binds []string
+	// Restart is the restart policy. With on-failure, retries are unlimited.
+	Restart container.RestartPolicyMode
+	// AutoRemove removes the container when it exits.
+	AutoRemove bool
+}
+
 // ContainerRemoveOptions configures ContainerRemove.
 type ContainerRemoveOptions struct {
 	// Force kills a running, paused or restarting container before removing it.
