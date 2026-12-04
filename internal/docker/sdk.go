@@ -32,6 +32,9 @@ const localVolumeDriver = "local"
 type SDKService struct {
 	cli *client.Client
 	ep  dockerctx.Endpoint
+	// ssh is the dialer of an ssh:// endpoint, nil for every other one. It
+	// owns the ssh processes, which Close must end.
+	ssh *sshDialer
 }
 
 var _ Service = (*SDKService)(nil)
@@ -51,11 +54,20 @@ var _ Service = (*SDKService)(nil)
 // the version. An empty ep.Host means the platform's default socket. With
 // ep.TLS, the pem files named by ep are loaded now, so a missing or invalid
 // file is reported here, naming it.
+//
+// An endpoint with ep.SSH set (a named context, or the default context with
+// an ssh:// DOCKER_HOST, already validated by dockerctx.Resolve) is reached
+// through the ssh program; DOCKER_HOST and the TLS settings are ignored.
 func NewSDKService(userAgent string, ep dockerctx.Endpoint) (*SDKService, error) {
 	var opts []client.Opt
-	if ep.IsDefault() {
+	var dialer *sshDialer
+	switch {
+	case !ep.SSH.IsZero():
+		dialer = newSSHDialer(sshProgram, ep.SSH)
+		opts = append(opts, sshOpts(dialer)...)
+	case ep.IsDefault():
 		opts = append(opts, client.FromEnv)
-	} else {
+	default:
 		named, err := namedContextOpts(ep)
 		if err != nil {
 			return nil, fmt.Errorf("configure Docker client for context %q: %w", ep.Context, err)
@@ -69,7 +81,39 @@ func NewSDKService(userAgent string, ep dockerctx.Endpoint) (*SDKService, error)
 	if err != nil {
 		return nil, fmt.Errorf("configure Docker client: %w", err)
 	}
-	return &SDKService{cli: cli, ep: ep}, nil
+	return &SDKService{cli: cli, ep: ep, ssh: dialer}, nil
+}
+
+// sshPlaceholderHost is the host the Moby client is given for an ssh
+// endpoint. It is never dialed: the ssh dialer replaces the dialer that
+// WithHost installs. A unix host is used because WithHost then leaves the
+// transport without a proxy, so HTTP_PROXY can never capture the request,
+// and the client sends a fixed Host header.
+const sshPlaceholderHost = "unix:///drydock-ssh-placeholder"
+
+// sshOpts returns the client options for an ssh endpoint, in the order they
+// must apply: our own transport first (WithHost configures whatever
+// transport is current), then the placeholder host, then the ssh dialer,
+// which replaces the dialer WithHost set.
+func sshOpts(d *sshDialer) []client.Opt {
+	return []client.Opt{
+		client.WithHTTPClient(&http.Client{
+			Transport: &http.Transport{
+				// No Proxy: the request goes to ssh, not to HTTP_PROXY.
+				// A dialer is set already because a transport without one
+				// gets HTTP/2 set up when cloned, which gives it a TLS
+				// config and would make the client speak https.
+				DialContext:     d.DialContext,
+				MaxIdleConns:    6,
+				IdleConnTimeout: 30 * time.Second,
+			},
+			CheckRedirect: client.CheckRedirect,
+		}),
+		client.WithHost(sshPlaceholderHost),
+		client.WithDialContext(d.DialContext),
+		client.WithScheme("http"),
+		client.WithAPIVersionFromEnv(),
+	}
 }
 
 // defaultSocket is the platform's default engine endpoint. It is a
@@ -117,20 +161,60 @@ func namedContextOpts(ep dockerctx.Endpoint) ([]client.Opt, error) {
 // Endpoint implements Service.
 func (s *SDKService) Endpoint() dockerctx.Endpoint { return s.ep }
 
-// Host implements Service.
-func (s *SDKService) Host() string { return s.cli.DaemonHost() }
+// Host implements Service. For an ssh endpoint it is the ssh:// URL, not
+// the placeholder the Moby client holds.
+func (s *SDKService) Host() string {
+	if !s.ep.SSH.IsZero() {
+		return s.ep.SSH.String()
+	}
+	return s.cli.DaemonHost()
+}
+
+// sshCause returns the *SSHError that ssh recorded since seq, in place of
+// err. The SDK replaces a transport error with its own message (without
+// the cause) when the text contains "connection refused" or "dial unix",
+// and the remote docker's stderr, which our error carries, may contain
+// both. err is returned unchanged when there is no such failure or it
+// already carries one.
+func (s *SDKService) sshCause(seq uint64, err error) error {
+	if s.ssh == nil {
+		return err
+	}
+	var se *SSHError
+	if errors.As(err, &se) {
+		return err
+	}
+	if rec := s.ssh.failureSince(seq); rec != nil && !errors.Is(err, context.Canceled) && !errors.Is(err, context.DeadlineExceeded) {
+		return rec
+	}
+	return err
+}
 
 // APIVersion implements Service.
 func (s *SDKService) APIVersion() string { return s.cli.ClientVersion() }
 
-// Close implements Service.
-func (s *SDKService) Close() error { return s.cli.Close() }
+// Close implements Service. It releases idle connections and, for an ssh
+// endpoint, closes every ssh process the service started, including those
+// of streams still in flight.
+func (s *SDKService) Close() error {
+	// The ssh connections first: they are closed in parallel, whereas the
+	// client closes idle connections one after another.
+	var sshErr error
+	if s.ssh != nil {
+		sshErr = s.ssh.Close()
+	}
+	return errors.Join(s.cli.Close(), sshErr)
+}
 
 // Ping implements Service.
 func (s *SDKService) Ping(ctx context.Context) (PingResult, error) {
+	var seq uint64
+	if s.ssh != nil {
+		seq = s.ssh.failureSeq()
+	}
 	res, err := s.cli.Ping(ctx, client.PingOptions{NegotiateAPIVersion: true})
 	if err != nil {
-		return PingResult{}, err
+		return PingResult{}, s.sshCause(seq, err)
 	}
 	return PingResult{APIVersion: res.APIVersion, OSType: res.OSType}, nil
 }
