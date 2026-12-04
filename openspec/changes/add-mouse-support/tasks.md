@@ -57,8 +57,8 @@
 
 ## 8. Integration checks
 
-- [ ] 8.1 Run `go test ./...`, `go vet ./...` and the project's lint as CI runs it, and confirm they all pass and that no golden changed beyond those reviewed in 6.5 (`git status internal/ui/testdata internal/ui/views/testdata`).
-- [ ] 8.2 Run drydock against a real engine at 160×40 and 100×30. Check: wheel in containers and logs (following pauses and resumes), click a row (the pane follows), click each tab, click `l logs` and `d delete` in the footer (the confirmation appears), click and drag the scrollbar in a long list and in inspect, open and exit a shell with `x` and check the mouse still works, toggle `m` and check that plain drag selects text, and restart to check the setting is kept. Record the result in the PR description.
+- [x] 8.1 Run `go test ./...`, `go vet ./...` and the project's lint as CI runs it, and confirm they all pass and that no golden changed beyond those reviewed in 6.5 (`git status internal/ui/testdata internal/ui/views/testdata`).
+- [x] 8.2 Run drydock against a real engine at 160×40 and 100×30. Check: wheel in containers and logs (following pauses and resumes), click a row (the pane follows), click each tab, click `l logs` and `d delete` in the footer (the confirmation appears), click and drag the scrollbar in a long list and in inspect, open and exit a shell with `x` and check the mouse still works, toggle `m` and check that plain drag selects text, and restart to check the setting is kept. Record the result in the PR description.
 
 ## Workflow follow-up
 

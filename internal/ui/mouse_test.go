@@ -495,7 +495,23 @@ func TestMouseClickFooter(t *testing.T) {
 	if got := h.list().selected(); got != "r1" || h.m.overlay != overlayConfirm {
 		t.Errorf("row click behind the confirmation: selected %q, overlay %v", got, h.m.overlay)
 	}
-	h.press("esc")
+	// A footer hint click goes to the confirmation as its key would: any key
+	// but y cancels it, so the hint neither runs nor confirms.
+	h.clickFooterHint("l")
+	if h.m.overlay != overlayNone || len(h.m.stack) != 1 || h.m.quitting {
+		t.Errorf("clicking l logs with the confirmation open: overlay %v, stack %d, quitting %v", h.m.overlay, len(h.m.stack), h.m.quitting)
+	}
+	if len(h.containers().deleted) != 0 {
+		t.Fatal("a footer click confirmed the delete")
+	}
+	h.clickFooterHint("d")
+	if h.m.overlay != overlayConfirm {
+		t.Fatalf("clicking d delete again: overlay %v, want the confirmation", h.m.overlay)
+	}
+	h.clickFooterHint("q")
+	if h.m.overlay != overlayNone || h.m.quitting {
+		t.Errorf("clicking q quit with the confirmation open: overlay %v, quitting %v", h.m.overlay, h.m.quitting)
+	}
 	if len(h.containers().deleted) != 0 {
 		t.Fatal("deleted without confirming")
 	}
@@ -571,6 +587,47 @@ func TestMouseWhileFiltering(t *testing.T) {
 	h.clickFooterHint("esc")
 	if h.m.top().InputFocused() {
 		t.Error("clicking esc left the filter focused")
+	}
+}
+
+// Spec "Mouse follows the keyboard's focus rules": while the help overlay,
+// the command bar or a prompt is open, the wheel and presses on rows, tabs
+// and the track do nothing, and the overlay stays open. None of these
+// focuses the top view's input, so only the overlay check guards them.
+func TestMouseWhileOverlayOpen(t *testing.T) {
+	cases := []struct {
+		name string
+		open func(h *mouseHarness)
+		want overlay
+	}{
+		{"help", func(h *mouseHarness) { h.press("?") }, overlayHelp},
+		{"command bar", func(h *mouseHarness) { h.press(":") }, overlayCommand},
+		{"prompt", func(h *mouseHarness) { h.update(promptMsg{title: "name?"}) }, overlayPrompt},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newMouseHarness(t, 100, 26, mouseRows(101), false)
+			tc.open(h)
+			if h.m.overlay != tc.want {
+				t.Fatalf("setup: overlay %v, want %v", h.m.overlay, tc.want)
+			}
+			s := h.m.screen()
+			h.wheel(s.content.x+5, s.content.y+3, tea.MouseWheelDown)
+			h.click(s.content.x+5, s.content.y+3)
+			h.clickTab(1)
+			h.click(s.track.x, s.track.y+s.track.h-1)
+			h.motion(s.track.x, s.track.y+5, tea.MouseLeft)
+			if got := h.list().selected(); got != "r1" {
+				t.Errorf("selected %q behind the overlay, want r1", got)
+			}
+			if h.m.overlay != tc.want || h.m.rootIdx != 0 || h.m.dragging {
+				t.Errorf("overlay %v, root %d, dragging %v", h.m.overlay, h.m.rootIdx, h.m.dragging)
+			}
+			if len(h.list().clicks) != 0 {
+				t.Errorf("ClickLine called behind the overlay: %v", h.list().clicks)
+			}
+			noMouseMsgs(t, h.harness)
+		})
 	}
 }
 
@@ -696,6 +753,31 @@ func TestMouseTrackDragEnds(t *testing.T) {
 	h.motion(s.track.x, s.track.y+10, tea.MouseLeft)
 	if h.m.dragging || h.list().selected() != "r1" {
 		t.Errorf("the drag went on behind a confirmation: dragging %v, selected %q", h.m.dragging, h.list().selected())
+	}
+	h.press("esc")
+
+	// An input taking the keyboard mid-drag ends it.
+	h.click(s.track.x, s.track.y)
+	h.press("/")
+	h.motion(s.track.x, s.track.y+10, tea.MouseLeft)
+	if h.m.dragging || h.list().selected() != "r1" {
+		t.Errorf("the drag went on while the filter had the keyboard: dragging %v, selected %q", h.m.dragging, h.list().selected())
+	}
+	h.press("esc")
+	if h.m.top().InputFocused() {
+		t.Fatal("setup: esc left the filter focused")
+	}
+
+	// The terminal shrinking below the frame mid-drag removes the track
+	// and ends the drag.
+	h.click(s.track.x, s.track.y)
+	h.update(tea.WindowSizeMsg{Width: 30, Height: 26})
+	if !h.m.screen().track.empty() {
+		t.Fatalf("setup: a track is still drawn at 30 columns: %+v", h.m.screen().track)
+	}
+	h.motion(s.track.x, s.track.y+10, tea.MouseLeft)
+	if h.m.dragging || h.list().selected() != "r1" {
+		t.Errorf("the drag went on with no track: dragging %v, selected %q", h.m.dragging, h.list().selected())
 	}
 }
 
