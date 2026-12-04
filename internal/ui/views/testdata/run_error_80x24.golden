@@ -1,0 +1,24 @@
+ drydock                                                            ● connected 
+  1 co (3)   2 im (6)   3 vol (0)   4 pr (0)   5 net (3)                        
+╭─ images > nginx:1.27 > run ──────────────────────────────────────────────────╮
+│  IMAGE   nginx:1.27                                                          │
+│▌ NAME    1                                                                   │
+│  PORTS   8080:80 127.0.0.1:5432:5432 53/udp                                  │
+│  ENV     KEY=value "OPTS=-Xmx1g -Xms256m"                                    │
+│  VOLUMES pgdata:/data /host/path:/etc/app:ro  (path on the engine host)      │
+│  RESTART no                                                                  │
+│  REMOVE  off  remove the container when it exits                             │
+│                                                                              │
+│  tab/↓ next field · shift+tab/↑ previous field                               │
+│  ✗ NAME: "1": use 2 to 255 letters, digits, _ . -; start with a letter or    │
+│  digit                                                                       │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+                                                     enter  apply   esc  cancel 

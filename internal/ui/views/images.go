@@ -592,9 +592,15 @@ func (v *imagesView) inspect(r imageRow) tea.Cmd {
 // showContainers pushes a containers view listing the containers, running
 // or stopped, created from the selected image.
 func (v *imagesView) showContainers(r imageRow) tea.Cmd {
+	return ui.Push(imageContainers(v.st, v.snap, v.prefs, r))
+}
+
+// imageContainers returns the drill-down listing the containers, running or
+// stopped, created from the row's image.
+func imageContainers(st *store.Store, snap store.Snapshot, prefs *Prefs, r imageRow, opts ...ContainersOption) ui.View {
 	id, name := r.img.ID, r.name()
-	return ui.Push(NewFilteredContainers(v.st, v.snap, v.prefs, []string{name, "containers"},
-		"No containers use "+name+".", func(c container.Summary) bool { return c.ImageID == id }))
+	return NewFilteredContainers(st, snap, prefs, []string{name, "containers"},
+		"No containers use "+name+".", func(c container.Summary) bool { return c.ImageID == id }, opts...)
 }
 
 // confirmPrune previews the dangling images the engine's prune would
