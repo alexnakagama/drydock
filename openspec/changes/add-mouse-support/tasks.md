@@ -52,8 +52,8 @@
 
 ## 7. Wiring and docs
 
-- [ ] 7.1 Add `Prefs.mouseOption()` returning `ui.WithMouse(!p.NoMouse, …)`, whose callback sets `NoMouse` and returns `p.save()`. Return it from `views.Resources` alongside the detail option, in whatever form `Resources` uses for its options after the detail-pane change. Pass it to `ui.New` in `cmd/drydock/main.go`, and update every `Resources` caller in tests. Add a `withMouse()` opt-in to the views harness. Verify with a `saved_prefs_test.go` case: with default settings the model's `View().MouseMode` is cell motion; pressing `m` turns it off and the written file has `"input": {"mouse": false}`; a fresh harness from that file starts with the mouse off.
-- [ ] 7.2 Update the README: the key table (`m` toggles the mouse, global), a short "Mouse" section (what wheel, click and drag do, Shift-drag to select text while the mouse is on, `m` to turn it off), and the remembered-settings list and settings-file example. Verify that the documented keys match `keys.Global` and that the `state.json` example matches `encode` output.
+- [x] 7.1 Add `Prefs.mouseOption()` returning `ui.WithMouse(!p.NoMouse, …)`, whose callback sets `NoMouse` and returns `p.save()`. Return it from `views.Resources` alongside the detail option, in whatever form `Resources` uses for its options after the detail-pane change. Pass it to `ui.New` in `cmd/drydock/main.go`, and update every `Resources` caller in tests. Add a `withMouse()` opt-in to the views harness. Verify with a `saved_prefs_test.go` case: with default settings the model's `View().MouseMode` is cell motion; pressing `m` turns it off and the written file has `"input": {"mouse": false}`; a fresh harness from that file starts with the mouse off.
+- [x] 7.2 Update the README: the key table (`m` toggles the mouse, global), a short "Mouse" section (what wheel, click and drag do, Shift-drag to select text while the mouse is on, `m` to turn it off), and the remembered-settings list and settings-file example. Verify that the documented keys match `keys.Global` and that the `state.json` example matches `encode` output.
 
 ## 8. Integration checks
 

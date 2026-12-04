@@ -381,6 +381,84 @@ func TestDetailPaneHiddenAcrossViews(t *testing.T) {
 	}
 }
 
+// savedInput returns the "input" group of the settings file at path, as
+// written: the group's fields by name.
+func savedInput(t *testing.T, path string) map[string]any {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var file struct {
+		Input map[string]any `json:"input"`
+	}
+	if err := json.Unmarshal(data, &file); err != nil {
+		t.Fatalf("settings file %s: %v\n%s", path, err, data)
+	}
+	return file.Input
+}
+
+// mouseOn reports whether the root model asks the terminal for mouse events.
+func (e *env) mouseOn() bool {
+	return e.m.View().MouseMode == tea.MouseModeCellMotion
+}
+
+// Spec "Mouse remembered" and "First run": with nothing saved the mouse is
+// on; m turns it off and saves input.mouse false, and the next start begins
+// with it off. m there turns it on again, which is saved too.
+func TestMouseRemembered(t *testing.T) {
+	path := stateFile(t)
+	f, _ := sample()
+	e, saver := startSaved(t, f, 160, 30, path, withMouse())
+	if !e.mouseOn() {
+		t.Fatalf("mouse off with default settings: MouseMode %v", e.m.View().MouseMode)
+	}
+	noStateFile(t, path)
+
+	e.press("m")
+	if e.mouseOn() {
+		t.Fatal("m did not turn the mouse off")
+	}
+	if !strings.Contains(e.screen(), "mouse off") {
+		t.Errorf("no status naming the new state; screen:\n%s", e.screen())
+	}
+	e.waitSaved(path, settings.Settings{Sort: settings.SortName, NoMouse: true})
+	if got := savedInput(t, path); len(got) != 1 || got["mouse"] != false {
+		t.Errorf("saved input %v, want {mouse: false}", got)
+	}
+	e.quitSaved(saver)
+
+	e2, saver2 := startSaved(t, f, 160, 30, path, withMouse())
+	if e2.mouseOn() || !e2.prefs.NoMouse {
+		t.Fatalf("mouse on after a restart with it off: MouseMode %v", e2.m.View().MouseMode)
+	}
+	e2.press("m")
+	if !e2.mouseOn() {
+		t.Fatal("m did not turn the mouse on again")
+	}
+	e2.waitSaved(path, settings.Defaults())
+	if got := savedInput(t, path); got["mouse"] != true {
+		t.Errorf("saved input %v, want {mouse: true}", got)
+	}
+	e2.quitSaved(saver2)
+}
+
+// Spec "Settings saved before mouse support": a file written before the
+// input group existed, with the pane hidden, starts with the pane hidden
+// and the mouse on.
+func TestMouseOnWithOlderSettings(t *testing.T) {
+	path := stateFile(t)
+	writeStateFile(t, path, `{"version": 1, "layout": {"detail": false}}`)
+	f, _ := sample()
+	e, _ := startSaved(t, f, 160, 30, path, withDetailPane(), withMouse())
+	if e.paneDrawn() {
+		t.Errorf("pane drawn although the file hides it; screen:\n%s", e.screen())
+	}
+	if !e.mouseOn() {
+		t.Errorf("mouse off with a file that does not mention it: MouseMode %v", e.m.View().MouseMode)
+	}
+}
+
 // Spec "Images mode remembered".
 func TestImagesModeRemembered(t *testing.T) {
 	path := stateFile(t)

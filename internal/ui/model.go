@@ -465,9 +465,9 @@ func (m *Model) updateTop(msg tea.Msg) tea.Cmd {
 }
 
 // handleKey routes a key press: Ctrl+C first, then the open overlay, then
-// the top view's focused input, then the global keys (`m` toggles the mouse
-// in every view) (including the
-// resource-switching keys), then the top view.
+// the top view's focused input, then the global keys (including the
+// resource-switching keys, and `m`, which toggles the mouse in every view),
+// then the top view.
 func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	g := keys.Global
 	if key.Matches(msg, g.ForceQuit) {
