@@ -121,6 +121,18 @@ func TestPrefsFromSettings(t *testing.T) {
 			back: settings.Settings{Stats: true, Sort: settings.SortCPU, ContainersAll: true, ImagesAll: true, HideDetail: true},
 		},
 		{
+			name: "mouse off",
+			in:   settings.Settings{Sort: settings.SortName, NoMouse: true},
+			want: Prefs{NoMouse: true},
+			back: settings.Settings{Sort: settings.SortName, NoMouse: true},
+		},
+		{
+			name: "every field, pane hidden, mouse off",
+			in:   settings.Settings{Stats: true, Sort: settings.SortMEM, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true},
+			want: Prefs{Stats: true, Sort: sortMem, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true},
+			back: settings.Settings{Stats: true, Sort: settings.SortMEM, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true},
+		},
+		{
 			name: "stats on, name order",
 			in:   settings.Settings{Stats: true, Sort: settings.SortName},
 			want: Prefs{Stats: true},

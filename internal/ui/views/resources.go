@@ -34,6 +34,9 @@ type Prefs struct {
 	// HideDetail turns the root's detail pane off (`v`). It is inverted so
 	// the zero value, like every other field's, is the default: pane shown.
 	HideDetail bool
+	// NoMouse turns the root's mouse reporting off (`m`). It is inverted so
+	// the zero value is the default: mouse on.
+	NoMouse bool
 
 	// saver writes the remembered settings; nil never saves.
 	saver *settings.Saver
@@ -49,6 +52,7 @@ func prefsFrom(s settings.Settings, saver *settings.Saver) *Prefs {
 		ContainersAll: s.ContainersAll,
 		ImagesAll:     s.ImagesAll,
 		HideDetail:    s.HideDetail,
+		NoMouse:       s.NoMouse,
 		saver:         saver,
 	}
 	if p.Sort != sortName {
@@ -65,6 +69,7 @@ func (p *Prefs) toSettings() settings.Settings {
 		ContainersAll: p.ContainersAll,
 		ImagesAll:     p.ImagesAll,
 		HideDetail:    p.HideDetail,
+		NoMouse:       p.NoMouse,
 	}
 }
 

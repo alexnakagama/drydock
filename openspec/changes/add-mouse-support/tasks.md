@@ -2,8 +2,8 @@
 
 ## 1. Remembered setting
 
-- [ ] 1.1 Add `NoMouse bool` to `prefs.Settings` (zero value = on; `Defaults()` unchanged) and an `input` group with a positive `mouse` field to `fileFormat`/`encode`/`decode`. `encode` writes `!NoMouse`, `decode` sets `NoMouse` only from a present boolean field, and the format version stays 1. Update the exact-JSON expectations in `prefs/save_test.go` for the new group. Verify with new `load_test.go`/`save_test.go` cases: round-trip both ways, a missing `input` group reads as on, `"mouse": "no"` reads as on, `"mouse": false` reads as off, and a file with only `layout.detail: false` keeps the pane hidden with the mouse on. Run `go test ./internal/prefs/...`.
-- [ ] 1.2 Add `NoMouse` to `views.Prefs` (`prefsFrom`, `toSettings`) and extend `resources_test.go` with a `NoMouse: true` round-trip. Verify `go test ./internal/prefs/... ./internal/ui/views/...` passes with the existing literals unchanged.
+- [x] 1.1 Add `NoMouse bool` to `prefs.Settings` (zero value = on; `Defaults()` unchanged) and an `input` group with a positive `mouse` field to `fileFormat`/`encode`/`decode`. `encode` writes `!NoMouse`, `decode` sets `NoMouse` only from a present boolean field, and the format version stays 1. Update the exact-JSON expectations in `prefs/save_test.go` for the new group. Verify with new `load_test.go`/`save_test.go` cases: round-trip both ways, a missing `input` group reads as on, `"mouse": "no"` reads as on, `"mouse": false` reads as off, and a file with only `layout.detail: false` keeps the pane hidden with the mouse on. Run `go test ./internal/prefs/...`.
+- [x] 1.2 Add `NoMouse` to `views.Prefs` (`prefsFrom`, `toSettings`) and extend `resources_test.go` with a `NoMouse: true` round-trip. Verify `go test ./internal/prefs/... ./internal/ui/views/...` passes with the existing literals unchanged.
 
 ## 2. Key binding
 

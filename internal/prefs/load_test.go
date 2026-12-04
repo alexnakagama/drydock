@@ -107,6 +107,86 @@ func TestLoadDecoding(t *testing.T) {
 			want: Settings{Sort: SortName, HideDetail: true},
 		},
 		{
+			name: "mouse on",
+			data: `{"version":1,"input":{"mouse":true}}`,
+			want: Defaults(),
+		},
+		{
+			name: "mouse off",
+			data: `{"version":1,"input":{"mouse":false}}`,
+			want: Settings{Sort: SortName, NoMouse: true},
+		},
+		{
+			name: "missing input group reads as mouse on",
+			data: `{"version":1,"containers":{"stats":true},"layout":{"detail":true}}`,
+			want: Settings{Stats: true, Sort: SortName},
+		},
+		{
+			name: "empty input group reads as mouse on",
+			data: `{"version":1,"input":{}}`,
+			want: Defaults(),
+		},
+		{
+			name: "mouse \"no\" reads as on",
+			data: `{"version":1,"input":{"mouse":"no"}}`,
+			want: Defaults(),
+		},
+		{
+			name: "mouse \"false\" string reads as on",
+			data: `{"version":1,"input":{"mouse":"false"}}`,
+			want: Defaults(),
+		},
+		{
+			name: "mouse 0 reads as on",
+			data: `{"version":1,"input":{"mouse":0}}`,
+			want: Defaults(),
+		},
+		{
+			name: "mouse null reads as on",
+			data: `{"version":1,"input":{"mouse":null}}`,
+			want: Defaults(),
+		},
+		{
+			name: "input group of the wrong type",
+			data: `{"version":1,"containers":{"stats":true},"input":false}`,
+			want: Settings{Stats: true, Sort: SortName},
+		},
+		{
+			name: "input group null",
+			data: `{"version":1,"input":null}`,
+			want: Defaults(),
+		},
+		{
+			name: "bad mouse does not discard siblings",
+			data: `{"version":1,"containers":{"stats":true,"sort":"cpu","all":true},"images":{"all":true},"layout":{"detail":false},"input":{"mouse":"no"}}`,
+			want: Settings{Stats: true, Sort: SortCPU, ContainersAll: true, ImagesAll: true, HideDetail: true},
+		},
+		{
+			name: "unknown input keys ignored",
+			data: `{"version":1,"input":{"mouse":false,"keyboard":"dvorak"}}`,
+			want: Settings{Sort: SortName, NoMouse: true},
+		},
+		{
+			name: "every field, pane hidden, mouse off",
+			data: `{"version":1,"containers":{"stats":true,"sort":"mem","all":true},"images":{"all":true},"layout":{"detail":false},"input":{"mouse":false}}`,
+			want: Settings{Stats: true, Sort: SortMEM, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true},
+		},
+		{
+			name: "pane hidden, mouse on: the two settings are independent",
+			data: `{"version":1,"layout":{"detail":false},"input":{"mouse":true}}`,
+			want: Settings{Sort: SortName, HideDetail: true},
+		},
+		{
+			name: "pane shown, mouse off: the two settings are independent",
+			data: `{"version":1,"layout":{"detail":true},"input":{"mouse":false}}`,
+			want: Settings{Sort: SortName, NoMouse: true},
+		},
+		{
+			name: "file from before mouse support: pane hidden keeps the mouse on",
+			data: `{"version":1,"containers":{"stats":false,"sort":"name","all":false},"images":{"all":false},"layout":{"detail":false}}`,
+			want: Settings{Sort: SortName, HideDetail: true},
+		},
+		{
 			name: "file from an earlier version: only containers and images",
 			data: `{"version":1,"containers":{"stats":true,"sort":"mem","all":true},"images":{"all":true}}`,
 			want: Settings{Stats: true, Sort: SortMEM, ContainersAll: true, ImagesAll: true},

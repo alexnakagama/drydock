@@ -41,6 +41,9 @@ func TestWriteFileRoundTrip(t *testing.T) {
 		{Sort: SortName, ContainersAll: true, ImagesAll: true},
 		{Sort: SortName, HideDetail: true},
 		{Stats: true, Sort: SortMEM, ContainersAll: true, ImagesAll: true, HideDetail: true},
+		{Sort: SortName, NoMouse: true},
+		{Sort: SortName, HideDetail: true, NoMouse: true},
+		{Stats: true, Sort: SortCPU, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true},
 	} {
 		path := filepath.Join(t.TempDir(), "drydock", "state.json")
 		if err := writeFile(path, want); err != nil {
@@ -75,6 +78,9 @@ func TestWriteFileFormat(t *testing.T) {
   },
   "layout": {
     "detail": true
+  },
+  "input": {
+    "mouse": true
   }
 }
 `
@@ -100,6 +106,36 @@ func TestWriteFileDetailHidden(t *testing.T) {
 	}
 	if f.Version != formatVersion || f.Layout.Detail {
 		t.Errorf("written version %d, layout.detail %v; want %d, false", f.Version, f.Layout.Detail, formatVersion)
+	}
+}
+
+// The mouse setting is written as the positive "input.mouse", in the same
+// format version, and does not touch the pane setting.
+func TestWriteFileMouseOff(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := writeFile(path, Settings{Sort: SortName, NoMouse: true}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f fileFormat
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Version != formatVersion || f.Input.Mouse || !f.Layout.Detail {
+		t.Errorf("written version %d, input.mouse %v, layout.detail %v; want %d, false, true",
+			f.Version, f.Input.Mouse, f.Layout.Detail, formatVersion)
+	}
+	want := `  "input": {
+    "mouse": false
+  }
+}
+`
+	if !strings.HasSuffix(string(data), want) {
+		t.Errorf("file =\n%s\nwant it to end with\n%s", data, want)
 	}
 }
 
