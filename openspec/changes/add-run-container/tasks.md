@@ -21,7 +21,7 @@
 
 ## 5. Containers drill-down selection
 
-- [ ] 5.1 Add the `WithPendingSelect(id)` containers option (design §7). The pending ID is cleared by any input that changes the selected key: key presses, `Wheel`, `ClickLine` and `Seek`. Verify with `containers_test.go` cases:
+- [x] 5.1 Add the `WithPendingSelect(id)` containers option (design §7). The pending ID is cleared by any input that changes the selected key: key presses, `Wheel`, `ClickLine` and `Seek`. Verify with `containers_test.go` cases:
   - a view built with a pending ID that is not yet in the snapshot selects it on the first `SnapshotMsg` that lists it;
   - a selection key, a `Wheel(1)` or a `ClickLine` on another row before that each clear the pending ID, so the later snapshot does not move the selection;
   - a snapshot that adds unrelated rows keeps the pending ID;

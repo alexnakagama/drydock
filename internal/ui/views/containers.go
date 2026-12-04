@@ -152,6 +152,7 @@ type ContainersOption func(*containersOptions)
 
 type containersOptions struct {
 	compose composeMode
+	pending string
 }
 
 // WithServiceColumn makes the view's Compose column show each container's
@@ -159,6 +160,15 @@ type containersOptions struct {
 // drill-down listing the containers of one project.
 func WithServiceColumn() ContainersOption {
 	return func(o *containersOptions) { o.compose = composeService }
+}
+
+// WithPendingSelect makes the view select the container with the given ID
+// as soon as a snapshot lists it, for a drill-down opened right after that
+// container was created. Any input that moves the selection (a key press,
+// the wheel, a click or the scrollbar) cancels it, so the user's choice
+// always wins; an ID that never appears changes nothing.
+func WithPendingSelect(id string) ContainersOption {
+	return func(o *containersOptions) { o.pending = id }
 }
 
 // noStats is a stats cell's text when there is no value to show.
@@ -199,6 +209,9 @@ type containersView struct {
 	// running-only mode with no stopped container hidden).
 	emptyText string
 	all       bool
+	// pending is the ID of a container to select once it is listed (see
+	// WithPendingSelect); empty when there is none.
+	pending string
 
 	table components.Table
 	// list holds the listed containers in display order, and shown maps
@@ -294,6 +307,7 @@ func newContainersView(st *store.Store, snap store.Snapshot, prefs *Prefs, crumb
 		prefs:       prefs,
 		statsCols:   prefs.Stats,
 		compose:     o.compose,
+		pending:     o.pending,
 		composeCols: composeCols,
 		conn:        st.State(),
 		exec:        env,
@@ -392,14 +406,23 @@ func (v *containersView) Window() (first, shown, listed int) {
 
 // Wheel moves the selection one row per vertical wheel step (ui.Wheeler).
 // A list does not scroll sideways, so dx is ignored.
-func (v *containersView) Wheel(dy, _ int) { wheelTable(&v.table, dy) }
+func (v *containersView) Wheel(dy, _ int) {
+	defer v.cancelPendingIfMoved(v.selectedKey())
+	wheelTable(&v.table, dy)
+}
 
 // ClickLine selects the row drawn on line y and reports whether the
 // selection changed (ui.LineClicker).
-func (v *containersView) ClickLine(y int) bool { return clickTableLine(&v.table, y) }
+func (v *containersView) ClickLine(y int) bool {
+	defer v.cancelPendingIfMoved(v.selectedKey())
+	return clickTableLine(&v.table, y)
+}
 
 // Seek selects the row at fraction f of the listed rows (ui.Seeker).
-func (v *containersView) Seek(f float64) { seekTable(&v.table, f) }
+func (v *containersView) Seek(f float64) {
+	defer v.cancelPendingIfMoved(v.selectedKey())
+	seekTable(&v.table, f)
+}
 
 // Marks reports how many containers are marked and how many of those are
 // not listed (ui.Marker).
@@ -469,6 +492,8 @@ func (v *containersView) Update(msg tea.Msg) tea.Cmd {
 		}
 		return v.shellDone(msg)
 	case tea.PasteMsg:
+		// Pasting into the filter can refilter, and so move the selection.
+		defer v.cancelPendingIfMoved(v.selectedKey())
 		_, cmd := v.table.Update(msg)
 		return cmd
 	case tea.BackgroundColorMsg:
@@ -488,6 +513,7 @@ func (v *containersView) Update(msg tea.Msg) tea.Cmd {
 }
 
 func (v *containersView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
+	defer v.cancelPendingIfMoved(v.selectedKey())
 	if ok, cmd := v.table.Update(msg); ok {
 		return cmd
 	}
@@ -777,6 +803,21 @@ func (v *containersView) confirmBulkDelete(marked []components.Row) tea.Cmd {
 			})))
 }
 
+// selectedKey returns the key of the selected row, or "" with none.
+func (v *containersView) selectedKey() string {
+	r, _ := v.table.Selected()
+	return r.Key
+}
+
+// cancelPendingIfMoved drops the pending selection when the selected row is
+// no longer the one with key before: the user moved it. A refresh keeps the
+// selection on the same key, so it never counts.
+func (v *containersView) cancelPendingIfMoved(before string) {
+	if v.pending != "" && v.selectedKey() != before {
+		v.pending = ""
+	}
+}
+
 // selected returns the selected container as of the current snapshot.
 func (v *containersView) selected() (container.Summary, bool) {
 	r, ok := v.table.Selected()
@@ -996,6 +1037,13 @@ func (v *containersView) refresh() {
 		v.table.SetEmptyText(v.emptyText)
 	}
 	v.setRows()
+	// Not while the filter is being typed: the selection must not jump
+	// under the user's cursor.
+	if v.pending != "" && !v.table.InputFocused() {
+		if _, ok := v.shown[v.pending]; ok && v.table.Select(v.pending) {
+			v.pending = ""
+		}
+	}
 }
 
 // setRows sorts the list in the effective order (see effectiveSort) and
