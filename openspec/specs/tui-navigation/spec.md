@@ -206,11 +206,19 @@ The application SHALL exit cleanly and restore the terminal when the user presse
 - **THEN** the application exits with status 0 and the terminal is restored
 
 ### Requirement: Text input takes precedence over global keys
-While a text input is focused (command bar, prompt, list filter, or log search), the application SHALL treat every printable key, including `q`, `:`, and `?`, as text for that input rather than as a global command.
+While a text input is focused (command bar, prompt, list filter, or log search), or while the run form is the top view, the application SHALL treat every printable key, including `q`, `:`, and `?`, as text for that input or as a key of that form, rather than as a global command. For every requirement that refers to a text input being focused (including tab and digit switching, the `m` and `v` keys, the footer's input group and the mouse's focus rules), the run form being the top view SHALL count as a focused text input, whichever of its fields is focused.
 
 #### Scenario: Typing global keys into a filter
 - **WHEN** the user presses `/` in the images view and types `quay?`
 - **THEN** the filter text is `quay?`, the application does not quit, and the help overlay does not open
+
+#### Scenario: Typing global keys into the run form
+- **WHEN** the run form is open with NAME focused and the user types `q:?2`
+- **THEN** NAME reads `q:?2`, the application does not quit, neither the command bar nor the help overlay opens, and the view does not switch to images
+
+#### Scenario: Global keys on a run form toggle field
+- **WHEN** the run form is open with REMOVE focused and the user presses `m`, then `2`
+- **THEN** the mouse setting is unchanged, the view does not switch to images, and REMOVE is unchanged
 
 ### Requirement: Resource tab strip
 The application SHALL show a tab strip listing `containers`, `images`, `volumes`, `projects` and `networks` in that order, each with its 1-based number and its count, highlighting the resource the current view stack belongs to. The count SHALL follow the name in parentheses, so it cannot be mistaken for the number. Container, image, volume and network counts are engine totals independent of a view's mode toggle: every container, running or stopped, and every image object including dangling ones. The projects count is the number of Compose projects drydock derives from the containers' labels. The projects tab SHALL be shown even when that count is 0. Counts SHALL be omitted until the first engine data has loaded. While no frame is drawn, the top view's position SHALL be shown at the right of the tab strip; while the frame is drawn, it is shown in the frame's top edge instead and the tab strip SHALL use the full width.
