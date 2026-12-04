@@ -1,6 +1,7 @@
 package views
 
 import (
+	tea "charm.land/bubbletea/v2"
 	"errors"
 	"net/netip"
 	"slices"
@@ -652,4 +653,126 @@ func (e *env) openConfirm() {
 	e.t.Helper()
 	e.press("d")
 	e.until("confirmation dialog", func() bool { return strings.Contains(e.screen(), "⚠ confirm") })
+}
+
+// pendingEnv returns an environment with three nginx containers a, b and c
+// listed, and a drill-down on them built with WithPendingSelect(pending).
+func pendingEnv(t *testing.T, pending string) (*env, *dockerfake.Service, *containersView) {
+	t.Helper()
+	f := dockerfake.New()
+	f.AddContainer(ctr(cid(0), "a", "nginx:1.27", container.StateRunning, "Up 1 minute"))
+	f.AddContainer(ctr(cid(1), "b", "nginx:1.27", container.StateRunning, "Up 1 minute"))
+	f.AddContainer(ctr(cid(2), "c", "nginx:1.27", container.StateRunning, "Up 1 minute"))
+	e := newEnv(t, f, 100, 12)
+	nginxID := "sha256:" + strings.Repeat("n", 64)
+	v := NewFilteredContainers(e.st, e.root().snap, e.prefs, []string{"nginx:1.27", "containers"}, "none",
+		func(c container.Summary) bool { return c.ImageID == nginxID }, WithPendingSelect(pending)).(*containersView)
+	e.push(v)
+	return e, f, v
+}
+
+func selectedName(t *testing.T, v *containersView) string {
+	t.Helper()
+	c, ok := v.selected()
+	if !ok {
+		t.Fatal("no row selected")
+	}
+	return store.ContainerName(c)
+}
+
+func TestPendingSelectChoosesContainerOnceListed(t *testing.T) {
+	e, f, v := pendingEnv(t, cid(5))
+	if got := selectedName(t, v); got != "a" {
+		t.Fatalf("selected %q before the container exists, want a", got)
+	}
+	f.AddContainer(ctr(cid(4), "unrelated", "nginx:1.27", container.StateRunning, "Up 1 second"))
+	e.until("unrelated listed", func() bool { return e.rowOf("unrelated") != "" })
+	if got := selectedName(t, v); got != "a" || v.pending != cid(5) {
+		t.Fatalf("selected %q, pending %q after an unrelated row; want a and the pending ID kept", got, v.pending)
+	}
+	f.AddContainer(ctr(cid(5), "new", "nginx:1.27", container.StateRunning, "Up 1 second"))
+	e.until("new selected", func() bool { return selectedName(t, v) == "new" })
+	if v.pending != "" {
+		t.Errorf("pending %q after it was selected, want cleared", v.pending)
+	}
+	// Once consumed it does not pull the selection back.
+	e.press("up")
+	want := selectedName(t, v)
+	f.AddContainer(ctr(cid(6), "later", "nginx:1.27", container.StateRunning, "Up 1 second"))
+	e.until("later listed", func() bool { return e.rowOf("later") != "" })
+	if got := selectedName(t, v); got != want {
+		t.Errorf("selected %q after a later snapshot, want %q", got, want)
+	}
+}
+
+func TestPendingSelectAlreadyListed(t *testing.T) {
+	_, _, v := pendingEnv(t, cid(2))
+	if got := selectedName(t, v); got != "c" || v.pending != "" {
+		t.Errorf("selected %q, pending %q; want c selected at once and pending cleared", got, v.pending)
+	}
+}
+
+func TestPendingSelectClearedByUserInput(t *testing.T) {
+	moves := map[string]func(t *testing.T, e *env, v *containersView){
+		"key":   func(_ *testing.T, e *env, _ *containersView) { e.press("down") },
+		"wheel": func(_ *testing.T, _ *env, v *containersView) { v.Wheel(1, 0) },
+		"click": func(t *testing.T, _ *env, v *containersView) {
+			if !v.ClickLine(3) {
+				t.Fatal("click did not change the selection")
+			}
+		},
+		"seek": func(_ *testing.T, _ *env, v *containersView) { v.Seek(1) },
+		"paste": func(_ *testing.T, e *env, _ *containersView) {
+			e.press("/")
+			e.deliver(tea.PasteMsg{Content: "b"})
+		},
+	}
+	for name, move := range moves {
+		t.Run(name, func(t *testing.T) {
+			e, f, v := pendingEnv(t, cid(5))
+			move(t, e, v)
+			if v.pending != "" {
+				t.Fatalf("pending %q after %s, want cleared", v.pending, name)
+			}
+			chosen := selectedName(t, v)
+			f.AddContainer(ctr(cid(5), "new", "nginx:1.27", container.StateRunning, "Up 1 second"))
+			e.until("new listed", func() bool { return v.shown[cid(5)].ID != "" })
+			if got := selectedName(t, v); got != chosen {
+				t.Errorf("selected %q after the snapshot, want %q kept", got, chosen)
+			}
+		})
+	}
+}
+
+func TestPendingSelectKeptByKeyThatDoesNotMove(t *testing.T) {
+	e, f, v := pendingEnv(t, cid(5))
+	// At the first row, up leaves the selection where it was.
+	e.press("up")
+	if v.pending != cid(5) {
+		t.Fatalf("pending %q after a key that moved nothing, want kept", v.pending)
+	}
+	f.AddContainer(ctr(cid(5), "new", "nginx:1.27", container.StateRunning, "Up 1 second"))
+	e.until("new selected", func() bool { return selectedName(t, v) == "new" })
+}
+
+func TestPendingSelectWaitsWhileFilterIsFocused(t *testing.T) {
+	e, f, v := pendingEnv(t, cid(5))
+	e.press("/")
+	f.AddContainer(ctr(cid(5), "new", "nginx:1.27", container.StateRunning, "Up 1 second"))
+	e.until("new listed", func() bool { return v.shown[cid(5)].ID != "" })
+	if got := selectedName(t, v); got != "a" {
+		t.Errorf("selected %q while typing a filter, want a kept", got)
+	}
+	e.press("esc")
+	f.AddContainer(ctr(cid(6), "other", "nginx:1.27", container.StateRunning, "Up 1 second"))
+	e.until("new selected after the filter closed", func() bool { return selectedName(t, v) == "new" })
+}
+
+func TestPendingSelectNeverAppearing(t *testing.T) {
+	e, f, v := pendingEnv(t, cid(9))
+	f.AddContainer(ctr(cid(4), "x", "nginx:1.27", container.StateRunning, "Up 1 second"))
+	e.until("x listed", func() bool { return e.rowOf("x") != "" })
+	if got := selectedName(t, v); got != "a" {
+		t.Errorf("selected %q, want a: a pending ID that never appears must not change the selection", got)
+	}
 }

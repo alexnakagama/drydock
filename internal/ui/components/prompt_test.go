@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"charm.land/bubbles/v2/textinput"
 	"charm.land/lipgloss/v2"
 	"github.com/charmbracelet/x/ansi"
 )
@@ -163,5 +164,18 @@ func TestConfirmContainsUntrustedText(t *testing.T) {
 				t.Errorf("dark=%v: content line %q does not reset its styles before the side", dark, l)
 			}
 		}
+	}
+}
+
+func TestFitInputKeepsCursorVisible(t *testing.T) {
+	in := textinput.New()
+	in.SetValue("abcdefghijklmnopqrstuvwxyz")
+	in.CursorEnd()
+	FitInput(&in, 10)
+	if got := in.Position(); got != 26 {
+		t.Fatalf("cursor moved to %d, want 26", got)
+	}
+	if v := ansi.Strip(in.View()); !strings.Contains(v, "z") {
+		t.Errorf("the end of the text is not shown: %q", v)
 	}
 }

@@ -14,6 +14,7 @@
 package dockerfake
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/binary"
@@ -25,6 +26,7 @@ import (
 	"iter"
 	"maps"
 	"net/netip"
+	"path"
 	"slices"
 	"strings"
 	"sync"
@@ -54,6 +56,7 @@ const (
 	MethodPing               Method = "Ping"
 	MethodContainerList      Method = "ContainerList"
 	MethodContainerInspect   Method = "ContainerInspect"
+	MethodContainerCreate    Method = "ContainerCreate"
 	MethodContainerStart     Method = "ContainerStart"
 	MethodContainerStop      Method = "ContainerStop"
 	MethodContainerRestart   Method = "ContainerRestart"
@@ -170,6 +173,7 @@ type Service struct {
 
 	containers []container.Summary // insertion order
 	tty        map[string]bool
+	created    map[string]docker.ContainerCreateOptions // options of containers made by ContainerCreate, by ID
 	images     []image.Summary
 	volumes    []volume.Volume
 	networks   []network.Network // insertion order
@@ -209,6 +213,7 @@ func New() *Service {
 		engineVersion: clientAPIVersion,
 		connected:     true,
 		tty:           map[string]bool{},
+		created:       map[string]docker.ContainerCreateOptions{},
 		logs:          map[string]*logBuffer{},
 		shells:        map[string]map[string]bool{},
 		execs:         map[string]*execState{},
@@ -416,6 +421,7 @@ func (s *Service) RemoveContainer(id string) bool {
 	}
 	c := s.containers[i]
 	s.containers = slices.Delete(s.containers, i, i+1)
+	delete(s.created, id)
 	s.endLogsLocked(id)
 	s.endStatsLocked(id)
 	s.emitLocked(containerEvent(events.ActionDestroy, c))
@@ -856,6 +862,17 @@ func (s *Service) ContainerInspect(ctx context.Context, id string) (docker.Conta
 		},
 		Mounts: slices.Clone(c.Mounts),
 	}
+	if opts, ok := s.created[c.ID]; ok {
+		resp.Config.Env = slices.Clone(opts.Env)
+		resp.Config.ExposedPorts = maps.Clone(opts.ExposedPorts)
+		resp.HostConfig = &container.HostConfig{
+			NetworkMode:   container.NetworkMode(c.HostConfig.NetworkMode),
+			PortBindings:  clonePortMap(opts.PortBindings),
+			Binds:         slices.Clone(opts.Binds),
+			RestartPolicy: container.RestartPolicy{Name: cmp.Or(opts.Restart, container.RestartPolicyDisabled)},
+			AutoRemove:    opts.AutoRemove,
+		}
+	}
 	// Like the engine, State.Health is reported only for a container with
 	// a healthcheck.
 	if c.Health != nil && c.Health.Status != container.NoHealthcheck && c.Health.Status != "" {
@@ -868,11 +885,162 @@ func (s *Service) ContainerInspect(ctx context.Context, id string) (docker.Conta
 	return docker.ContainerInspectResult{Container: resp, Raw: raw}, nil
 }
 
+// ContainerCreate implements docker.Service. Like the engine, it checks
+// opts.Name and opts.Image, refuses an image that is not local (not found)
+// and a name already in use (conflict), creates each named volume of
+// opts.Binds that does not exist yet (emitting its "create" event), and
+// adds the container in the created state, attached to the default bridge
+// network if that exists, with a "create" event. The container's Image is
+// opts.Image as given and its ImageID the resolved image's ID. An empty
+// name gets a generated one. ContainerInspect reports opts in Config and
+// HostConfig. The restart policy has no other effect. AutoRemove does: like
+// the engine, the fake removes such a container (with its anonymous
+// volumes) when ContainerStop stops it, and when its start fails with an
+// injected error, so that a cleanup afterwards finds it gone.
+//
+// To fail the start that follows, use FailNext(MethodContainerStart, err):
+// the container's ID is not known before ContainerCreate returns.
+func (s *Service) ContainerCreate(ctx context.Context, opts docker.ContainerCreateOptions) (string, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	opts = cloneCreateOptions(opts)
+	if err := s.beginLocked(ctx, MethodContainerCreate, opts); err != nil {
+		return "", err
+	}
+	if opts.Name != "" {
+		if err := docker.ValidateContainerName(opts.Name); err != nil {
+			return "", err
+		}
+	}
+	if err := docker.ValidateImageRef(opts.Image); err != nil {
+		return "", err
+	}
+	i, _, _, err := s.resolveImageLocked(opts.Image)
+	if err != nil {
+		return "", err
+	}
+	imageID := s.images[i].ID
+	mounts, newVolumes, err := s.bindMountsLocked(opts.Binds)
+	if err != nil {
+		return "", err
+	}
+	if opts.Name != "" {
+		if other := s.containerByNameLocked(opts.Name); other != nil {
+			return "", cerrdefs.ErrConflict.WithMessage(fmt.Sprintf(
+				"Conflict. The container name \"/%s\" is already in use by container %q. "+
+					"You have to remove (or rename) that container to be able to reuse that name.",
+				opts.Name, other.ID))
+		}
+	}
+
+	id := s.newIDLocked()
+	name := opts.Name
+	if name == "" {
+		name = s.generateNameLocked()
+	}
+	for _, v := range newVolumes {
+		s.volumes = append(s.volumes, s.completeVolume(volume.Volume{Name: v}))
+		s.emitLocked(volumeEvent(events.ActionCreate, v))
+	}
+	c := container.Summary{
+		ID:      id,
+		Names:   []string{"/" + name},
+		Image:   opts.Image,
+		ImageID: imageID,
+		Created: time.Now().Unix(),
+		State:   container.StateCreated,
+		Status:  "Created",
+		Mounts:  mounts,
+	}
+	c.HostConfig.NetworkMode = BridgeNetwork
+	if s.networkByNameLocked(BridgeNetwork) >= 0 {
+		// Like the engine, a container never started is listed with its
+		// endpoints but without network or endpoint IDs.
+		c.NetworkSettings = &container.NetworkSettingsSummary{
+			Networks: map[string]*network.EndpointSettings{BridgeNetwork: {}},
+		}
+	}
+	s.containers = append(s.containers, c)
+	s.created[id] = opts
+	s.emitLocked(containerEvent(events.ActionCreate, c))
+	return id, nil
+}
+
+// bindMountsLocked turns `docker run -v` bind strings into the container's
+// mount points, and returns the named volumes that do not exist yet (each
+// once, in order), which the caller creates. It fails with invalid argument,
+// as the engine does, on a malformed entry.
+func (s *Service) bindMountsLocked(binds []string) ([]container.MountPoint, []string, error) {
+	var (
+		mounts     []container.MountPoint
+		newVolumes []string
+	)
+	for _, b := range binds {
+		parts := strings.Split(b, ":")
+		if len(parts) != 2 && len(parts) != 3 {
+			return nil, nil, cerrdefs.ErrInvalidArgument.WithMessage(fmt.Sprintf("invalid volume specification: '%s'", b))
+		}
+		source, target, mode := parts[0], parts[1], ""
+		if len(parts) == 3 {
+			mode = parts[2]
+		}
+		if source == "" || !path.IsAbs(target) || (mode != "" && mode != "ro" && mode != "rw") {
+			return nil, nil, cerrdefs.ErrInvalidArgument.WithMessage(fmt.Sprintf("invalid volume specification: '%s'", b))
+		}
+		mp := container.MountPoint{Destination: target, Mode: mode, RW: mode != "ro"}
+		if path.IsAbs(source) {
+			mp.Type, mp.Source = mount.TypeBind, source
+		} else {
+			if err := docker.ValidateVolumeName(source); err != nil {
+				return nil, nil, err
+			}
+			mp.Type, mp.Name, mp.Driver = mount.TypeVolume, source, "local"
+			mp.Source = "/var/lib/docker/volumes/" + source + "/_data"
+			if s.volumeIndexLocked(source) < 0 && !slices.Contains(newVolumes, source) {
+				newVolumes = append(newVolumes, source)
+			}
+		}
+		mounts = append(mounts, mp)
+	}
+	return mounts, newVolumes, nil
+}
+
+// containerByNameLocked returns the container named name (without the
+// leading "/"), or nil.
+func (s *Service) containerByNameLocked(name string) *container.Summary {
+	for i := range s.containers {
+		if slices.Contains(s.containers[i].Names, "/"+name) {
+			return &s.containers[i]
+		}
+	}
+	return nil
+}
+
+// generateNameLocked returns a container name no container has, as the
+// engine generates one for a container created without a name.
+func (s *Service) generateNameLocked() string {
+	for n := len(s.containers) + 1; ; n++ {
+		name := fmt.Sprintf("fake_container_%d", n)
+		if s.containerByNameLocked(name) == nil {
+			return name
+		}
+	}
+}
+
 // ContainerStart implements docker.Service.
 func (s *Service) ContainerStart(ctx context.Context, id string) error {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	if err := s.beginLocked(ctx, MethodContainerStart, id); err != nil {
+		// An injected error stands for a start the engine attempted and
+		// refused (a cancelled context or a lost connection never reached
+		// it). Like the engine, a container created with AutoRemove is then
+		// removed.
+		if ctx.Err() == nil && s.connected {
+			if c, ferr := s.findContainerLocked(id); ferr == nil && s.created[c.ID].AutoRemove {
+				s.removeLocked(c, true)
+			}
+		}
 		return err
 	}
 	c, err := s.findContainerLocked(id)
@@ -909,6 +1077,9 @@ func (s *Service) ContainerStop(ctx context.Context, id string) error {
 		return nil // the engine answers 304 Not Modified
 	}
 	s.stopLocked(c)
+	if s.created[c.ID].AutoRemove {
+		s.removeLocked(c, true) // like the engine, once the container has exited
+	}
 	return nil
 }
 
@@ -1007,12 +1178,22 @@ func (s *Service) ContainerRemove(ctx context.Context, id string, opts docker.Co
 		}
 		s.stopLocked(c)
 	}
+	s.removeLocked(c, opts.RemoveVolumes)
+	return nil
+}
+
+// removeLocked removes the container c points to (which must not be
+// active), emits its "destroy" event and, with removeVolumes, removes the
+// anonymous volumes it used that no other container uses. c is invalid
+// afterwards.
+func (s *Service) removeLocked(c *container.Summary, removeVolumes bool) {
 	removed := *c
 	s.containers = slices.DeleteFunc(s.containers, func(x container.Summary) bool { return x.ID == removed.ID })
+	delete(s.created, removed.ID)
 	s.endLogsLocked(removed.ID)
 	s.endStatsLocked(removed.ID)
 	s.emitLocked(containerEvent(events.ActionDestroy, removed))
-	if opts.RemoveVolumes {
+	if removeVolumes {
 		for _, m := range removed.Mounts {
 			if m.Type != mount.TypeVolume || s.volumeInUseLocked(m.Name) {
 				continue
@@ -1025,7 +1206,6 @@ func (s *Service) ContainerRemove(ctx context.Context, id string, opts docker.Co
 			}
 		}
 	}
-	return nil
 }
 
 // ContainerLogs implements docker.Service. Tail counts whole log entries.
@@ -1115,7 +1295,7 @@ func (s *Service) ImageInspect(ctx context.Context, ref string) (docker.ImageIns
 	if err := docker.ValidateImageRef(ref); err != nil {
 		return docker.ImageInspectResult{}, err
 	}
-	i, _, err := s.resolveImageLocked(ref)
+	i, _, _, err := s.resolveImageLocked(ref)
 	if err != nil {
 		return docker.ImageInspectResult{}, err
 	}
@@ -1164,12 +1344,20 @@ func (s *Service) ImageRemove(ctx context.Context, ref string, opts docker.Image
 	if err := docker.ValidateImageRef(ref); err != nil {
 		return nil, err
 	}
-	i, tag, err := s.resolveImageLocked(ref)
+	i, tag, digest, err := s.resolveImageLocked(ref)
 	if err != nil {
 		return nil, err
 	}
 	img := &s.images[i]
 	users := s.imageUsersLocked(img.ID)
+
+	if digest != "" && hasOtherRefs(*img, digest) {
+		// Another reference keeps the image alive: only remove the digest,
+		// even if in use.
+		img.RepoDigests = slices.DeleteFunc(img.RepoDigests, func(d string) bool { return normalizeRef(d) == digest })
+		s.emitLocked(imageEvent(events.ActionUnTag, img.ID, digest))
+		return []image.DeleteResponse{{Untagged: digest}}, nil
+	}
 
 	if tag != "" && len(img.RepoTags) > 1 {
 		// Another tag keeps the image alive: only untag, even if in use.
@@ -1628,36 +1816,45 @@ func (s *Service) imageIndexLocked(id string) int {
 }
 
 // resolveImageLocked finds the image for ref the way the engine does: as a
-// tag first, then as an ID (with or without the "sha256:" prefix, or a
-// unique prefix of it). tag is the matched tag in familiar form, or "" when
-// ref matched an ID.
-func (s *Service) resolveImageLocked(ref string) (idx int, tag string, err error) {
+// tag or a digest reference ("repo@sha256:...") first, then as an ID (with
+// or without the "sha256:" prefix, or a unique prefix of it). tag is the
+// matched tag and digest the matched digest reference, in familiar form;
+// both are "" when ref matched an ID.
+func (s *Service) resolveImageLocked(ref string) (idx int, tag, digest string, err error) {
 	if !strings.HasPrefix(ref, "sha256:") {
 		if norm := normalizeRef(ref); norm != "" {
+			if strings.Contains(norm, "@") {
+				for i, img := range s.images {
+					if slices.ContainsFunc(img.RepoDigests, func(d string) bool { return normalizeRef(d) == norm }) {
+						return i, "", norm, nil
+					}
+				}
+				return -1, "", "", noSuchImage(ref)
+			}
 			for i, img := range s.images {
 				if slices.Contains(img.RepoTags, norm) {
-					return i, norm, nil
+					return i, norm, "", nil
 				}
 			}
 		}
 	}
 	bare := strings.TrimPrefix(ref, "sha256:")
 	if !isHex(bare) {
-		return -1, "", noSuchImage(ref)
+		return -1, "", "", noSuchImage(ref)
 	}
 	match := -1
 	for i, img := range s.images {
 		if strings.HasPrefix(strings.TrimPrefix(img.ID, "sha256:"), bare) {
 			if match >= 0 {
-				return -1, "", cerrdefs.ErrInvalidArgument.WithMessage(fmt.Sprintf("ambiguous image ID prefix: %s", ref))
+				return -1, "", "", cerrdefs.ErrInvalidArgument.WithMessage(fmt.Sprintf("ambiguous image ID prefix: %s", ref))
 			}
 			match = i
 		}
 	}
 	if match < 0 {
-		return -1, "", noSuchImage(ref)
+		return -1, "", "", noSuchImage(ref)
 	}
-	return match, "", nil
+	return match, "", "", nil
 }
 
 func (s *Service) imageUsersLocked(imageID string) int {
@@ -2339,6 +2536,20 @@ func primaryName(c container.Summary) string {
 	return shortID(c.ID)
 }
 
+// hasOtherRefs reports whether img has a tag, or a digest reference other
+// than digest (in familiar form).
+func hasOtherRefs(img image.Summary, digest string) bool {
+	for _, t := range img.RepoTags {
+		if t != "<none>:<none>" {
+			return true
+		}
+	}
+	return slices.ContainsFunc(img.RepoDigests, func(d string) bool {
+		n := normalizeRef(d)
+		return n != "" && n != digest
+	})
+}
+
 func firstTag(img image.Summary) string {
 	if len(img.RepoTags) > 0 {
 		return img.RepoTags[0]
@@ -2426,6 +2637,25 @@ func cloneContainer(c container.Summary) container.Summary {
 	}
 	c.HostConfig.Annotations = maps.Clone(c.HostConfig.Annotations)
 	return c
+}
+
+func cloneCreateOptions(o docker.ContainerCreateOptions) docker.ContainerCreateOptions {
+	o.Env = slices.Clone(o.Env)
+	o.ExposedPorts = maps.Clone(o.ExposedPorts)
+	o.PortBindings = clonePortMap(o.PortBindings)
+	o.Binds = slices.Clone(o.Binds)
+	return o
+}
+
+func clonePortMap(m network.PortMap) network.PortMap {
+	if m == nil {
+		return nil
+	}
+	out := make(network.PortMap, len(m))
+	for p, b := range m {
+		out[p] = slices.Clone(b)
+	}
+	return out
 }
 
 func cloneImage(img image.Summary) image.Summary {

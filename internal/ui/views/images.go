@@ -156,18 +156,18 @@ func (v *imagesView) Indicators() []string {
 // are marked, `d` counts the marked rows it would delete instead.
 func (v *imagesView) KeyHelp() []key.Binding {
 	km := keys.Images
-	ctrs, inspect, del := km.Containers, km.Inspect, km.Delete
+	ctrs, inspect, run, del := km.Containers, km.Inspect, km.Run, km.Delete
 	r, ok := v.selected()
 	switch {
 	case !ok:
-		disable(&ctrs, &inspect, &del)
+		disable(&ctrs, &inspect, &run, &del)
 	case v.snap.ImageUseCount(r.img.ID) == 0:
 		disable(&ctrs)
 	}
 	if marked := v.table.Marked(); len(marked) > 0 {
 		del = bulkDeleteHint(km.Delete, len(v.markedImages(marked)))
 	}
-	return []key.Binding{ctrs, inspect, km.Pull, del, keys.Table.Filter, km.ToggleAll, km.Prune}
+	return []key.Binding{ctrs, inspect, run, km.Pull, del, keys.Table.Filter, km.ToggleAll, km.Prune}
 }
 
 // Position reports the table's selection and row counts (ui.Positioner).
@@ -263,6 +263,8 @@ func (v *imagesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return v.confirmDelete(r)
 	case key.Matches(msg, km.Inspect):
 		return v.inspect(r)
+	case key.Matches(msg, km.Run):
+		return ui.Push(newRunView(v.st, v.snap, v.prefs, r))
 	}
 	return nil
 }
@@ -592,9 +594,15 @@ func (v *imagesView) inspect(r imageRow) tea.Cmd {
 // showContainers pushes a containers view listing the containers, running
 // or stopped, created from the selected image.
 func (v *imagesView) showContainers(r imageRow) tea.Cmd {
+	return ui.Push(imageContainers(v.st, v.snap, v.prefs, r))
+}
+
+// imageContainers returns the drill-down listing the containers, running or
+// stopped, created from the row's image.
+func imageContainers(st *store.Store, snap store.Snapshot, prefs *Prefs, r imageRow, opts ...ContainersOption) ui.View {
 	id, name := r.img.ID, r.name()
-	return ui.Push(NewFilteredContainers(v.st, v.snap, v.prefs, []string{name, "containers"},
-		"No containers use "+name+".", func(c container.Summary) bool { return c.ImageID == id }))
+	return NewFilteredContainers(st, snap, prefs, []string{name, "containers"},
+		"No containers use "+name+".", func(c container.Summary) bool { return c.ImageID == id }, opts...)
 }
 
 // confirmPrune previews the dangling images the engine's prune would

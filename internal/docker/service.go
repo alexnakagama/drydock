@@ -49,6 +49,16 @@ type Service interface {
 	ContainerList(ctx context.Context, opts ContainerListOptions) ([]container.Summary, error)
 	// ContainerInspect returns the decoded inspection data and the raw JSON.
 	ContainerInspect(ctx context.Context, id string) (ContainerInspectResult, error)
+	// ContainerCreate creates a container from opts.Image and returns its
+	// ID; it does not start it. Only the settings in opts are applied: the
+	// image's own command, entrypoint, working directory, user, healthcheck
+	// and other configuration apply unchanged. No TTY is allocated and no
+	// stream is attached, so the container runs detached once started.
+	// opts.Name (when not empty) and opts.Image are validated before any
+	// request; the engine refuses a name that is already in use with a
+	// conflict, and an image that is not local with not found. The engine's
+	// create warnings are deliberately dropped, as for every other action.
+	ContainerCreate(ctx context.Context, opts ContainerCreateOptions) (string, error)
 	ContainerStart(ctx context.Context, id string) error
 	// ContainerStop stops a container using the engine's default timeout.
 	ContainerStop(ctx context.Context, id string) error
@@ -144,6 +154,32 @@ type PingResult struct {
 type ContainerListOptions struct {
 	// All includes stopped containers.
 	All bool
+}
+
+// ContainerCreateOptions configures the creation of a container. Only these
+// settings are applied; everything else (command, entrypoint, working
+// directory, user, healthcheck) comes from the image.
+type ContainerCreateOptions struct {
+	// Name is the container's name, without the leading "/". Empty lets the
+	// engine generate one.
+	Name string
+	// Image is the image reference or ID the container is created from. It
+	// is recorded as the container's image.
+	Image string
+	// Env holds KEY=value entries.
+	Env []string
+	// ExposedPorts lists every container port that PortBindings publishes.
+	ExposedPorts network.PortSet
+	// PortBindings maps container ports to host bindings. A binding with an
+	// empty HostPort publishes on a host port the engine chooses.
+	PortBindings network.PortMap
+	// Binds holds bind mounts and named volumes in `docker run -v` syntax:
+	// "source:target" or "source:target:ro|rw".
+	Binds []string
+	// Restart is the restart policy. With on-failure, retries are unlimited.
+	Restart container.RestartPolicyMode
+	// AutoRemove removes the container when it exits.
+	AutoRemove bool
 }
 
 // ContainerRemoveOptions configures ContainerRemove.

@@ -9,4 +9,4 @@
 │  nginx:latest                    aaaaaaaaaaaa      187MB  2 weeks ago            2               │
 │  <none>:<none>                   dddddddddddd      300MB  2 days ago             0               │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯
-  i  inspect   p  pull   d  delete   /  filter   a  all/tagged       :  command   ?  more   q  quit 
+  i  inspect   r  run   p  pull   d  delete   /  filter              :  command   ?  more   q  quit 

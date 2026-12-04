@@ -45,14 +45,14 @@ func NewPrompt(title, placeholder string) (Prompt, tea.Cmd) {
 // before keys reach it, so call this when the prompt opens and whenever the
 // terminal is resized.
 func (p *Prompt) SetMaxWidth(maxWidth int) {
-	fitInput(&p.input, p.inputWidth(p.inner(maxWidth)))
+	FitInput(&p.input, p.inputWidth(p.inner(maxWidth)))
 }
 
-// fitInput sets in's width and scrolls its text so the cursor is visible
+// FitInput sets in's width and scrolls its text so the cursor is visible
 // within it. The input only adjusts its scroll window as the cursor moves,
 // so after a width change the window is rebuilt: from the start of the
 // text, then forward to the cursor.
-func fitInput(in *textinput.Model, width int) {
+func FitInput(in *textinput.Model, width int) {
 	in.SetWidth(width)
 	pos := in.Position()
 	in.CursorStart()
@@ -114,7 +114,7 @@ func (p Prompt) View(maxWidth int) string {
 	inner := p.inner(maxWidth)
 	if w := p.inputWidth(inner); w != p.input.Width() {
 		// Not sized for this width yet (see SetMaxWidth): size this copy.
-		fitInput(&p.input, w)
+		FitInput(&p.input, w)
 	}
 	// textinput pads a placeholder by rune count from its cell width, which
 	// leaves NUL bytes after a double-width placeholder; none may reach the

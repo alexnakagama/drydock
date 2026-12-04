@@ -679,3 +679,86 @@ func TestFrameScrollbarAbsent(t *testing.T) {
 		}
 	})
 }
+
+// The run form counts as a focused text input for the whole application:
+// global keys are text or no-ops while it is on top, the footer shows the
+// input group, and a successful run lands on the containers drill-down with
+// the new container selected.
+func TestRunFormThroughRoot(t *testing.T) {
+	f := imageSample()
+	e := newEnvPrefs(t, f, f, 100, 24, &Prefs{}, withMouse())
+	e.command("images")
+	e.selectImage("nginx:1.27")
+	mouseBefore := e.mouseOn()
+
+	e.press("r")
+	e.until("run form shown", func() bool { return e.location() == "drydock > images > nginx:1.27 > run" })
+	// Global keys are text in NAME.
+	e.typeText("q:?2")
+	if s := e.screen(); !strings.Contains(s, "NAME") || !strings.Contains(s, "q:?2") {
+		t.Errorf("NAME does not read q:?2:\n%s", s)
+	}
+	if got := e.location(); got != "drydock > images > nginx:1.27 > run" {
+		t.Errorf("location = %q after typing global keys", got)
+	}
+
+	// And are inert on REMOVE.
+	e.press("shift+tab") // wraps from NAME to REMOVE
+	if !strings.Contains(e.screen(), "space change") {
+		t.Fatalf("REMOVE is not focused:\n%s", e.screen())
+	}
+	removeLine := func() string {
+		for _, l := range e.lines() {
+			if strings.Contains(l, "REMOVE") {
+				return l
+			}
+		}
+		return ""
+	}
+	before := removeLine()
+	e.press("m", "1", "2", "3", "q")
+	if e.mouseOn() != mouseBefore {
+		t.Error("m changed the mouse setting")
+	}
+	if got := removeLine(); got != before {
+		t.Errorf("REMOVE line changed from %q to %q", before, got)
+	}
+	if got := e.location(); got != "drydock > images > nginx:1.27 > run" {
+		t.Errorf("location = %q after m and 2", got)
+	}
+
+	// The footer shows the input group only.
+	footer := e.footer()
+	for _, want := range []string{"enter", "esc"} {
+		if !strings.Contains(footer, want) {
+			t.Errorf("footer %q lacks %q", footer, want)
+		}
+	}
+	for _, bad := range []string{"next field", "  run", "pull", "containers"} {
+		if strings.Contains(footer, bad) {
+			t.Errorf("footer %q shows %q, want the input group only", footer, bad)
+		}
+	}
+	if strings.Contains(footer, "next field") {
+		t.Errorf("footer %q shows the form's own hints", footer)
+	}
+
+	// Fix NAME and submit.
+	e.press("tab") // back to NAME
+	for range len("q:?2") {
+		e.press("backspace")
+	}
+	e.typeText("fresh")
+	e.press("enter")
+	e.waitStatus("run nginx:1.27: started fresh")
+	e.until("drill-down", func() bool { return e.location() == "drydock > images > nginx:1.27 > containers" })
+	e.until("new container selected", func() bool { return strings.HasPrefix(e.rowOf("fresh"), "▌") })
+	calls := f.CallsTo(dockerfake.MethodContainerCreate)
+	if len(calls) != 1 {
+		t.Fatalf("ContainerCreate calls = %d, want 1", len(calls))
+	}
+	opts, ok := calls[0].Args[0].(docker.ContainerCreateOptions)
+	if !ok || opts.Name != "fresh" || opts.Image != "nginx:1.27" {
+		t.Errorf("create args %+v, want name fresh from nginx:1.27", calls[0].Args)
+	}
+}

@@ -249,9 +249,11 @@ type ImagesMap struct {
 	Containers key.Binding
 	Delete     key.Binding
 	Inspect    key.Binding
-	Pull       key.Binding
-	Prune      key.Binding
-	ToggleAll  key.Binding
+	// Run opens the run form for the selected image.
+	Run       key.Binding
+	Pull      key.Binding
+	Prune     key.Binding
+	ToggleAll key.Binding
 }
 
 // Images is the images-view keymap.
@@ -259,6 +261,7 @@ var Images = ImagesMap{
 	Containers: key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "containers")),
 	Delete:     key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
 	Inspect:    key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "inspect")),
+	Run:        key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "run")),
 	Pull:       key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "pull")),
 	Prune:      key.NewBinding(key.WithKeys("P"), key.WithHelp("P", "prune dangling")),
 	ToggleAll:  key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "all/tagged")),
@@ -266,7 +269,37 @@ var Images = ImagesMap{
 
 // Bindings returns the images-view bindings in display order.
 func (m ImagesMap) Bindings() []key.Binding {
-	return []key.Binding{m.Containers, m.Delete, m.Inspect, m.Pull, m.Prune, m.ToggleAll}
+	return []key.Binding{m.Containers, m.Delete, m.Inspect, m.Run, m.Pull, m.Prune, m.ToggleAll}
+}
+
+// RunFormMap holds the keys of the run form. The form keeps a text input
+// focused for as long as it is on top, so the root sends it every key and
+// none of these is shadowed by a global binding; that is why Next and Prev
+// may use tab and shift+tab, and CycleNext space, which are reserved
+// elsewhere. CycleNext and CyclePrev act only on the RESTART and REMOVE
+// fields: on a text field the text input takes space, left and right.
+type RunFormMap struct {
+	Submit    key.Binding
+	Next      key.Binding
+	Prev      key.Binding
+	Cancel    key.Binding
+	CycleNext key.Binding
+	CyclePrev key.Binding
+}
+
+// RunForm is the run-form keymap.
+var RunForm = RunFormMap{
+	Submit:    key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "run")),
+	Next:      key.NewBinding(key.WithKeys("tab", "down"), key.WithHelp("tab/↓", "next field")),
+	Prev:      key.NewBinding(key.WithKeys("shift+tab", "up"), key.WithHelp("shift+tab/↑", "previous field")),
+	Cancel:    key.NewBinding(key.WithKeys("esc"), key.WithHelp("esc", "cancel")),
+	CycleNext: key.NewBinding(key.WithKeys("space", "right"), key.WithHelp("space/→", "next value")),
+	CyclePrev: key.NewBinding(key.WithKeys("left"), key.WithHelp("←", "previous value")),
+}
+
+// Bindings returns the run-form bindings in display order.
+func (m RunFormMap) Bindings() []key.Binding {
+	return []key.Binding{m.Submit, m.Next, m.Prev, m.Cancel, m.CycleNext, m.CyclePrev}
 }
 
 // VolumesMap holds the volumes view's action keys.

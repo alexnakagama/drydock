@@ -210,6 +210,11 @@ type (
 		view   View
 		origin uint64
 	}
+	popMsg        struct{ origin uint64 }
+	replaceTopMsg struct {
+		view   View
+		origin uint64
+	}
 	confirmMsg struct {
 		title  string
 		body   []string
@@ -268,6 +273,16 @@ func tagMsg(origin uint64, msg tea.Msg) tea.Msg {
 			msg.origin = origin
 		}
 		return msg
+	case popMsg:
+		if msg.origin == 0 {
+			msg.origin = origin
+		}
+		return msg
+	case replaceTopMsg:
+		if msg.origin == 0 {
+			msg.origin = origin
+		}
+		return msg
 	case confirmMsg:
 		if msg.origin == 0 {
 			msg.origin = origin
@@ -295,6 +310,22 @@ func tagMsg(origin uint64, msg tea.Msg) tea.Msg {
 // instead.
 func Push(v View) tea.Cmd {
 	return func() tea.Msg { return pushMsg{view: v} }
+}
+
+// Pop returns a command that removes the top view and closes it. It does
+// nothing if the view that issued it is no longer the top view, if an
+// overlay is open, or if the top view is the root view.
+func Pop() tea.Cmd {
+	return func() tea.Msg { return popMsg{} }
+}
+
+// ReplaceTop returns a command that swaps the top view for v in one step:
+// the top view is closed and v takes its place, without the view underneath
+// being activated in between. If the view that issued it is no longer the
+// top view, if an overlay is open, or if the top view is the root view, v is
+// closed instead.
+func ReplaceTop(v View) tea.Cmd {
+	return func() tea.Msg { return replaceTopMsg{view: v} }
 }
 
 // Confirm returns a command that opens a confirmation dialog for a

@@ -58,6 +58,25 @@ func TestValidateContainerID(t *testing.T) {
 	}
 }
 
+func TestValidateContainerName(t *testing.T) {
+	t.Parallel()
+	valid := []string{"ab", "web", "my_app-1.2", "0x", "A.b-c_d", strings.Repeat("a", 255)}
+	invalid := []string{
+		"", "a", "/web", "../x", "a/b", "web?x=1", "web#x", "-web", "_web", ".hidden", "a b", "a\x00b", "ü",
+		"wéb", strings.Repeat("a", 256),
+	}
+	for _, s := range valid {
+		if err := ValidateContainerName(s); err != nil {
+			t.Errorf("ValidateContainerName(%q) = %v, want nil", s, err)
+		}
+	}
+	for _, s := range invalid {
+		if err := ValidateContainerName(s); !IsInvalidArgument(err) {
+			t.Errorf("ValidateContainerName(%q) = %v, want invalid argument", s, err)
+		}
+	}
+}
+
 func TestValidateNetworkID(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

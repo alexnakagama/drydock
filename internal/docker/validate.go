@@ -31,6 +31,26 @@ const maxObjectNameLen = 255
 // "/" the engine adds to names).
 func ValidateContainerID(id string) error { return validateObjectName("container ID", id) }
 
+// containerNamePattern is the engine's rule for a container name chosen by
+// the user. Unlike objectNamePattern, it needs at least two characters.
+var containerNamePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.-]+$`)
+
+// ValidateContainerName checks a name for a new container, without the
+// leading "/" the engine adds. It applies the engine's own rule: 2 to 255
+// characters, starting with a letter or digit and continuing with letters,
+// digits, "_", "." or "-". The empty name, which asks the engine to generate
+// one, is rejected here; callers that allow it check for it first.
+func ValidateContainerName(name string) error {
+	const kind = "container name"
+	if name == "" {
+		return cerrdefs.ErrInvalidArgument.WithMessage("empty " + kind)
+	}
+	if len(name) > maxObjectNameLen || !containerNamePattern.MatchString(name) {
+		return cerrdefs.ErrInvalidArgument.WithMessage(fmt.Sprintf("invalid %s %q", kind, name))
+	}
+	return nil
+}
+
 // ValidateVolumeName checks a volume name. The empty name, which asks the
 // engine to generate one, is accepted only by VolumeCreate and is rejected
 // here.

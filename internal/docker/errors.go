@@ -30,6 +30,23 @@ func IsConflict(err error) bool { return cerrdefs.IsConflict(err) }
 // example an identifier rejected by validation.
 func IsInvalidArgument(err error) bool { return cerrdefs.IsInvalidArgument(err) }
 
+// IsRemovedOrRemoving reports whether err, returned by ContainerRemove,
+// means that the container is already gone or that the engine is already
+// removing it. The engine removes a container created with AutoRemove by
+// itself when its start fails, so a caller cleaning up after such a start
+// can count both as success. The engine reports a removal in progress as a
+// conflict (older engines: a bad request) whose text is the only marker.
+func IsRemovedOrRemoving(err error) bool {
+	if err == nil {
+		return false
+	}
+	if IsNotFound(err) {
+		return true
+	}
+	msg := err.Error()
+	return strings.Contains(msg, "removal of container") && strings.Contains(msg, "already in progress")
+}
+
 // ConnectFailure classifies why the engine could not be reached.
 type ConnectFailure int
 

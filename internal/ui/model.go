@@ -287,8 +287,15 @@ func (m *Model) Close() {
 // Update implements tea.Model.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.quitting {
-		if p, ok := msg.(pushMsg); ok && p.view != nil {
-			p.view.Close() // never reaches the stack
+		switch p := msg.(type) {
+		case pushMsg:
+			if p.view != nil {
+				p.view.Close() // never reaches the stack
+			}
+		case replaceTopMsg:
+			if p.view != nil {
+				p.view.Close()
+			}
 		}
 		return m, nil
 	}
@@ -361,6 +368,20 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, nil
 		}
 		return m, m.push(msg.view)
+	case popMsg:
+		if !m.canChangeStack(msg.origin) {
+			return m, nil
+		}
+		return m, m.pop()
+	case replaceTopMsg:
+		if msg.view == nil {
+			return m, nil
+		}
+		if !m.canChangeStack(msg.origin) || len(m.stack) <= 1 {
+			msg.view.Close() // its view is gone, not in front, or the root
+			return m, nil
+		}
+		return m, m.replaceTop(msg.view)
 	case confirmMsg:
 		if !m.canOpenDialog(msg.origin) {
 			return m, nil
@@ -447,6 +468,13 @@ func (m *Model) fromTop(origin uint64) bool {
 // must come from the top view, and no other overlay may be open, so a
 // dialog never replaces one the user is looking at or typing in.
 func (m *Model) canOpenDialog(origin uint64) bool {
+	return m.overlay == overlayNone && m.fromTop(origin)
+}
+
+// canChangeStack reports whether a request to pop or replace the top view
+// made by origin may act: it comes from the top view and no overlay is open,
+// so the stack never changes under a dialog or the command bar.
+func (m *Model) canChangeStack(origin uint64) bool {
 	return m.overlay == overlayNone && m.fromTop(origin)
 }
 
@@ -659,6 +687,21 @@ func (m *Model) pop() tea.Cmd {
 	// with or without the pane.
 	m.resizeTop()
 	return setActive(m.stack[len(m.stack)-1], true)
+}
+
+// replaceTop closes the top view and puts v in its place. The revealed view
+// was deactivated when the closed view was pushed and stays so: it is
+// neither activated nor deactivated here. The caller guarantees the stack
+// holds more than the root view.
+func (m *Model) replaceTop(v View) tea.Cmd {
+	top := m.top()
+	m.stack[len(m.stack)-1] = entry{}
+	m.stack = m.stack[:len(m.stack)-1]
+	top.Close()
+	e := m.newEntry(v)
+	m.stack = append(m.stack, e)
+	m.resizeTop()
+	return tea.Batch(tagCmd(e.id, v.Init()), setActive(e, true))
 }
 
 // replace closes every view and makes v the new root view, sized once it is
