@@ -7,8 +7,8 @@
 
 ## 2. Key binding
 
-- [ ] 2.1 Add `keys.Global.Mouse` (`m`, help `m mouse`) and list it in `Global.Bindings()` after `Help`. Keep it out of `switchKeys`. Update `TestKindOf`'s global count and the hand-written global lists in `TestSwitchKeysReserved` and `TestMarkKeysDistinct`. Add `TestMouseKeyReserved`, which checks `m` against every view keymap and the marking keys. Verify the new test fails when a view keymap temporarily binds `m`, and passes as committed.
-- [ ] 2.2 Add `keyPress(s string) tea.KeyPressMsg` in `internal/ui` (design §3). Verify with a table test over every binding of every keymap with a `Bindings()` method, plus `Input.Submit`, `Input.Cancel`, `Logs.Follow`, `Logs.Search`, `Logs.Reopen`, `Mark` and `MarkAll`, asserting `keyPress(k).String() == k` and `key.Matches(keyPress(k), b)` for each of their keys.
+- [x] 2.1 Add `keys.Global.Mouse` (`m`, help `m mouse`) and list it in `Global.Bindings()` after `Help`. Keep it out of `switchKeys`. Update `TestKindOf`'s global count and the hand-written global lists in `TestSwitchKeysReserved` and `TestMarkKeysDistinct`. Add `TestMouseKeyReserved`, which checks `m` against every view keymap and the marking keys. Verify the new test fails when a view keymap temporarily binds `m`, and passes as committed.
+- [x] 2.2 Add `keyPress(s string) tea.KeyPressMsg` in `internal/ui` (design §3). Verify with a table test over every binding of every keymap with a `Bindings()` method, plus `Input.Submit`, `Input.Cancel`, `Logs.Follow`, `Logs.Search`, `Logs.Reopen`, `Mark` and `MarkAll`, asserting `keyPress(k).String() == k` and `key.Matches(keyPress(k), b)` for each of their keys.
 
 ## 3. Components
 

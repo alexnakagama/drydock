@@ -23,6 +23,12 @@ type GlobalMap struct {
 	// bind it. It is left out of Bindings, and so of the footer: the help
 	// overlay lists it under Toggles in the views it applies to.
 	Detail key.Binding
+	// Mouse turns mouse reporting off and on. The root matches it after
+	// the overlay and input checks, so a focused input still types it. It is
+	// reserved: no view may bind it. It is listed in Bindings, after Help, so
+	// the help overlay shows it under Global; the footer's global group
+	// leaves it out.
+	Mouse key.Binding
 
 	// Tab1 to Tab5 switch to the resource with that number, and NextTab
 	// and PrevTab cycle through the resources. They are used only for
@@ -59,6 +65,7 @@ var Global = GlobalMap{
 	Quit:      key.NewBinding(key.WithKeys("q"), key.WithHelp("q", "quit")),
 	ForceQuit: key.NewBinding(key.WithKeys("ctrl+c"), key.WithHelp("ctrl+c", "quit")),
 	Detail:    key.NewBinding(key.WithKeys("v"), key.WithHelp("v", "details")),
+	Mouse:     key.NewBinding(key.WithKeys("m"), key.WithHelp("m", "mouse")),
 
 	Tab1:       key.NewBinding(key.WithKeys(tabKeys[0])),
 	Tab2:       key.NewBinding(key.WithKeys(tabKeys[1])),
@@ -72,9 +79,10 @@ var Global = GlobalMap{
 
 // Bindings returns the global bindings in display order. The
 // resource-switching keys appear once, as SwitchHelp. Detail is not listed:
-// it applies only to list views, and the help overlay lists it there.
+// it applies only to list views, and the help overlay lists it there. Mouse
+// is listed after Help: it applies in every view.
 func (m GlobalMap) Bindings() []key.Binding {
-	return []key.Binding{m.Command, m.SwitchHelp, m.Help, m.Back, m.Quit, m.ForceQuit}
+	return []key.Binding{m.Command, m.SwitchHelp, m.Help, m.Mouse, m.Back, m.Quit, m.ForceQuit}
 }
 
 // TabKeys returns the keys that jump to a resource, in resource order: the
