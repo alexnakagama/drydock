@@ -27,6 +27,8 @@ import (
 	cerrdefs "github.com/containerd/errdefs"
 	"github.com/moby/moby/api/types/container"
 	"github.com/moby/moby/api/types/events"
+	"github.com/moby/moby/api/types/mount"
+	"github.com/moby/moby/api/types/network"
 	"github.com/moby/moby/client"
 	"github.com/moby/moby/client/pkg/versions"
 
@@ -35,9 +37,10 @@ import (
 
 // These tests run against the engine configured by the environment
 // (DOCKER_HOST or the default socket): go test -tags integration ./...
-// They only create volumes and networks named "drydock-it-*" and containers
-// labelled drydock-it=1 (with the docker CLI, from alpine:latest, which must
-// be present or pullable), and remove them afterwards.
+// They only create volumes, networks, images and containers named
+// "drydock-it-*", and containers labelled drydock-it=1 (with the docker CLI,
+// from alpine:latest, which must be present or pullable), and remove them
+// afterwards.
 
 func newIntegrationService(t *testing.T) *SDKService {
 	t.Helper()
@@ -739,5 +742,241 @@ func waitForEvent(t *testing.T, es EventStream, typ events.Type, action events.A
 		case <-deadline:
 			t.Fatalf("timed out waiting for %s/%s %s", typ, action, actorID)
 		}
+	}
+}
+
+// sleeperImage commits alpine:latest, with `sleep 300` as its command, to a
+// new "drydock-it-*" image, and removes it when the test ends. ContainerCreate
+// keeps the image's command, and alpine's own (a shell) exits at once
+// without a TTY, so a container from it would not stay up long enough to be
+// inspected.
+func sleeperImage(t *testing.T) string {
+	t.Helper()
+	if _, err := exec.LookPath("docker"); err != nil {
+		t.Skip("docker CLI not found")
+	}
+	out, err := exec.Command("docker", "create", "--label", "drydock-it=1", "alpine:latest").Output()
+	if err != nil {
+		t.Fatalf("docker create: %v", err)
+	}
+	base := strings.TrimSpace(string(out))
+	defer func() { _ = exec.Command("docker", "rm", "-f", base).Run() }()
+	ref := testVolumeName(t) + ":latest"
+	if out, err := exec.Command("docker", "commit", "--change", `CMD ["sleep", "300"]`, base, ref).CombinedOutput(); err != nil {
+		t.Fatalf("docker commit: %v: %s", err, out)
+	}
+	t.Cleanup(func() { _ = exec.Command("docker", "rmi", "-f", ref).Run() })
+	return ref
+}
+
+// removeITContainer removes the container named name when the test ends,
+// unless it is already gone.
+func removeITContainer(t *testing.T, svc *SDKService, name string) {
+	t.Helper()
+	t.Cleanup(func() {
+		ctx, cancel := context.WithTimeout(context.Background(), 20*time.Second)
+		defer cancel()
+		if err := svc.ContainerRemove(ctx, name, ContainerRemoveOptions{Force: true, RemoveVolumes: true}); err != nil && !IsRemovedOrRemoving(err) {
+			t.Errorf("cleanup: remove container %s: %v", name, err)
+		}
+	})
+}
+
+// waitContainerGone waits until the container id no longer exists.
+func waitContainerGone(t *testing.T, svc *SDKService, id string) {
+	t.Helper()
+	deadline := time.Now().Add(10 * time.Second)
+	for {
+		ctx, cancel := context.WithTimeout(t.Context(), 5*time.Second)
+		_, err := svc.ContainerInspect(ctx, id)
+		cancel()
+		if IsNotFound(err) {
+			return
+		}
+		if err != nil {
+			t.Fatalf("ContainerInspect(%s): %v", id, err)
+		}
+		if time.Now().After(deadline) {
+			t.Fatalf("container %s still exists", id)
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func TestIntegrationContainerCreate(t *testing.T) {
+	svc := newIntegrationService(t)
+	img := sleeperImage(t)
+	name, vol := testVolumeName(t), testVolumeName(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+
+	// Cleanups run in reverse: the container first, then its volume.
+	t.Cleanup(func() {
+		cctx, ccancel := context.WithTimeout(context.Background(), 10*time.Second)
+		defer ccancel()
+		if err := svc.VolumeRemove(cctx, vol, VolumeRemoveOptions{Force: true}); err != nil && !IsNotFound(err) {
+			t.Errorf("cleanup: remove volume %s: %v", vol, err)
+		}
+	})
+	removeITContainer(t, svc, name)
+
+	opts, perr := ParseRunInput(RunInput{
+		Name:    name,
+		Ports:   "127.0.0.1:0:80",
+		Env:     `DRYDOCK_IT="a b"`,
+		Volumes: vol + ":/data",
+		Remove:  true,
+	})
+	if perr != nil {
+		t.Fatalf("ParseRunInput: %v", perr)
+	}
+	opts.Image = img
+	id, err := svc.ContainerCreate(ctx, opts)
+	if err != nil {
+		t.Fatalf("ContainerCreate: %v", err)
+	}
+	if err := svc.ContainerStart(ctx, id); err != nil {
+		t.Fatalf("ContainerStart: %v", err)
+	}
+
+	res, err := svc.ContainerInspect(ctx, id)
+	if err != nil {
+		t.Fatalf("ContainerInspect: %v", err)
+	}
+	c := res.Container
+	if c.Name != "/"+name {
+		t.Errorf("Name = %q, want /%s", c.Name, name)
+	}
+	if c.State == nil || !c.State.Running {
+		t.Errorf("State = %+v, want running", c.State)
+	}
+	if c.Config == nil || c.HostConfig == nil {
+		t.Fatalf("inspect without Config or HostConfig: %s", res.Raw)
+	}
+	if c.Config.Image != img {
+		t.Errorf("Config.Image = %q, want %q", c.Config.Image, img)
+	}
+	if !slices.Contains(c.Config.Env, "DRYDOCK_IT=a b") {
+		t.Errorf("Config.Env = %q, want DRYDOCK_IT=a b", c.Config.Env)
+	}
+	if c.Config.Tty || c.Config.OpenStdin || c.Config.AttachStdout {
+		t.Errorf("Config attaches or allocates a TTY: %+v", c.Config)
+	}
+	if !slices.Equal(c.Config.Cmd, []string{"sleep", "300"}) {
+		t.Errorf("Config.Cmd = %q, want the image's command", c.Config.Cmd)
+	}
+	if !c.HostConfig.AutoRemove {
+		t.Error("HostConfig.AutoRemove = false, want true")
+	}
+	if p := c.HostConfig.RestartPolicy.Name; p != container.RestartPolicyDisabled {
+		t.Errorf("RestartPolicy = %q, want no", p)
+	}
+	port80 := network.MustParsePort("80/tcp")
+	var published bool
+	if c.NetworkSettings != nil {
+		for _, b := range c.NetworkSettings.Ports[port80] {
+			if b.HostIP.String() == "127.0.0.1" && b.HostPort != "" && b.HostPort != "0" {
+				published = true
+			}
+		}
+	}
+	if !published {
+		t.Errorf("80/tcp not published on 127.0.0.1: %s", res.Raw)
+	}
+	if !slices.ContainsFunc(c.Mounts, func(m container.MountPoint) bool {
+		return m.Type == mount.TypeVolume && m.Name == vol && m.Destination == "/data" && m.RW
+	}) {
+		t.Errorf("Mounts = %+v, want volume %s at /data", c.Mounts, vol)
+	}
+
+	// A second container cannot take the same name.
+	if dup, err := svc.ContainerCreate(ctx, ContainerCreateOptions{Name: name, Image: img}); !IsConflict(err) {
+		t.Errorf("create with a used name: err = %v, want conflict", err)
+		if err == nil {
+			removeITContainer(t, svc, dup)
+		}
+	}
+
+	if err := svc.ContainerRemove(ctx, id, ContainerRemoveOptions{Force: true}); err != nil && !IsRemovedOrRemoving(err) {
+		t.Fatalf("ContainerRemove: %v", err)
+	}
+	waitContainerGone(t, svc, id)
+	if err := svc.VolumeRemove(ctx, vol, VolumeRemoveOptions{}); err != nil {
+		t.Errorf("VolumeRemove(%s): %v", vol, err)
+	}
+}
+
+// TestIntegrationContainerCreateStartFailure checks a start that fails on a
+// host port in use, with REMOVE on: the cleanup that follows (a forced
+// removal) must succeed or find the container already gone or going, never
+// leave it behind.
+func TestIntegrationContainerCreateStartFailure(t *testing.T) {
+	svc := newIntegrationService(t)
+	img := sleeperImage(t)
+	ctx, cancel := context.WithTimeout(t.Context(), 60*time.Second)
+	defer cancel()
+	port80 := network.MustParsePort("80/tcp")
+
+	// Occupy a host port on the engine's side with a first container.
+	holder := testVolumeName(t)
+	removeITContainer(t, svc, holder)
+	hopts, perr := ParseRunInput(RunInput{Name: holder, Ports: "127.0.0.1:0:80"})
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	hopts.Image = img
+	hid, err := svc.ContainerCreate(ctx, hopts)
+	if err != nil {
+		t.Fatalf("create the port holder: %v", err)
+	}
+	if err := svc.ContainerStart(ctx, hid); err != nil {
+		t.Fatalf("start the port holder: %v", err)
+	}
+	res, err := svc.ContainerInspect(ctx, hid)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var hostPort string
+	if ns := res.Container.NetworkSettings; ns != nil && len(ns.Ports[port80]) > 0 {
+		hostPort = ns.Ports[port80][0].HostPort
+	}
+	if hostPort == "" {
+		t.Fatalf("the port holder has no published port: %s", res.Raw)
+	}
+
+	name := testVolumeName(t)
+	removeITContainer(t, svc, name)
+	opts, perr := ParseRunInput(RunInput{Name: name, Ports: "127.0.0.1:" + hostPort + ":80", Remove: true})
+	if perr != nil {
+		t.Fatal(perr)
+	}
+	opts.Image = img
+	id, err := svc.ContainerCreate(ctx, opts)
+	if err != nil {
+		t.Fatalf("ContainerCreate: %v", err)
+	}
+	startErr := svc.ContainerStart(ctx, id)
+	if startErr == nil {
+		t.Fatalf("ContainerStart succeeded on host port %s, which is in use", hostPort)
+	}
+	t.Logf("start failed as expected: %v", startErr)
+
+	// The cleanup the run form performs after a failed start.
+	rmErr := svc.ContainerRemove(ctx, id, ContainerRemoveOptions{Force: true, RemoveVolumes: true})
+	if rmErr != nil && !IsRemovedOrRemoving(rmErr) {
+		t.Fatalf("cleanup ContainerRemove: %v; the container would be left behind", rmErr)
+	}
+	t.Logf("cleanup removal returned %v", rmErr)
+	waitContainerGone(t, svc, id)
+
+	// The name is free again for a retry.
+	opts.PortBindings = nil
+	opts.ExposedPorts = nil
+	retry, err := svc.ContainerCreate(ctx, opts)
+	if err != nil {
+		t.Fatalf("retry with the same name: %v", err)
+	}
+	if err := svc.ContainerRemove(ctx, retry, ContainerRemoveOptions{Force: true}); err != nil && !IsRemovedOrRemoving(err) {
+		t.Errorf("remove the retry: %v", err)
 	}
 }

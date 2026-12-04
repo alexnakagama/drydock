@@ -8,7 +8,9 @@ import (
 	"fmt"
 	"io"
 	"iter"
+	"maps"
 	"net/http"
+	"slices"
 	"strconv"
 	"sync"
 	"sync/atomic"
@@ -258,6 +260,45 @@ func (s *SDKService) ContainerInspect(ctx context.Context, id string) (Container
 		return ContainerInspectResult{}, err
 	}
 	return ContainerInspectResult{Container: res.Container, Raw: res.Raw}, nil
+}
+
+// ContainerCreate implements Service.
+func (s *SDKService) ContainerCreate(ctx context.Context, opts ContainerCreateOptions) (string, error) {
+	if opts.Name != "" {
+		if err := ValidateContainerName(opts.Name); err != nil {
+			return "", err
+		}
+	}
+	if err := ValidateImageRef(opts.Image); err != nil {
+		return "", err
+	}
+	restart := opts.Restart
+	if restart == "" {
+		restart = container.RestartPolicyDisabled
+	}
+	res, err := s.cli.ContainerCreate(ctx, client.ContainerCreateOptions{
+		Name: opts.Name,
+		// No Tty, OpenStdin or Attach*: the container runs detached, and
+		// everything not set here comes from the image.
+		Config: &container.Config{
+			Image:        opts.Image,
+			Env:          slices.Clone(opts.Env),
+			ExposedPorts: maps.Clone(opts.ExposedPorts),
+		},
+		HostConfig: &container.HostConfig{
+			PortBindings:  maps.Clone(opts.PortBindings),
+			Binds:         slices.Clone(opts.Binds),
+			RestartPolicy: container.RestartPolicy{Name: restart},
+			AutoRemove:    opts.AutoRemove,
+		},
+	})
+	if err != nil {
+		return "", err
+	}
+	if res.ID == "" {
+		return "", errors.New("docker: the engine created a container but returned no ID")
+	}
+	return res.ID, nil
 }
 
 // ContainerStart implements Service.
