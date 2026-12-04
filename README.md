@@ -7,7 +7,7 @@ volumes, Compose projects and networks, with live updates from the engine's
 event stream.
 
 drydock lists, filters and acts on containers (start, stop, pause, restart,
-delete, logs, inspect, shell, prune), images (pull, delete, inspect, prune),
+delete, logs, inspect, shell, prune), images (pull, run, delete, inspect, prune),
 volumes (create, delete, inspect, prune), Compose projects (start, stop,
 restart) and networks (delete, inspect, prune). It is pre-1.0: key bindings
 and behavior may still change between minor versions.
@@ -546,7 +546,7 @@ containers and then delete them.
 Built-in networks cannot be marked: `Space` on one reports an error and
 still moves down, and `Ctrl+A` skips them. Keys that open a view or work on
 one row (`Enter`, `l`, `i`, `x`) and keys with a scope of their own (`P`,
-`a`, `t`, `o`, `/`, image `p` pull, volume `c` create) ignore marks.
+`a`, `t`, `o`, `/`, image `p` pull and `r` run, volume `c` create) ignore marks.
 
 `Ctrl+A` is the prefix key of GNU screen (and of some tmux setups), so
 inside such a multiplexer it may never reach drydock; mark rows one by one
@@ -580,7 +580,7 @@ are kept:
 | View       | Keys                                                               |
 |------------|--------------------------------------------------------------------|
 | Containers | `s` start/stop, `p` pause/unpause, `r` restart, `d` delete, `l` logs, `i` inspect, `x` shell, `a` all/running, `P` prune stopped, `t` stats/ports, `o` sort name/CPU/MEM |
-| Images     | `Enter` containers using it, `p` pull, `d` delete, `i` inspect, `P` prune dangling, `a` all/tagged |
+| Images     | `Enter` containers using it, `p` pull, `r` run, `d` delete, `i` inspect, `P` prune dangling, `a` all/tagged |
 | Volumes    | `Enter` containers using it, `c` create, `d` delete, `i` inspect, `P` prune unused |
 | Projects   | `Enter` containers, `s` start/stop, `r` restart                    |
 | Networks   | `Enter` containers attached to it, `i` inspect, `d` delete (not on built-in networks), `P` prune unused |
@@ -593,6 +593,64 @@ Flags:
 | `-context <name>` | Use the named Docker context (see [Docker contexts](#docker-contexts)). |
 | `-version`        | Print version information and exit.                      |
 | `-h`              | Show usage and exit.                                     |
+
+### Running a container
+
+`r` in the images view opens a run form for the selected image (nothing
+happens with no row selected). The form is a view of its own, shown as
+`images > nginx:1.27 > run`, with six fields:
+
+| Field   | Syntax | Example |
+|---------|--------|---------|
+| NAME    | Optional. 2 to 255 characters: a letter or digit, then letters, digits, `_`, `.` or `-`. Empty lets the engine generate a name. | `web` |
+| PORTS   | `[host-ip:]host-port:container-port[/proto]`, or `container-port[/proto]` to publish on a host port the engine chooses. `proto` is `tcp` (default), `udp` or `sctp`. Put an IPv6 host IP in brackets, without a zone. Port ranges are not supported. | `8080:80 127.0.0.1:5432:5432 53/udp` |
+| ENV     | `KEY=value`; the value may be empty. When a key repeats, the last value wins. | `JAVA_OPTS="-Xmx1g -Xms256m" DEBUG=1` |
+| VOLUMES | `source:target[:ro]` (or `:rw`). The target is an absolute path. The source is an absolute path on the engine's host (a bind mount) or a volume name, which is created if it does not exist. | `pgdata:/var/lib/postgresql/data /srv/conf:/etc/app:ro` |
+| RESTART | `no` (default), `on-failure`, `unless-stopped` or `always`. | |
+| REMOVE  | Off by default. When on, the engine removes the container when it exits. It cannot be combined with a restart policy other than `no`. | |
+
+PORTS, ENV and VOLUMES take several entries separated by spaces. Single or
+double quotes group an entry that contains spaces and are not part of the
+entry; inside double quotes, `\"` and `\\` stand for a quote and a backslash.
+An unclosed quote is an error. Each text field holds up to 4096 characters.
+
+The form takes every printable key, so `q`, `:`, `?`, `m`, `v` and the digits
+are typed into the focused field (or ignored on RESTART and REMOVE) instead of
+quitting or switching views; `Ctrl+C` still quits. `Tab` or `↓` moves to the
+next field and `Shift+Tab` or `↑` to the previous one, wrapping around. On
+RESTART, `Space` or `→` picks the next value and `←` the previous one; on
+REMOVE, `Space`, `←` and `→` toggle it. `Enter` runs the container and `Esc`
+closes the form without creating anything.
+
+The container is created with the image's own command, entrypoint and
+configuration, then started detached, without a TTY. As `docker run` does, it
+records the row's reference (`nginx:1.27`) as its image. If that reference has
+been moved to another image since the form opened, nothing is created and the
+form says so.
+
+drydock checks the input before it contacts the engine. A mistake, a name that
+another container already uses, or REMOVE combined with a restart policy is
+shown below the fields on a line that starts with `✗`, with the offending field
+focused and every value kept; editing a field clears the line. An engine
+failure is shown the same way and in the status area. When the engine creates
+the container but cannot start it, for example because the host port is in
+use, drydock force-removes that container and its anonymous volumes, so fixing
+the form and pressing `Enter` again does not hit a name conflict. If that
+removal fails, the error line says the container was left behind and names it.
+
+Bind sources are paths on the engine's host, not on the machine running
+drydock; this matters with a remote [Docker context](#docker-contexts).
+
+On success, the status area reports the container's name and the form is
+replaced by the image's containers view (`images > nginx:1.27 > containers`,
+the view `Enter` opens), with the new container selected once it is listed,
+unless you have moved the selection meanwhile. `Esc` there returns to the
+images view. If you leave the form before the result arrives, the status area
+still reports the outcome and no view is opened.
+
+Other `docker run` options (networks, resource limits, labels, a custom
+command or entrypoint, an interactive TTY and so on) are not available; use
+`docker run` for those.
 
 ### Mouse
 
