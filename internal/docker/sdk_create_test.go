@@ -187,8 +187,9 @@ func TestContainerCreateDefaults(t *testing.T) {
 		t.Errorf("name query = %q, want no name parameter", name)
 	}
 	body := <-cs.gotBody
-	if body.Config == nil || body.Config.Image != "redis:7" || len(body.Config.Env) != 0 || len(body.Config.ExposedPorts) != 0 {
-		t.Errorf("Config = %+v, want only Image redis:7", body.Config)
+	cfg := body.Config
+	if cfg == nil || cfg.Image != "redis:7" || len(cfg.Env) != 0 || len(cfg.ExposedPorts) != 0 {
+		t.Errorf("Config = %+v, want only Image redis:7", cfg)
 	}
 	hc := body.HostConfig
 	if hc == nil {
