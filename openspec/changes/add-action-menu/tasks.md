@@ -4,7 +4,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 1. Key binding
 
-- [ ] 1.1 Add `keys.Global.Menu` (`.`, help `. actions`), with a doc comment saying it is reserved and matched after the overlay and input checks. List it in `Global.Bindings()` between `Help` and `Mouse`, and keep it out of `switchKeys`. Update the tests that pin the global list:
+- [x] 1.1 Add `keys.Global.Menu` (`.`, help `. actions`), with a doc comment saying it is reserved and matched after the overlay and input checks. List it in `Global.Bindings()` between `Help` and `Mouse`, and keep it out of `switchKeys`. Update the tests that pin the global list:
   - `TestKindOf`'s global count
   - the hand-written global lists in `TestSwitchKeysReserved` and `TestMarkKeysDistinct`
   - `TestMouseKeyReserved`, which asserts that `Mouse` comes right after `Help`; change it to assert the order `Help, Menu, Mouse`

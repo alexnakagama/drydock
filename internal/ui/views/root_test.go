@@ -400,11 +400,11 @@ func TestStatsSettingIsSessionWide(t *testing.T) {
 
 // The help sections go into columns only when stacking them would not fit;
 // at any size the overlay stays within the screen width. At 80x24, Global
-// and Containers share the first column, and Toggles starts the second.
+// and Containers sit in separate columns, so their headings share a line.
 func TestHelpLayoutFollowsSpace(t *testing.T) {
 	sameLine := func(s string) bool {
 		for _, l := range strings.Split(s, "\n") {
-			if strings.Contains(l, "Global") && strings.Contains(l, "Toggles") {
+			if strings.Contains(l, "Global") && strings.Contains(l, "Containers") {
 				return true
 			}
 		}

@@ -3202,11 +3202,22 @@ func TestHelpListsMarkingKeys(t *testing.T) {
 			t.Errorf("help lacks %q, enabled:\n%q", want, help)
 		}
 	}
-	// They are in their own Marking section, after the view's own keys.
-	plain := ansi.Strip(help)
-	i, j, k := strings.Index(plain, "delete"), strings.Index(plain, "── Marking "), strings.Index(plain, "space")
-	if i < 0 || j < i || k < j {
-		t.Errorf("marking keys not in a Marking section after the view keys:\n%s", plain)
+	// They are in their own Marking section, after the view's own keys. The
+	// order is read from the sections, not from the text, which the help
+	// overlay may lay out in columns.
+	view, marking := -1, -1
+	for i, sec := range m.helpSections() {
+		for _, e := range sec.entries {
+			switch {
+			case sec.title == "Marking" && e.key == "space":
+				marking = i
+			case sec.title != "Marking" && e.desc == "delete":
+				view = i
+			}
+		}
+	}
+	if view < 0 || marking < view {
+		t.Errorf("marking keys not in a Marking section after the view keys (view %d, marking %d):\n%s", view, marking, ansi.Strip(help))
 	}
 	if strings.Contains(footer, "space") || strings.Contains(footer, "ctrl+a") || strings.Contains(footer, "mark") {
 		t.Errorf("footer shows a marking key: %q", ansi.Strip(footer))
