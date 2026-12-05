@@ -51,7 +51,7 @@ func newSortGroup(v ViewSort, valid func(string) bool) sortGroup {
 	if v.Sort == "" {
 		v.Sort = SortName
 	}
-	return sortGroup{Sort: v.Sort, Reverse: v.Reverse}
+	return sortGroup(v)
 }
 
 // layoutGroup holds the screen layout settings. Detail is the positive

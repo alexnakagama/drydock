@@ -93,18 +93,6 @@ func (e *env) headerTitles() []string {
 	})
 }
 
-// sortMarkerOf returns the title and the marker of the sorted column in the
-// table's header, or "" and "" when no title carries one.
-func (e *env) sortMarkerOf() (title, marker string) {
-	f := rowFields(e.content()[0])
-	for i := 1; i < len(f); i++ {
-		if f[i] == markerAsc || f[i] == markerDesc {
-			return f[i-1], f[i]
-		}
-	}
-	return "", ""
-}
-
 func TestFormatStats(t *testing.T) {
 	t.Parallel()
 	for _, tt := range []struct {
