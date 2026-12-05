@@ -191,6 +191,10 @@ func (v *projectsView) Update(msg tea.Msg) tea.Cmd {
 	}
 }
 
+// RowAt reports whether line y shows a row, changing nothing
+// (ui.LineClicker).
+func (v *projectsView) RowAt(y int) bool { return tableRowAt(&v.table, y) }
+
 func (v *projectsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if ok, cmd := v.table.Update(msg); ok {
 		return cmd

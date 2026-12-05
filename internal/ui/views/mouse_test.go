@@ -151,6 +151,43 @@ func TestListViewsMouse(t *testing.T) {
 	}
 }
 
+// Spec "Right click": RowAt tells a line that shows a row from one that does
+// not, in every list view, and changes nothing, not even on a row other than
+// the selected one.
+func TestListViewsRowAt(t *testing.T) {
+	for _, tc := range listMouseCases {
+		t.Run(tc.name, func(t *testing.T) {
+			e, v := tc.open(t)
+			_, listed, _, _ := v.Position()
+			sel := selectedIndex(v)
+			for y, want := range map[int]bool{
+				0: false, 1: true, 2: true, listed: true,
+				listed + 1: false, listed + 5: false, -1: false,
+			} {
+				if got := v.RowAt(y); got != want {
+					t.Errorf("RowAt(%d) = %v, want %v; screen:\n%s", y, got, want, e.screen())
+				}
+				if got := selectedIndex(v); got != sel {
+					t.Fatalf("RowAt(%d) moved the selection from row %d to %d", y, sel, got)
+				}
+			}
+
+			e.press("/")
+			if !v.InputFocused() {
+				t.Fatal("filter input not focused after /")
+			}
+			for _, y := range []int{0, 1, 2, listed} {
+				if v.RowAt(y) {
+					t.Errorf("RowAt(%d) = true while filtering", y)
+				}
+			}
+			if got := selectedIndex(v); got != sel {
+				t.Errorf("selection moved to row %d while filtering", got)
+			}
+		})
+	}
+}
+
 // Spec "Click keeps marks": selecting with the mouse leaves marks as they
 // are in every list view that marks rows.
 func TestListViewsClickKeepsMarks(t *testing.T) {

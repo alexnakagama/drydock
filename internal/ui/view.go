@@ -125,6 +125,12 @@ type LineClicker interface {
 	// line that shows no row (a column header, the empty-list message, a
 	// blank line, an input) changes nothing. Marks are not touched.
 	ClickLine(y int) bool
+	// RowAt reports whether line y (as in ClickLine) shows a row. It
+	// changes nothing, and reports false while a text input of the view is
+	// focused. The root asks it before ClickLine to tell a press on a row
+	// from one on the already selected row, which ClickLine reports as no
+	// change.
+	RowAt(y int) bool
 }
 
 // Seeker is implemented by views with a scroll range that the scrollbar can

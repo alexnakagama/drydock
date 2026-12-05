@@ -26,6 +26,16 @@ func clickTableLine(t *components.Table, y int) bool {
 	return ok && t.SelectIndex(i)
 }
 
+// tableRowAt reports whether t draws a row on line y of its area, without
+// selecting it (ui.LineClicker).
+func tableRowAt(t *components.Table, y int) bool {
+	if t.InputFocused() {
+		return false
+	}
+	_, ok := t.RowAtLine(y)
+	return ok
+}
+
 // seekTable selects the row at fraction f of t's listed rows (ui.Seeker).
 func seekTable(t *components.Table, f float64) {
 	if t.InputFocused() {

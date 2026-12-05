@@ -187,6 +187,10 @@ type screen struct {
 	track rect
 	// pane is the detail pane's area, empty while the pane is not shown.
 	pane rect
+	// bodyRect is the lines render centres dialogs over: the whole body,
+	// m.width wide and bodyHeight tall, including the frame or rule around
+	// the content. It is empty while the body has no lines.
+	bodyRect rect
 	// footer is the footer line, or -1 if it is cut.
 	footer int
 }
@@ -233,6 +237,10 @@ func (m *Model) screen() screen {
 		lw, pw := m.paneWidths()
 		s.track = rect{1 + lw, y, 1, ch}
 		s.pane = rect{2 + lw, y, pw, ch}
+	}
+	s.bodyRect = rect{0, y, m.width, m.bodyHeight()}
+	if s.body != bodyBare {
+		s.bodyRect.y-- // the frame's top edge or the rule
 	}
 	y += ch
 	if s.body == bodyFrame || s.body == bodyPane {
@@ -1166,10 +1174,12 @@ func (m *Model) footerView() string {
 // layoutFooter) and returns it with the cells of the hints it draws, on
 // screen's footer line. The right group holds the input keys while the
 // command bar or a prompt is open or the top view has an input focused, `?`
-// and `esc close` while the help overlay is open, and the global hints
-// otherwise. The left part holds the command bar's input while it is open,
-// otherwise the status if there is one, otherwise the top view's hints,
-// which are shown only when no input or help overlay has the keyboard.
+// and `esc close` while the help overlay is open, `enter run` and
+// `esc close` while the action menu is open (even if an input is focused),
+// and the global hints otherwise. The left part holds the command bar's
+// input while it is open, otherwise the status if there is one, otherwise
+// the top view's hints, which are shown only when no input, help overlay or
+// menu has the keyboard.
 func (m *Model) footerLayout() (string, []footerHit) {
 	if m.overlay == overlayCommand {
 		return layoutFooter(m.width, leftSlot{kind: leftInput, text: m.command.View()}, inputGroup())
@@ -1177,6 +1187,9 @@ func (m *Model) footerLayout() (string, []footerHit) {
 	var right []footerHint
 	normal := false
 	switch {
+	case m.overlay == overlayMenu:
+		run, closeKey := components.MenuKeys()
+		right = group(hintRank{b: run, drop: 0}, hintRank{b: closeKey, drop: 1})
 	case m.overlay == overlayPrompt || m.top().InputFocused():
 		right = inputGroup()
 	case m.overlay == overlayHelp:
@@ -1232,12 +1245,13 @@ func inputGroup() []footerHint {
 }
 
 // globalGroup is the right group in the normal mode: `: command` is left
-// out first, then `q quit`, and `? help` (shown as `? more` while view
-// hints are dropped) is kept while it fits.
+// out first, then `q quit`, then `. actions`, and `? help` (shown as
+// `? more` while view hints are dropped) is kept while it fits.
 func globalGroup() []footerHint {
 	return group(
 		hintRank{b: keys.Global.Command, drop: 0},
-		hintRank{b: keys.Global.Help, drop: 2, more: true},
+		hintRank{b: keys.Global.Menu, drop: 2},
+		hintRank{b: keys.Global.Help, drop: 3, more: true},
 		hintRank{b: keys.Global.Quit, drop: 1},
 	)
 }
@@ -1287,6 +1301,8 @@ func (m *Model) overlayView() string {
 		return m.confirm.View(m.width)
 	case overlayPrompt:
 		return m.prompt.View(m.width)
+	case overlayMenu:
+		return m.menuView()
 	}
 	return ""
 }
@@ -1632,11 +1648,19 @@ func helpCloseHint() string {
 		st.FooterKey.Render(keys.Global.Back.Help().Key) + " " + st.FooterDesc.Render("close")
 }
 
+// placeOffset returns the top-left cell, relative to the area, at which a
+// dialog of dw x dh cells is centred in an area of width x height cells.
+// A dialog larger than the area starts at the area's corner. place and the
+// menu's hit-testing both use it, so a click is tested against the menu
+// where it is drawn.
+func placeOffset(width, height, dw, dh int) (x, y int) {
+	return max((width-dw)/2, 0), max((height-dh)/2, 0)
+}
+
 // place draws dialog centred over content, which is width x height cells.
 // A dialog larger than the area is clipped.
 func place(content, dialog string, width, height int) string {
-	dw, dh := lipgloss.Width(dialog), lipgloss.Height(dialog)
-	x, y := max((width-dw)/2, 0), max((height-dh)/2, 0)
+	x, y := placeOffset(width, height, lipgloss.Width(dialog), lipgloss.Height(dialog))
 	return lipgloss.NewCompositor(
 		lipgloss.NewLayer(content),
 		lipgloss.NewLayer(dialog).X(x).Y(y).Z(1),

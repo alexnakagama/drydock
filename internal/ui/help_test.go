@@ -474,7 +474,7 @@ func TestHelpColumnWidthsMatchesRender(t *testing.T) {
 }
 
 // Spec "Mouse key in the help overlay": the Global section lists `m mouse`,
-// after `? help`, in the containers, logs and inspect views alike, and the
+// after `? help` and `. actions`, in the containers, logs and inspect views alike, and the
 // footer never shows it.
 func TestHelpSectionsListMouse(t *testing.T) {
 	logsKeys := []key.Binding{keys.Logs.Follow, keys.Logs.Search, keys.Pager.Up, keys.Pager.Down}
@@ -493,8 +493,8 @@ func TestHelpSectionsListMouse(t *testing.T) {
 				t.Fatal("no Global section")
 			}
 			i, j := slices.Index(global, "? help"), slices.Index(global, "m mouse")
-			if j < 0 || j != i+1 {
-				t.Errorf("Global %v: want m mouse right after ? help", global)
+			if i < 0 || j != i+2 || global[i+1] != ". actions" {
+				t.Errorf("Global %v: want . actions and m mouse right after ? help", global)
 			}
 			m.Update(uitest.KeyPress("?"))
 			if s := ansi.Strip(m.render()); !regexp.MustCompile(`(^|\s)m +mouse\b`).MatchString(s) {
@@ -506,5 +506,19 @@ func TestHelpSectionsListMouse(t *testing.T) {
 				t.Errorf("footer %q shows the mouse key", footer)
 			}
 		})
+	}
+}
+
+// Spec "Menu key in the help overlay": a view with nothing to list still has
+// `. actions` between `? help` and `m mouse` in Global.
+func TestHelpSectionsListMenuWithoutActions(t *testing.T) {
+	m := helpModel(t, "stub", &menuStub{crumbs: []string{"stub"}})
+	global, ok := sectionKeys(m.helpSections(), "Global")
+	if !ok {
+		t.Fatal("no Global section")
+	}
+	i := slices.Index(global, "? help")
+	if i < 0 || i+2 >= len(global) || global[i+1] != ". actions" || global[i+2] != "m mouse" {
+		t.Errorf("Global %v, want ? help, . actions, m mouse in a row", global)
 	}
 }

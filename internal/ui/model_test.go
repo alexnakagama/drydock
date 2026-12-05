@@ -2698,11 +2698,14 @@ func TestFooterFitsWholeHints(t *testing.T) {
 	}
 	const (
 		view   = "  l  logs   d  delete   /  filter"
-		global = " :  command   ?  help   q  quit"
-		more   = " :  command   ?  more   q  quit"
+		global = " :  command   .  actions   ?  help   q  quit"
+		more   = " :  command   .  actions   ?  more   q  quit"
+		noCmd  = " .  actions   ?  more   q  quit"
+		noQuit = " .  actions   ?  more"
+		onlyQ  = " ?  more"
 	)
 	// The edges, the view hints (32 cells), the gap and the global group
-	// (31 cells).
+	// (44 cells).
 	full := 2 + len(view) - 1 + 2 + len(global)
 	for _, tc := range []struct {
 		width      int
@@ -2714,8 +2717,12 @@ func TestFooterFitsWholeHints(t *testing.T) {
 		{full - 13, "  l  logs", more},
 		{full - 24, "  l  logs", more},
 		{full - 25, "", more},
-		{2 + len(" ?  more   q  quit"), "", " ?  more   q  quit"},
-		{2 + len(" ?  more"), "", " ?  more"},
+		// The drop order: `: command`, `q quit`, `. actions`, then `? help`.
+		{2 + len(more), "", more},
+		{45, "  l  logs", noCmd},
+		{2 + len(noCmd), "", noCmd},
+		{2 + len(noQuit), "", noQuit},
+		{2 + len(onlyQ), "", onlyQ},
 	} {
 		h.update(tea.WindowSizeMsg{Width: tc.width, Height: 10})
 		got := footer()
@@ -3202,11 +3209,22 @@ func TestHelpListsMarkingKeys(t *testing.T) {
 			t.Errorf("help lacks %q, enabled:\n%q", want, help)
 		}
 	}
-	// They are in their own Marking section, after the view's own keys.
-	plain := ansi.Strip(help)
-	i, j, k := strings.Index(plain, "delete"), strings.Index(plain, "── Marking "), strings.Index(plain, "space")
-	if i < 0 || j < i || k < j {
-		t.Errorf("marking keys not in a Marking section after the view keys:\n%s", plain)
+	// They are in their own Marking section, after the view's own keys. The
+	// order is read from the sections, not from the text, which the help
+	// overlay may lay out in columns.
+	view, marking := -1, -1
+	for i, sec := range m.helpSections() {
+		for _, e := range sec.entries {
+			switch {
+			case sec.title == "Marking" && e.key == "space":
+				marking = i
+			case sec.title != "Marking" && e.desc == "delete":
+				view = i
+			}
+		}
+	}
+	if view < 0 || marking < view {
+		t.Errorf("marking keys not in a Marking section after the view keys (view %d, marking %d):\n%s", view, marking, ansi.Strip(help))
 	}
 	if strings.Contains(footer, "space") || strings.Contains(footer, "ctrl+a") || strings.Contains(footer, "mark") {
 		t.Errorf("footer shows a marking key: %q", ansi.Strip(footer))

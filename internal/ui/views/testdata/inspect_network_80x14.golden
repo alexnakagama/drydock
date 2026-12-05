@@ -11,4 +11,4 @@
 │  "EnableIPv6": false,                                                        │
 │  "IPAM": {                                                                   │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-  ↑/k  up   ↓/j  down   g  top   G  bottom       :  command   ?  more   q  quit 
+  ↑/k  up   ↓/j  down   g  top      :  command   .  actions   ?  more   q  quit 

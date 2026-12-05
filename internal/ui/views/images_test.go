@@ -883,7 +883,7 @@ func TestRunKeyWithoutSelection(t *testing.T) {
 }
 
 func TestRunHintFollowsSelection(t *testing.T) {
-	e := imagesEnv(t, imageSample(), 80, 12)
+	e := imagesEnv(t, imageSample(), 100, 12)
 	e.selectImage("nginx:1.27")
 	if got := e.footer(); !strings.Contains(got, "r  run") {
 		t.Errorf("footer with a selection = %q, want r run", got)

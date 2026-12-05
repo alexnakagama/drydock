@@ -195,6 +195,10 @@ func (v *networksView) markable(r components.Row) bool {
 	return !ok || !isBuiltinNetwork(n)
 }
 
+// RowAt reports whether line y shows a row, changing nothing
+// (ui.LineClicker).
+func (v *networksView) RowAt(y int) bool { return tableRowAt(&v.table, y) }
+
 func (v *networksView) Close() {}
 
 func (v *networksView) Update(msg tea.Msg) tea.Cmd {

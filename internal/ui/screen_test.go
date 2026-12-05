@@ -11,6 +11,7 @@ import (
 	"github.com/charmbracelet/x/ansi"
 
 	"github.com/alexnakagama/drydock/internal/store"
+	"github.com/alexnakagama/drydock/internal/ui/components"
 	"github.com/alexnakagama/drydock/internal/ui/keys"
 )
 
@@ -389,8 +390,10 @@ func TestTabHitsSweep(t *testing.T) {
 func footerHintTexts(h *harness) map[string][]string {
 	closeHelp := keys.Global.Back
 	closeHelp.SetHelp("esc", "close")
+	menuRun, menuClose := components.MenuKeys()
 	bs := append(slices.Clone(h.m.top().KeyHelp()),
-		keys.Global.Command, keys.Global.Help, keys.Global.Quit, moreHint,
+		keys.Global.Command, keys.Global.Menu, keys.Global.Help, keys.Global.Quit, moreHint,
+		menuRun, menuClose,
 		keys.Input.Submit, keys.Input.Cancel, closeHelp)
 	out := map[string][]string{}
 	for _, b := range bs {
@@ -471,7 +474,7 @@ func TestFooterHits(t *testing.T) {
 			free func(h *harness) rect // where no hit may be
 			want []string              // the hits' keys, left to right
 		}{
-			{"normal", func(*harness) {}, nil, []string{"l", "d", "/", ":", "?", "q"}},
+			{"normal", func(*harness) {}, nil, []string{"l", "d", "/", ":", ".", "?", "q"}},
 			{"help open", func(h *harness) { h.press("?") }, nil, []string{"?", "esc"}},
 			{"input focused", func(h *harness) { h.press("/") }, nil, []string{"enter", "esc"}},
 			{"command bar", func(h *harness) { h.press(":"); h.typeText("co") }, func(h *harness) rect {
@@ -480,7 +483,7 @@ func TestFooterHits(t *testing.T) {
 			}, []string{"enter", "esc"}},
 			{"status shown", func(h *harness) { h.send(Success("stop web: done")) }, func(h *harness) rect {
 				return rect{1, 0, ansi.StringWidth(h.m.statusText()), 1}
-			}, []string{":", "?", "q"}},
+			}, []string{":", ".", "?", "q"}},
 			{"status over the line", func(h *harness) { h.send(Error(strings.Repeat("e", 200))) }, func(h *harness) rect {
 				return rect{0, 0, h.m.width, 1}
 			}, []string{}},
@@ -512,7 +515,7 @@ func TestFooterHitsDropped(t *testing.T) {
 		width int
 		want  []string
 	}{
-		{30, []string{"l", "?", "q"}},
+		{30, []string{".", "?"}},
 		{12, []string{"?"}},
 		{9, []string{}},
 	} {
@@ -557,8 +560,8 @@ func TestLayoutFooterHitsWithoutKeys(t *testing.T) {
 		left leftSlot
 		want []string
 	}{
-		{"empty key", left, []string{"l", "d", ":", "?", "q"}},
-		{"fewer keys than hints", leftSlot{kind: leftHints, hints: left.hints, keys: []string{"l"}}, []string{"l", ":", "?", "q"}},
+		{"empty key", left, []string{"l", "d", ":", ".", "?", "q"}},
+		{"fewer keys than hints", leftSlot{kind: leftHints, hints: left.hints, keys: []string{"l"}}, []string{"l", ":", ".", "?", "q"}},
 	} {
 		line, hits := layoutFooter(100, tc.left, globalGroup())
 		plain := ansi.Strip(line)
@@ -570,7 +573,7 @@ func TestLayoutFooterHitsWithoutKeys(t *testing.T) {
 		}
 		for _, hit := range hits {
 			if got, want := strings.TrimSpace(cells(plain, hit.x0, hit.x1-hit.x0)), map[string]string{
-				"l": "l  logs", "d": "d  delete", ":": ":  command", "?": "?  help", "q": "q  quit",
+				"l": "l  logs", "d": "d  delete", ":": ":  command", ".": ".  actions", "?": "?  help", "q": "q  quit",
 			}[hit.key]; got != want {
 				t.Errorf("%s: %q's hit holds %q, want %q", tc.name, hit.key, got, want)
 			}

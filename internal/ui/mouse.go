@@ -1,6 +1,10 @@
 package ui
 
-import tea "charm.land/bubbletea/v2"
+import (
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/alexnakagama/drydock/internal/ui/components"
+)
 
 // The status messages `m` shows, naming the new state. Turning the mouse
 // off says what it is for: the terminal selects text on a plain drag again.
@@ -37,6 +41,11 @@ func (m *Model) toggleMouse() tea.Cmd {
 //     clickFooter), whatever has the keyboard. This is the only region that
 //     responds while an overlay is open or the top view has an input
 //     focused.
+//   - While the action menu is open, it takes the mouse (see clickMenu and
+//     wheelMenu): a left press on an entry runs it, the footer's hints keep
+//     working, and any other press closes it.
+//   - A right press on a row of a LineClicker top view selects the row and
+//     opens the action menu, as `.` does.
 //   - A wheel step over the content area scrolls a Wheeler top view.
 //   - A left press on a tab switches to its resource, as its number key
 //     does; on the scroll track, while a thumb is drawn, it seeks a Seeker
@@ -74,6 +83,10 @@ func (m *Model) mouseBlocked() bool {
 
 // wheel scrolls a Wheeler top view by one wheel step over the content area.
 func (m *Model) wheel(ev tea.Mouse) {
+	if m.overlay == overlayMenu {
+		m.wheelMenu(ev)
+		return
+	}
 	if m.mouseBlocked() || !m.screen().content.contains(ev.X, ev.Y) {
 		return
 	}
@@ -97,7 +110,16 @@ func (m *Model) wheel(ev tea.Mouse) {
 // whose release the terminal never delivered (it ended outside the window).
 func (m *Model) click(ev tea.Mouse) tea.Cmd {
 	m.endDrag()
-	if ev.Button != tea.MouseLeft || m.blank() {
+	if m.blank() {
+		return nil
+	}
+	if m.overlay == overlayMenu {
+		return m.clickMenu(ev)
+	}
+	if ev.Button == tea.MouseRight {
+		return m.rightClick(ev)
+	}
+	if ev.Button != tea.MouseLeft {
 		return nil
 	}
 	s := m.screen()
@@ -124,12 +146,109 @@ func (m *Model) click(ev tea.Mouse) tea.Cmd {
 	return nil
 }
 
+// rightClick opens the action menu for the row drawn under the pointer, as
+// a left click on it followed by `.` would. It does nothing while an overlay
+// is open or an input is focused, outside the content area, or on a line
+// that shows no row. The root asks RowAt first because ClickLine reports
+// only whether the selection changed, which it does not on the row that is
+// already selected.
+func (m *Model) rightClick(ev tea.Mouse) tea.Cmd {
+	if m.mouseBlocked() {
+		return nil
+	}
+	s := m.screen()
+	if !s.content.contains(ev.X, ev.Y) {
+		return nil
+	}
+	c, ok := m.top().(LineClicker)
+	if !ok || !c.RowAt(ev.Y-s.content.y) {
+		return nil
+	}
+	c.ClickLine(ev.Y - s.content.y)
+	return m.openMenu()
+}
+
+// clickMenu handles a button press while the action menu is open, before
+// mouseBlocked, which the open menu always trips:
+//
+//   - A left press on a footer hint presses its key, as clickFooter does.
+//   - A left press on an entry's line runs that entry.
+//   - A press on the menu's border, or on an entry-less line inside it, does
+//     nothing.
+//   - Every other press closes the menu without acting on what is under it:
+//     a right or middle press anywhere, a left press outside the menu, and
+//     a left press on the footer where no hint is drawn.
+func (m *Model) clickMenu(ev tea.Mouse) tea.Cmd {
+	m.syncMenu()
+	if m.overlay != overlayMenu {
+		return nil
+	}
+	s := m.screen()
+	if ev.Button == tea.MouseLeft && s.footer >= 0 && ev.Y == s.footer {
+		if cmd, hit := m.footerHit(ev.X); hit {
+			return cmd
+		}
+	}
+	if ev.Button == tea.MouseLeft {
+		if r := m.menuRect(); r.contains(ev.X, ev.Y) {
+			if i, ok := m.menuEntryAt(ev.X, ev.Y); ok {
+				return m.runMenuEntry(m.menuEntries()[i])
+			}
+			return nil
+		}
+	}
+	m.closeMenu()
+	return nil
+}
+
+// menuEntryAt returns the index of the entry drawn at screen cell (x, y), if
+// there is one: the side borders are not part of an entry. The menu's first line is its top edge, so the entries start
+// one line below it, at menuFirst, and at most MenuRows of them are drawn.
+// A body too short for the whole menu clips its bottom, so a line is an
+// entry only while the menu's rectangle still holds it.
+func (m *Model) menuEntryAt(x, y int) (int, bool) {
+	r := m.menuRect()
+	line := y - (r.y + 1)
+	i := m.menuFirst + line
+	if line < 0 || y >= r.y+r.h || x <= r.x || x >= r.x+r.w-1 || line >= components.MenuRows(m.bodyHeight()) || i >= len(m.menuEntries()) {
+		return 0, false
+	}
+	return i, true
+}
+
+// wheelMenu moves the open menu's cursor by one entry per wheel step over
+// the menu, without wrapping. A step anywhere else does nothing.
+func (m *Model) wheelMenu(ev tea.Mouse) {
+	m.syncMenu()
+	if m.overlay != overlayMenu || !m.menuRect().contains(ev.X, ev.Y) {
+		return
+	}
+	entries := m.menuEntries()
+	switch ev.Button {
+	case tea.MouseWheelUp:
+		if m.menuCursor > 0 {
+			m.moveMenu(entries, m.menuCursor-1)
+		}
+	case tea.MouseWheelDown:
+		if m.menuCursor < len(entries)-1 {
+			m.moveMenu(entries, m.menuCursor+1)
+		}
+	}
+}
+
 // clickFooter presses the key of the footer hint drawn at column x, routed
 // exactly as that key from the keyboard (handleKey), so an open overlay or
 // a focused input gets it first and a destructive action still confirms.
 // The space between hints, the status and the command bar's input have no
 // hint, and do nothing.
 func (m *Model) clickFooter(x int) tea.Cmd {
+	cmd, _ := m.footerHit(x)
+	return cmd
+}
+
+// footerHit presses the key of the footer hint drawn at column x, and
+// reports whether a hint is drawn there.
+func (m *Model) footerHit(x int) (tea.Cmd, bool) {
 	_, hits := m.footerLayout()
 	for _, h := range hits {
 		if x < h.x0 || x >= h.x1 {
@@ -137,11 +256,11 @@ func (m *Model) clickFooter(x int) tea.Cmd {
 		}
 		k := keyPress(h.key)
 		if k.Code == 0 {
-			return nil // a key keyPress cannot build (see TestKeyPressCoversEveryBinding)
+			return nil, true // a key keyPress cannot build (see TestKeyPressCoversEveryBinding)
 		}
-		return m.handleKey(k)
+		return m.handleKey(k), true
 	}
-	return nil
+	return nil, false
 }
 
 // startDrag seeks a Seeker top view to line y of the scroll track and

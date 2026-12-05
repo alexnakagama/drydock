@@ -21,4 +21,4 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-  l  logs   d  delete   /  filter                :  command   ?  help   q  quit 
+  l  logs   d  delete   /  filter   :  command   .  actions   ?  help   q  quit 

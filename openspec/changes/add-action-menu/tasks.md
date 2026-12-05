@@ -4,7 +4,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 1. Key binding
 
-- [ ] 1.1 Add `keys.Global.Menu` (`.`, help `. actions`), with a doc comment saying it is reserved and matched after the overlay and input checks. List it in `Global.Bindings()` between `Help` and `Mouse`, and keep it out of `switchKeys`. Update the tests that pin the global list:
+- [x] 1.1 Add `keys.Global.Menu` (`.`, help `. actions`), with a doc comment saying it is reserved and matched after the overlay and input checks. List it in `Global.Bindings()` between `Help` and `Mouse`, and keep it out of `switchKeys`. Update the tests that pin the global list:
   - `TestKindOf`'s global count
   - the hand-written global lists in `TestSwitchKeysReserved` and `TestMarkKeysDistinct`
   - `TestMouseKeyReserved`, which asserts that `Mouse` comes right after `Help`; change it to assert the order `Help, Menu, Mouse`
@@ -13,7 +13,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 2. Menu component
 
-- [ ] 2.1 Add `components.MenuEntry`, `MenuRows`, `MenuWindow` and `MenuView` (design §4), drawn through `dialogBox`, `EdgeLine` and `edgeKeys`, with `enter run` and `esc close` on the bottom edge and the width computed by the menu, not by `dialogWidth`. Verify with `components/menu_test.go` cases:
+- [x] 2.1 Add `components.MenuEntry`, `MenuRows`, `MenuWindow` and `MenuView` (design §4), drawn through `dialogBox`, `EdgeLine` and `edgeKeys`, with `enter run` and `esc close` on the bottom edge and the width computed by the menu, not by `dialogWidth`. Verify with `components/menu_test.go` cases:
   - every output line, with ANSI stripped, has the same width, which is at most `maxW` and at most 60
   - three short entries give a total width of 30, the room the bottom-edge keys need, not 40
   - the keycaps start in one column
@@ -29,7 +29,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 3. Root: state, opening, keys (package `ui`, stub views)
 
-- [ ] 3.1 Add `overlayMenu` and the `menuOf`, `menuCursor`, `menuKey` and `menuFirst` fields, along with these helpers:
+- [x] 3.1 Add `overlayMenu` and the `menuOf`, `menuCursor`, `menuKey` and `menuFirst` fields, along with these helpers:
   - `menuEntries()`: the enabled `KindAction` and `KindToggle` bindings of `top().KeyHelp()` that have help text, in order
   - `menuTitle()`: the `Detailer.Detail()` title, followed by ` · N marked` when `Marker.Marks()` gives marked minus hidden greater than 0; `N marked` alone with no title; otherwise the last crumb, capitalized as `helpSections` names the view
   - `syncMenu()` (design §1), called at the end of `Update` while the menu is open
@@ -38,12 +38,12 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
   - disabled bindings, navigation bindings and bindings without help are left out
   - action and toggle bindings keep their order
   - the titles `web`, `web · 3 marked`, `3 marked` and `Logs` come from stubs that are a `Detailer`, a `Detailer` and `Marker`, a `Marker` with no selection, and a view with crumbs `{"web","logs"}`
-- [ ] 3.2 In `handleKey`, match `keys.Global.Menu` right after `Global.Mouse` (design §3): with entries, open the menu with the cursor on entry 0 and `menuOf = topID()`; with none, show the `statusInfo` message `no actions here`. Verify with package-`ui` tests:
+- [x] 3.2 In `handleKey`, match `keys.Global.Menu` right after `Global.Mouse` (design §3): with entries, open the menu with the cursor on entry 0 and `menuOf = topID()`; with none, show the `statusInfo` message `no actions here`. Verify with package-`ui` tests:
   - `.` opens the menu over a stub with entries
   - `.` over a stub with only navigation bindings opens nothing and shows the message with no `✓`/`✗` glyph
   - `.` with the stub's input focused reaches the stub as a key
   - `.` with help open leaves help open
-- [ ] 3.3 Add `handleMenuKey` to `handleOverlayKey` (design §2). `runMenuEntry` closes the menu, then returns `m.handleKey(keyPress(e.key))`. Verify with package-`ui` tests on a recording stub:
+- [x] 3.3 Add `handleMenuKey` to `handleOverlayKey` (design §2). `runMenuEntry` closes the menu, then returns `m.handleKey(keyPress(e.key))`. Verify with package-`ui` tests on a recording stub:
   - `j` on the last entry wraps to the first, and `k` on the first wraps to the last
   - `g` and Home move to the first entry, and `G` and End to the last
   - with an entry whose first key is `G`, `G` moves the cursor and does not send `G` to the view
@@ -55,7 +55,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
   - Ctrl+C quits
   - Enter with no entries sends nothing
   - a stub action that returns `ui.Confirm` opens the confirmation once the menu has closed
-- [ ] 3.4 Live entries and closing on a view change. Verify with package-`ui` tests:
+- [x] 3.4 Live entries and closing on a view change. Verify with package-`ui` tests:
   - a stub whose `KeyHelp` changes between messages: with the cursor on key `s` relabelled from `stop` to `start`, the cursor stays on `s`
   - the cursor's key disappears: the cursor takes the same index, clamped
   - every entry disappears: `no actions` is drawn and Enter sends nothing
@@ -63,22 +63,22 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 4. Root: drawing, footer, help
 
-- [ ] 4.1 Draw the menu in `overlayView` through `MenuView`, with `maxW = m.width` and `rows = MenuRows(m.bodyHeight())`, reading `menuCursor` and `menuFirst` without changing them. Extract `placeOffset` from `place`, and add `screen.bodyRect` and `menuRect()` (design §5). Verify:
+- [x] 4.1 Draw the menu in `overlayView` through `MenuView`, with `maxW = m.width` and `rows = MenuRows(m.bodyHeight())`, reading `menuCursor` and `menuFirst` without changing them. Extract `placeOffset` from `place`, and add `screen.bodyRect` and `menuRect()` (design §5). Verify:
   - every existing golden is unchanged by this task alone
   - a package-`ui` test at 80×24, 100×30, 160×30 (pane shown) and 80×6 checks that `menuRect()`'s top-left cell holds `╭` and that each shown entry's line (`menuRect.y + 1 + i - menuFirst`) contains that entry's description in the rendered screen
   - at 80×6 the cursor's entry is drawn
   - a golden `menu_80x24.golden` of a stub's menu is added, after review
-- [ ] 4.2 Footer (design §7): add `. actions` to `globalGroup` between `: command` and `? help`, with drop rank 2, and move `? help` to 3. Add the `overlayMenu` case first in `footerLayout`, with the right group `enter run`, `esc close` and no view hints. Verify:
+- [x] 4.2 Footer (design §7): add `. actions` to `globalGroup` between `: command` and `? help`, with drop rank 2, and move `? help` to 3. Add the `overlayMenu` case first in `footerLayout`, with the right group `enter run`, `esc close` and no view hints. Verify:
   - `go test ./internal/ui/...` passes after regenerating only `root_80x24`, `root_100x30`, `root_detail_140x30`, `root_detail_160x30` and `confirm_80x24`, and `git diff --word-diff` shows changes in their footer lines only
   - the existing footer tests, updated for the fourth global hint, pin the drop order `: command`, `q quit`, `. actions`, then `? help`
   - the footer hit for `. actions` carries the key `.`
   - with the menu open, the footer shows `enter run` and `esc close` and no view hint, and a status still shows at the left
-- [ ] 4.3 Help overlay: verify that the package-`ui` help tests list `. actions` in `Global` between `? help` and `m mouse`, also for a stub with no actions, and that the 80×24 help layout still fits (the existing fit tests pass).
+- [x] 4.3 Help overlay: verify that the package-`ui` help tests list `. actions` in `Global` between `? help` and `m mouse`, also for a stub with no actions, and that the 80×24 help layout still fits (the existing fit tests pass).
 
 ## 5. Mouse
 
-- [ ] 5.1 Add `RowAt(y int) bool` to `ui.LineClicker`, with a doc comment saying it reports whether line y shows a row and changes nothing. Implement it in the containers, images, volumes, projects and networks views through `Table.RowAtLine`, returning false while the filter input is focused. Add it to the `mouseList` stub in `internal/ui/mouse_test.go`, so that stub still satisfies `LineClicker` and the existing click tests keep clicking. Verify with a views test for each of the five views: true on a body line with a row, false on the header line, on a blank line and while filtering, and the selection is unchanged after each call.
-- [ ] 5.2 In `handleMouse` (design §6), with the menu open: a left press on a footer hit goes to `clickFooter`; a left press on an entry line runs it; a press on the menu's border does nothing; every other press closes the menu; a wheel step inside moves the cursor without wrapping and updates `menuFirst`. With the menu closed, a right press on a row (`RowAt`, then `ClickLine`) opens the menu; a right press elsewhere, or while blocked, does nothing. Verify with package-`ui` tests on `mouseList`, at coordinates from `screen()`, `menuRect()` and the footer hits:
+- [x] 5.1 Add `RowAt(y int) bool` to `ui.LineClicker`, with a doc comment saying it reports whether line y shows a row and changes nothing. Implement it in the containers, images, volumes, projects and networks views through `Table.RowAtLine`, returning false while the filter input is focused. Add it to the `mouseList` stub in `internal/ui/mouse_test.go`, so that stub still satisfies `LineClicker` and the existing click tests keep clicking. Verify with a views test for each of the five views: true on a body line with a row, false on the header line, on a blank line and while filtering, and the selection is unchanged after each call.
+- [x] 5.2 In `handleMouse` (design §6), with the menu open: a left press on a footer hit goes to `clickFooter`; a left press on an entry line runs it; a press on the menu's border does nothing; every other press closes the menu; a wheel step inside moves the cursor without wrapping and updates `menuFirst`. With the menu closed, a right press on a row (`RowAt`, then `ClickLine`) opens the menu; a right press elsewhere, or while blocked, does nothing. Verify with package-`ui` tests on `mouseList`, at coordinates from `screen()`, `menuRect()` and the footer hits:
   - right-click a row other than the selected one: it is selected and the menu is open
   - right-click the selected row: the menu opens
   - right-click the column header: nothing changes
@@ -99,7 +99,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 6. Real views end to end (package `views`, harness)
 
-- [ ] 6.1 Through the harness, check the rendered menu for real views. These spec scenarios cannot be checked in package `ui`. Verify:
+- [x] 6.1 Through the harness, check the rendered menu for real views. These spec scenarios cannot be checked in package `ui`. Verify:
   - running container: the entries read, in order, `logs`, `stop`, `pause`, `shell`, `inspect`, `restart`, `delete`, `all/running`, `filter`, `prune stopped`, `stats`, `sort cpu`
   - exited container: `start`, and no `pause` or `shell`
   - paused container: `unpause`, and no `start`/`stop` or `shell`
@@ -114,7 +114,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 7. Docs
 
-- [ ] 7.1 Update the README:
+- [x] 7.1 Update the README:
   - add `.` (action menu, global) to the key table
   - add a short "Action menu" paragraph: what it lists, Enter or the entry's key to run, Esc or `.` to close, right-click a row to open it
   - add right-click to the "Mouse" section
@@ -123,7 +123,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 8. Integration checks
 
-- [ ] 8.1 Run `go test ./...`, `go vet ./...` and the project's lint as CI runs it, and confirm that they all pass. Confirm that no golden changed beyond those reviewed in 4.1 and 4.2 (`git status internal/ui/testdata internal/ui/views/testdata`), and run `openspec validate add-action-menu --strict`.
+- [x] 8.1 Run `go test ./...`, `go vet ./...` and the project's lint as CI runs it, and confirm that they all pass. Confirm that no golden changed beyond those reviewed in 4.1 and 4.2 (`git status internal/ui/testdata internal/ui/views/testdata`), and run `openspec validate add-action-menu --strict`.
 
 ## Workflow follow-up
 
