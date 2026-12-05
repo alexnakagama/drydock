@@ -99,7 +99,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 6. Real views end to end (package `views`, harness)
 
-- [ ] 6.1 Through the harness, check the rendered menu for real views. These spec scenarios cannot be checked in package `ui`. Verify:
+- [x] 6.1 Through the harness, check the rendered menu for real views. These spec scenarios cannot be checked in package `ui`. Verify:
   - running container: the entries read, in order, `logs`, `stop`, `pause`, `shell`, `inspect`, `restart`, `delete`, `all/running`, `filter`, `prune stopped`, `stats`, `sort cpu`
   - exited container: `start`, and no `pause` or `shell`
   - paused container: `unpause`, and no `start`/`stop` or `shell`
