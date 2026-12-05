@@ -788,7 +788,7 @@ func (m *Model) clearDetailNote() {
 
 func (m *Model) quit() tea.Cmd {
 	m.quitting = true
-	m.overlay = overlayNone
+	m.closeMenu()
 	m.Close()
 	return tea.Quit
 }

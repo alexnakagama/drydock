@@ -612,7 +612,7 @@ and `· N marked`. In a view with no actions, such as inspect, `.` shows
 `j`/`k` or the arrows move the cursor (wrapping at the ends) and `g`/`G` jump
 to the first/last entry. `Enter` runs the entry under the cursor, and so does
 the entry's own key (`r` restarts), unless the menu uses that key itself
-(`j`, `k`, `g`, `G`, `.`, `Esc`). Running an entry closes the menu and acts
+(`j`, `k`, `g`, `G`, `.`, `Esc`, `Enter`, `Home`, `End` and the arrows). Running an entry closes the menu and acts
 as pressing its key, so `d delete` still asks for confirmation. `Esc` or `.`
 closes the menu without running anything; other keys do nothing. With the
 mouse on, a right click on a row selects it and opens its menu, and a click

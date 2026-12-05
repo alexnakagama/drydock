@@ -123,7 +123,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 8. Integration checks
 
-- [ ] 8.1 Run `go test ./...`, `go vet ./...` and the project's lint as CI runs it, and confirm that they all pass. Confirm that no golden changed beyond those reviewed in 4.1 and 4.2 (`git status internal/ui/testdata internal/ui/views/testdata`), and run `openspec validate add-action-menu --strict`.
+- [x] 8.1 Run `go test ./...`, `go vet ./...` and the project's lint as CI runs it, and confirm that they all pass. Confirm that no golden changed beyond those reviewed in 4.1 and 4.2 (`git status internal/ui/testdata internal/ui/views/testdata`), and run `openspec validate add-action-menu --strict`.
 
 ## Workflow follow-up
 

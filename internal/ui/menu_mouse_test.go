@@ -24,15 +24,6 @@ func (h *mouseHarness) rightClickRow(y int) {
 	h.clickButton(x, py, tea.MouseRight)
 }
 
-// openMenuByKey opens the menu on a mouseHarness with the keyboard.
-func (h *mouseHarness) openMenuByKey() {
-	h.t.Helper()
-	h.press(".")
-	if h.m.overlay != overlayMenu {
-		h.t.Fatalf("overlay = %v, want the menu", h.m.overlay)
-	}
-}
-
 // entryPoint returns a cell on the line of menu entry i, inside the menu.
 func entryPoint(t *testing.T, m *Model, i int) (int, int) {
 	t.Helper()
