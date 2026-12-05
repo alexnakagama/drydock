@@ -41,8 +41,12 @@ The menu SHALL list, in the order the top view reports them, the view's action a
 - **THEN** the delete entry reads `delete 3`, as the footer's bulk hint does
 
 #### Scenario: Logs view
-- **WHEN** a logs view whose stream is still open is on top and the menu is open
-- **THEN** it lists `follow` and `search`, and none of the scrolling keys
+- **WHEN** a logs view whose stream is still open and has no search applied is on top and the menu is open
+- **THEN** it lists `follow`, `search`, `wrap` and `timestamps`, in that order, and none of the scrolling keys
+
+#### Scenario: Logs view with a search
+- **WHEN** a logs view whose stream is still open has a search applied and the menu is open
+- **THEN** it lists `follow`, `search`, `next match`, `previous match`, `matches only`, `wrap` and `timestamps`, in that order
 
 ### Requirement: Entry keys shown as keycaps
 Each entry SHALL show its description at the left and, right-aligned in a column shared by every entry, its key as a keycap drawn as the footer draws keycaps. The entry under the cursor SHALL be drawn with the selection highlight and the selected-row marker, so it is visible without color.

@@ -124,7 +124,11 @@ The overlay's top edge SHALL carry the title `help` at its left. Its bottom edge
 
 #### Scenario: Logs sections
 - **WHEN** the user presses `?` in a logs view
-- **THEN** `/ search` is listed under `Logs`, `G follow` under `Toggles`, and the scrolling keys under `Navigation`, and there is no `Marking` section
+- **THEN** `/ search`, `n next match` and `N previous match` are listed under `Logs`; `G follow`, `f matches only`, `w wrap` and `t timestamps` under `Toggles`; the scrolling keys under `Navigation`; and there is no `Marking` section
+
+#### Scenario: Logs keys that do not apply
+- **WHEN** no log search is applied, wrapping is on, and the user presses `?` in a logs view
+- **THEN** `n`, `N` and `f` are listed dimmed, and so are the sideways scrolling keys
 
 #### Scenario: View with only navigation keys
 - **WHEN** the user presses `?` in an inspect view
@@ -624,7 +628,11 @@ The logs and inspect views SHALL report which of their lines are shown, as `<fir
 - **THEN** the position changes from `481-500/500 · 100%` to `482-501/501 · 100%`
 
 #### Scenario: Searching logs
-- **WHEN** the logs view has 500 lines and a search matches 7 of them, all shown
+- **WHEN** the logs view shows lines 481 to 500 of 500 and a search that matches 7 of them is applied
+- **THEN** the position still counts every line and reads `481-500/500 · 100%`
+
+#### Scenario: Matches-only logs
+- **WHEN** the logs view has 500 lines, a search matches 7 of them, and matches-only mode is on with all 7 shown
 - **THEN** the position counts only the matching lines and reads `1-7/7 · 100%`
 
 #### Scenario: No lines
@@ -757,7 +765,7 @@ An uppercase level word SHALL be recognized as a whole word, not as part of a lo
 - **THEN** `error` is rendered in the error color and `[main]` uses the default color
 
 ### Requirement: Highlighted log search matches
-While a log search is active, the logs view SHALL highlight every occurrence of the search text on the shown lines, case-insensitively, with a highlight background and an underline, so matches are visible without color. A match's highlight SHALL take precedence over its timestamp or level color.
+While a log search is active, the logs view SHALL highlight every occurrence of the search text on the shown lines, case-insensitively, with a highlight background and an underline, so matches are visible without color. A match's highlight SHALL take precedence over its timestamp or level color. The occurrences on the current match's line (see "Log search matches") SHALL be drawn with a stronger highlight than the others, distinct without color too.
 
 #### Scenario: Every occurrence highlighted
 - **WHEN** the user searches for `err` and a shown line reads `ERR: retry after err`
@@ -771,8 +779,16 @@ While a log search is active, the logs view SHALL highlight every occurrence of 
 - **WHEN** `NO_COLOR` is set, or the terminal supports text attributes but not color, and a log search is active
 - **THEN** each match is still underlined
 
+#### Scenario: Current match stands out
+- **WHEN** a search for `err` is applied, and the current match and another matching line are both shown
+- **THEN** the occurrences on the current match's line use the current-match highlight and those on the other line use the regular match highlight
+
+#### Scenario: Current match without color
+- **WHEN** `NO_COLOR` is set and a log search is applied
+- **THEN** the occurrences on the current match's line are shown in reverse video as well as underlined, and other occurrences are underlined only
+
 ### Requirement: Content coloring keeps text unchanged
-Coloring in the inspect and logs views SHALL only add styling. The characters shown, line widths, truncation, horizontal scrolling and what search matches SHALL be identical to the uncolored output, on light and dark palettes and on terminals without color.
+Coloring in the inspect and logs views SHALL only add styling. The characters shown, line widths, truncation, wrapping, horizontal scrolling and what search matches SHALL be identical to the uncolored output, on light and dark palettes and on terminals without color.
 
 #### Scenario: Plain text identical
 - **WHEN** the inspect or logs view is rendered and its styling is stripped
@@ -781,6 +797,10 @@ Coloring in the inspect and logs views SHALL only add styling. The characters sh
 #### Scenario: Light palette
 - **WHEN** the terminal reports a light background
 - **THEN** inspect and log coloring uses the light palette's colors, and every colored token remains readable against the background
+
+#### Scenario: Wrapped lines
+- **WHEN** wrapping is on in the logs view and the view is rendered with its styling stripped
+- **THEN** every row holds the same text as the same view rendered without content coloring
 
 ### Requirement: Footer keycaps
 Each key in the footer SHALL be drawn as a keycap: the key's text padded by one cell on each side, on a subtle background distinct from the terminal's, followed by a space and the hint's description in the muted color. The keycap background SHALL come from the active palette. Without color, the padding SHALL still separate the key from its description. Hints quoted elsewhere in the specs are written without keycap padding.
@@ -1027,7 +1047,11 @@ While the frame is drawn and the top view has more lines than it shows (see "Scr
 - **THEN** the frame's right side is the plain border on every line, with no thumb
 
 #### Scenario: Searching logs
-- **WHEN** the frame is drawn, the logs view has 500 lines and a search matches 7 of them, all shown
+- **WHEN** the frame is drawn, the logs view's area is 20 lines tall, it has 500 lines, and a search that matches 7 of them is applied
+- **THEN** a thumb is drawn, sized for 20 shown of 500
+
+#### Scenario: Matches-only logs
+- **WHEN** the frame is drawn, the logs view has 500 lines, a search matches 7 of them, and matches-only mode is on with all 7 shown
 - **THEN** no thumb is drawn
 
 #### Scenario: No lines yet
@@ -1112,3 +1136,18 @@ The help overlay SHALL list `.` with the description `actions` in its `Global` s
 #### Scenario: Listed in views without actions
 - **WHEN** an inspect view is on top and the user presses `?`
 - **THEN** the `Global` section still lists `. actions`
+
+### Requirement: Scroll position in wrapped logs
+While the logs view wraps lines, its scroll position SHALL still count lines, not screen rows: `<first>` SHALL be the first line whose first row is shown, and `<last>` the last line whose last row is shown. When no line is shown whole, both SHALL be the line at the top of the window.
+
+#### Scenario: Wrapped logs
+- **WHEN** wrapping is on, the logs view has 500 lines, line 101 is cut at the top of the window with its last row shown, lines 102 to 110 are shown whole, and only the first row of line 111 is shown
+- **THEN** the position reads `102-110/500 · 22%`
+
+#### Scenario: One line taller than the window
+- **WHEN** wrapping is on and the window shows rows 3 to 22 of line 40, which has 30 rows, of 500 lines
+- **THEN** the position reads `40-40/500 · 8%`
+
+#### Scenario: Wrapped end of the output
+- **WHEN** wrapping is on and the last row of the newest line is at the bottom of the window
+- **THEN** `<last>` is the newest line, the percentage is 100%, and the scrollbar thumb is at the bottom end of the track

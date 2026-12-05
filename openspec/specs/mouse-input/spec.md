@@ -37,7 +37,7 @@ In a list view (containers, images, volumes, projects, networks), each wheel ste
 - **THEN** row 21 is selected and the body shows rows 2 to 21
 
 ### Requirement: Wheel scrolls logs and inspect
-In the logs and inspect views, each wheel step down over the content area SHALL scroll the output three lines down, and each step up three lines up, without scrolling past either end. Each horizontal wheel step SHALL scroll sideways as the left and right arrow keys do. In the logs view, scrolling away from the newest line SHALL pause following, and scrolling back to it SHALL resume following, as the scrolling keys do.
+In the logs and inspect views, each wheel step down over the content area SHALL scroll the output three lines down, and each step up three lines up, without scrolling past either end. Each horizontal wheel step SHALL scroll sideways as the left and right arrow keys do. A logs view that wraps lines follows "Wheel in wrapped logs" instead. In the logs view, scrolling away from the newest line SHALL pause following, and scrolling back to it SHALL resume following, as the scrolling keys do.
 
 #### Scenario: Wheel in inspect
 - **WHEN** the inspect view shows lines 1 to 20 of 100 and the user turns the wheel down one step
@@ -233,3 +233,18 @@ The help overlay SHALL list `m` with the description `mouse` in its `Global` sec
 #### Scenario: Not in the footer
 - **WHEN** the containers view is on top and no overlay is open
 - **THEN** the footer does not show `m`
+
+### Requirement: Wheel in wrapped logs
+While the logs view wraps lines, each wheel step over the content area SHALL scroll three screen rows instead of three lines, and horizontal wheel steps SHALL do nothing. Following SHALL pause and resume as it does for the other wheel steps.
+
+#### Scenario: Wheel in wrapped logs
+- **WHEN** the logs view wraps lines, a 10-row line is at the top of the window starting with its first row, and the user turns the wheel down one step
+- **THEN** the window starts with that line's fourth row
+
+#### Scenario: Horizontal wheel in wrapped logs
+- **WHEN** the logs view wraps lines and the user pushes the wheel right one step
+- **THEN** nothing scrolls
+
+#### Scenario: Wheel resumes following in wrapped logs
+- **WHEN** the logs view wraps lines, following is paused two rows above the end, and the user turns the wheel down one step
+- **THEN** the last row of the newest line is shown at the bottom and the header shows `following`

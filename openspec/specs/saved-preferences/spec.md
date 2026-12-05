@@ -7,7 +7,7 @@ Lets drydock start the way the user left it, by remembering a small set of displ
 ## Requirements
 
 ### Requirement: Remembered settings
-drydock SHALL remember, across runs, exactly these settings: whether the containers views show stats (`t`), the containers sort order (`o`), whether the root containers view lists all containers or running ones only (`a` there), whether the images view shows dangling images (`a` there), whether the detail pane is turned on (`v`), and whether the mouse is turned on (`m`). It SHALL NOT save filters, marks, the selection, the active resource, or the `a` mode of a drill-down containers view.
+drydock SHALL remember, across runs, exactly these settings: whether the containers views show stats (`t`), the containers sort order (`o`), whether the root containers view lists all containers or running ones only (`a` there), whether the images view shows dangling images (`a` there), whether the detail pane is turned on (`v`), whether the mouse is turned on (`m`), and whether the logs views wrap lines (`w` there) and show timestamps (`t` there). It SHALL NOT save filters, log searches, matches-only mode, marks, the selection, the active resource, or the `a` mode of a drill-down containers view.
 
 #### Scenario: Stats remembered
 - **WHEN** the user turns stats on with `t`, quits, and starts drydock again
@@ -33,6 +33,14 @@ drydock SHALL remember, across runs, exactly these settings: whether the contain
 - **WHEN** the user turns the mouse off with `m`, quits, and starts drydock again
 - **THEN** drydock asks the terminal for no mouse events
 
+#### Scenario: Log wrapping and timestamps remembered
+- **WHEN** the user presses `w` and `t` in a logs view, quits, starts drydock again, and opens a container's logs
+- **THEN** long lines wrap and each line starts with its timestamp
+
+#### Scenario: Log search not remembered
+- **WHEN** the user applies a search with matches-only mode on in a logs view, quits, starts drydock again, and opens the same container's logs
+- **THEN** no search is applied and every line is shown
+
 #### Scenario: Drill-down mode not remembered
 - **WHEN** the root containers view is saved as running-only, the user opens the containers using an image, presses `a` there to list running containers only, quits, and starts drydock again
 - **THEN** the root containers view lists running containers only, and the containers drill-down from an image starts in all mode
@@ -42,7 +50,7 @@ drydock SHALL remember, across runs, exactly these settings: whether the contain
 - **THEN** the containers view has no filter applied
 
 ### Requirement: Defaults without saved settings
-When no setting has been saved, drydock SHALL start with stats off, the containers sorted by name, the root containers view listing running containers only, the images view hiding dangling images, the detail pane turned on, and the mouse turned on. A setting that is missing from the saved settings SHALL take its default, without affecting the settings that are present.
+When no setting has been saved, drydock SHALL start with stats off, the containers sorted by name, the root containers view listing running containers only, the images view hiding dangling images, the detail pane turned on, the mouse turned on, and the logs views neither wrapping lines nor showing timestamps. A setting that is missing from the saved settings SHALL take its default, without affecting the settings that are present.
 
 #### Scenario: First run
 - **WHEN** drydock starts and nothing has been saved yet
@@ -59,6 +67,10 @@ When no setting has been saved, drydock SHALL start with stats off, the containe
 #### Scenario: Settings saved before mouse support
 - **WHEN** the saved settings were written by a drydock version without mouse support, and record the detail pane turned off
 - **THEN** drydock starts with the detail pane turned off and the mouse turned on
+
+#### Scenario: Settings saved before log settings
+- **WHEN** the saved settings were written by a drydock version without the log settings, and record the mouse turned off
+- **THEN** drydock starts with the mouse turned off, and logs views neither wrap lines nor show timestamps
 
 ### Requirement: Sort implies stats when loaded
 When the saved sort order is CPU or MEM, drydock SHALL start with stats on, even if the saved settings say stats are off.
