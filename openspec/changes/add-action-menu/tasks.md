@@ -29,7 +29,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 3. Root: state, opening, keys (package `ui`, stub views)
 
-- [ ] 3.1 Add `overlayMenu` and the `menuOf`, `menuCursor`, `menuKey` and `menuFirst` fields, along with these helpers:
+- [x] 3.1 Add `overlayMenu` and the `menuOf`, `menuCursor`, `menuKey` and `menuFirst` fields, along with these helpers:
   - `menuEntries()`: the enabled `KindAction` and `KindToggle` bindings of `top().KeyHelp()` that have help text, in order
   - `menuTitle()`: the `Detailer.Detail()` title, followed by ` · N marked` when `Marker.Marks()` gives marked minus hidden greater than 0; `N marked` alone with no title; otherwise the last crumb, capitalized as `helpSections` names the view
   - `syncMenu()` (design §1), called at the end of `Update` while the menu is open
@@ -38,12 +38,12 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
   - disabled bindings, navigation bindings and bindings without help are left out
   - action and toggle bindings keep their order
   - the titles `web`, `web · 3 marked`, `3 marked` and `Logs` come from stubs that are a `Detailer`, a `Detailer` and `Marker`, a `Marker` with no selection, and a view with crumbs `{"web","logs"}`
-- [ ] 3.2 In `handleKey`, match `keys.Global.Menu` right after `Global.Mouse` (design §3): with entries, open the menu with the cursor on entry 0 and `menuOf = topID()`; with none, show the `statusInfo` message `no actions here`. Verify with package-`ui` tests:
+- [x] 3.2 In `handleKey`, match `keys.Global.Menu` right after `Global.Mouse` (design §3): with entries, open the menu with the cursor on entry 0 and `menuOf = topID()`; with none, show the `statusInfo` message `no actions here`. Verify with package-`ui` tests:
   - `.` opens the menu over a stub with entries
   - `.` over a stub with only navigation bindings opens nothing and shows the message with no `✓`/`✗` glyph
   - `.` with the stub's input focused reaches the stub as a key
   - `.` with help open leaves help open
-- [ ] 3.3 Add `handleMenuKey` to `handleOverlayKey` (design §2). `runMenuEntry` closes the menu, then returns `m.handleKey(keyPress(e.key))`. Verify with package-`ui` tests on a recording stub:
+- [x] 3.3 Add `handleMenuKey` to `handleOverlayKey` (design §2). `runMenuEntry` closes the menu, then returns `m.handleKey(keyPress(e.key))`. Verify with package-`ui` tests on a recording stub:
   - `j` on the last entry wraps to the first, and `k` on the first wraps to the last
   - `g` and Home move to the first entry, and `G` and End to the last
   - with an entry whose first key is `G`, `G` moves the cursor and does not send `G` to the view
@@ -55,7 +55,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
   - Ctrl+C quits
   - Enter with no entries sends nothing
   - a stub action that returns `ui.Confirm` opens the confirmation once the menu has closed
-- [ ] 3.4 Live entries and closing on a view change. Verify with package-`ui` tests:
+- [x] 3.4 Live entries and closing on a view change. Verify with package-`ui` tests:
   - a stub whose `KeyHelp` changes between messages: with the cursor on key `s` relabelled from `stop` to `start`, the cursor stays on `s`
   - the cursor's key disappears: the cursor takes the same index, clamped
   - every entry disappears: `no actions` is drawn and Enter sends nothing

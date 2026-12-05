@@ -37,6 +37,7 @@ const (
 	overlayHelp
 	overlayConfirm
 	overlayPrompt
+	overlayMenu
 )
 
 type statusKind int
@@ -103,6 +104,15 @@ type Model struct {
 	prompt   components.Prompt
 	onSubmit func(string) tea.Cmd
 	dialogOf uint64 // id of the view that opened the confirm or prompt
+
+	// The action menu (see menu.go). menuOf is the id of the view it was
+	// opened on, menuCursor the index of the cursor's entry and menuKey that
+	// entry's key, which keeps the cursor on it while entries change, and
+	// menuFirst the first entry of the scroll window.
+	menuOf     uint64
+	menuCursor int
+	menuKey    string
+	menuFirst  int
 
 	status        status
 	statusPending time.Duration // expiry to arm once the status is visible; 0 if armed
@@ -284,8 +294,17 @@ func (m *Model) Close() {
 	m.stack = nil
 }
 
-// Update implements tea.Model.
+// Update implements tea.Model. While the action menu is open it then brings
+// the menu up to date with its view (see syncMenu), whatever the message was.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	model, cmd := m.update(msg)
+	if !m.quitting {
+		m.syncMenu()
+	}
+	return model, cmd
+}
+
+func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	if m.quitting {
 		switch p := msg.(type) {
 		case pushMsg:
@@ -510,6 +529,9 @@ func (m *Model) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	if key.Matches(msg, g.Mouse) {
 		return m.toggleMouse()
 	}
+	if key.Matches(msg, g.Menu) {
+		return m.openMenu()
+	}
 	if key.Matches(msg, g.Detail) {
 		// Only list views have a pane; elsewhere the key is the view's.
 		if _, ok := m.top().(Detailer); ok {
@@ -598,6 +620,9 @@ func (m *Model) handleOverlayKey(msg tea.KeyPressMsg) tea.Cmd {
 			m.overlay = overlayNone
 		}
 		return nil
+
+	case overlayMenu:
+		return m.handleMenuKey(msg)
 
 	case overlayConfirm:
 		outcome := m.confirm.Update(msg)
