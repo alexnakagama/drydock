@@ -33,7 +33,7 @@
 
 ## 6. Documentation
 
-- [ ] 6.1 Update the README: the logs keys (`/`, `n`, `N`, `f`, `w`, `t`, `G`, `r`), a short note that `/` now highlights in place and `f` narrows to matching lines, and the remembered-settings list and `state.json` example with the `logs` group. Verify that the documented keys match `keys.Logs` and that the example matches `encode` output for those settings.
+- [x] 6.1 Update the README: the logs keys (`/`, `n`, `N`, `f`, `w`, `t`, `G`, `r`), a short note that `/` now highlights in place and `f` narrows to matching lines, and the remembered-settings list and `state.json` example with the `logs` group. Verify that the documented keys match `keys.Logs` and that the example matches `encode` output for those settings.
 
 ## 7. Integration checks
 

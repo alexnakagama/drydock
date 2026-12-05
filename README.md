@@ -230,8 +230,9 @@ header shows the whole breadcrumb, with the last segment in bold.
 After the breadcrumb, the header shows the current view's modes as pills,
 each padded by one cell on a subtle background: `running` or `all`,
 `stats` and `sort mem` in a containers view, `tagged` or `all` in the
-images view, `following`, `paused` or `ended` in the logs view, and an
-applied filter or log search, such as `/pos`. Without color the padding
+images view, `following`, `paused` or `ended` in the logs view, `matches only`
+in the logs view's matches-only mode, and an applied filter or log search,
+such as `/pos`. Without color the padding
 still keeps the pills apart. When the header is too narrow, whole pills are
 dropped from the last one, with the filter's pill kept until it is the only
 one left; a pill is never cut in the middle. Only once no pill is left is
@@ -271,8 +272,9 @@ many rows are listed: `3/12`, or `3/5 of 12` while a filter is applied. The
 number after `of` counts the rows of the current view, so with `a` off it can
 be lower than the tab count. The logs and inspect views show which lines are
 on screen, how many there are, and how far down the last shown line is, as
-`13-24/40 · 60%`; while a logs search is applied they count matching lines
-only, and they show nothing while there are no lines yet. When the title and
+`13-24/40 · 60%` (counting lines, not screen rows, when the logs view wraps);
+in the logs view's matches-only mode (`f`) they count
+matching lines only, and they show nothing while there are no lines yet. When the title and
 the position do not both fit, the position is shown in full and the title
 gives way from the front: its leading segments are replaced by `…`, as in
 `… > web > logs` and then `… > logs`, and only then is the last segment
@@ -355,9 +357,10 @@ level in uppercase is recognized as a whole word anywhere in that window. In
 any other case it is recognized only as the value of `level=` or `lvl=`, as a
 JSON `"level"` value, or alone in square brackets (`level=error`, `lvl=Warn`,
 `"level":"error"`, `[debug]`), so prose like "no error" is not colored. While
-a log search is active, every match on the shown lines is highlighted and
-underlined, so matches stay visible without color. Coloring never changes the
-text shown, line widths or horizontal scrolling.
+a log search is applied, every match on the shown lines is highlighted and
+underlined, and the current match is drawn in reverse video, so matches stay
+visible without color. Coloring never changes the text shown, line widths or
+horizontal scrolling.
 
 The footer line holds the current view's key hints at the left and the
 global keys (`: command`, `. actions`, `? help`, `q quit`) at the right. Each key is drawn
@@ -564,7 +567,7 @@ Global keys and list navigation:
 | `Space`           | Mark or unmark the selected row and move down (see marking rows above) |
 | `Ctrl+A`          | Mark every listed row, or unmark them all                     |
 | `v`               | Show or hide the detail pane in list views (needs the frame and 139 columns) |
-| `Esc`             | Clear the filter, then the marks, otherwise go back to the previous view |
+| `Esc`             | Clear the filter (or the log search), then the marks, otherwise go back to the previous view |
 | `.`               | Action menu: the current view's actions (see [Action menu](#action-menu)) |
 | `m`               | Turn the mouse on or off (see [Mouse](#mouse))                |
 | `?`               | Help                                                          |
@@ -585,7 +588,7 @@ are kept:
 | Volumes    | `Enter` containers using it, `c` create, `d` delete, `i` inspect, `P` prune unused |
 | Projects   | `Enter` containers, `s` start/stop, `r` restart                    |
 | Networks   | `Enter` containers attached to it, `i` inspect, `d` delete (not on built-in networks), `P` prune unused |
-| Logs       | `G` follow, `/` search, `r` reopen an ended stream                 |
+| Logs       | `G` follow, `/` search, `n`/`N` next/previous match, `f` matches only, `w` wrap, `t` timestamps, `r` reopen an ended stream |
 
 Flags:
 
@@ -676,13 +679,51 @@ Other `docker run` options (networks, resource limits, labels, a custom
 command or entrypoint, an interactive TTY and so on) are not available; use
 `docker run` for those.
 
+### Logs
+
+The logs view streams a container's output, starting with its last 1 000 lines
+and keeping at most the newest 10 000 (and 32 MiB of text).
+Scrolling up pauses following, and the header then reads `paused`, or
+`paused · 42 new` once lines have arrived since (only matching lines in
+matches-only mode); `G` or scrolling back to the newest line resumes it.
+
+- `/` opens the search, which applies as you type; Enter keeps it and Esc
+  clears it. Every line stays shown and each occurrence of the text is
+  highlighted in place (case-insensitively). The search matches the
+  container's own text, never the timestamp column. One match is the current
+  one, and the header shows its position as `/error 3/7`, or `/error no match`.
+  When the search starts, the current match is the newest one at or above the
+  line last shown (the newest line while following), or the oldest one if
+  there is none, and the view scrolls to show it. A first match that arrives
+  later becomes current without scrolling.
+- `n` and `N` move to the next newer and the next older match, wrapping around
+  at the ends with a status message. They do nothing without a search.
+- `f` narrows the view to the matching lines; pressing it again shows every
+  line. The header shows a `matches only` pill while it is on. Esc clears the
+  search and, with it, matches-only mode. `f` does nothing without a search.
+- `w` wraps long lines onto several rows instead of scrolling them sideways,
+  so `←` and `→` do nothing while it is on. The wheel and the page keys then
+  scroll by rows.
+- `t` shows the time the engine recorded for each line, in UTC as
+  `2026-11-28T10:15:02.123Z`, as a dimmed column that counts toward the
+  line's width. A line without a recorded time, or the continuation of a line split
+  for length, gets blank space of the same width. Turning it on or off does
+  not reopen the stream.
+
+- `G` follows the newest line again, and `r` reopens the stream once it has
+  ended, replacing the kept lines with the new backlog and keeping the search.
+
+`w` and `t` apply to every logs view and are remembered (see
+[Remembered settings](#remembered-settings)); a search is not.
+
 ### Mouse
 
 drydock uses the mouse while it is turned on, which it is by default:
 
 - The wheel moves the selection one row per step in the list views, and
   scrolls the logs and inspect views three lines per step (sideways with a
-  horizontal wheel). Scrolling the logs up pauses following, and scrolling
+  horizontal wheel). While the logs view wraps lines, a step scrolls three
+  screen rows and the horizontal wheel does nothing. Scrolling the logs up pauses following, and scrolling
   back to the newest line resumes it, as the keys do.
 - A click on a row selects it, and the detail pane follows.
 - A right click on a row selects it and opens its action menu (see
@@ -720,15 +761,17 @@ you change one, with no command and no file to edit:
 - `a` in the root containers view: running containers only, or all;
 - `a` in the images view: dangling images hidden or shown;
 - `v`: the detail pane shown or hidden;
-- `m`: the mouse on or off.
+- `m`: the mouse on or off;
+- `w` and `t` in the logs view: line wrapping and timestamps.
 
-Nothing else is saved: not filters, marks, the selection or the current
+Nothing else is saved: not filters, log searches, marks, the selection or the current
 view, and not the `a` mode of a containers drill-down (the containers using
 an image, volume, network or project), which always starts showing all
 containers. The first time you run drydock it starts with stats off, sorted
 by name, running containers only, dangling images hidden, the detail pane
-shown and the mouse on. A setting the file does not record, such as the mouse
-in a file saved by an earlier version, takes its default. A remembered
+shown, the mouse on, and logs neither wrapped nor timestamped. A setting the file does not record, such as the mouse
+or the logs settings in a file saved by an earlier version, takes its
+default. A remembered
 CPU or MEM sort always starts with stats on. The root
 containers view and the images view start in the remembered `a` mode
 whenever they are opened, including with `:containers`, `:images`, a number
@@ -763,13 +806,19 @@ With every setting at its default, the file reads:
   },
   "input": {
     "mouse": true
+  },
+  "logs": {
+    "wrap": false,
+    "timestamps": false
   }
 }
 ```
 
 `sort` is `name`, `cpu` or `mem`, `containers.all` is the root containers
 view's `a` mode, `images.all` the images view's, `layout.detail` whether
-the detail pane is shown, and `input.mouse` whether the mouse is on.
+the detail pane is shown, `input.mouse` whether the mouse is on, and
+`logs.wrap` and `logs.timestamps` whether the logs view wraps lines and shows
+timestamps.
 
 The file is read once, when the terminal UI starts: `-version`, `-h` and
 startup errors never touch it. Several drydock instances do not see each
