@@ -375,20 +375,23 @@ func (e *env) statusLine() string {
 
 // footerRightGroups lists, longest first, the plain texts the footer's right
 // group can show: the global hints (with `? help` or `? more`, after
-// `: command` and then `q quit` are dropped), the input keys and the help
-// overlay's keys. It mirrors the ui package's list, which is built from the
+// `: command`, `q quit` and then `. actions` are dropped), the input keys,
+// the help overlay's keys and the action menu's keys. It mirrors the ui package's list, which is built from the
 // code (this package cannot import ui's test helpers);
 // TestHarnessStatusLine fails if a label drifts from it.
 var footerRightGroups = func() []string {
 	hint := func(k, d string) string { return " " + k + "  " + d }
 	var out []string
 	add := func(hs ...string) { out = append(out, strings.Join(hs, "  ")) }
-	cmd, quit := hint(":", "command"), hint("q", "quit")
+	cmd, act, quit := hint(":", "command"), hint(".", "actions"), hint("q", "quit")
 	for _, help := range []string{hint("?", "help"), hint("?", "more")} {
-		add(cmd, help, quit)
-		add(help, quit)
+		add(cmd, act, help, quit)
+		add(act, help, quit)
+		add(act, help)
 		add(help)
 	}
+	add(hint("enter", "run"), hint("esc", "close"))
+	add(hint("esc", "close"))
 	add(hint("enter", "apply"), hint("esc", "cancel"))
 	add(hint("esc", "cancel"))
 	add(hint("?", "help"), hint("esc", "close"))

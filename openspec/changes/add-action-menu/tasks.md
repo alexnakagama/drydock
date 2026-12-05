@@ -63,17 +63,17 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 4. Root: drawing, footer, help
 
-- [ ] 4.1 Draw the menu in `overlayView` through `MenuView`, with `maxW = m.width` and `rows = MenuRows(m.bodyHeight())`, reading `menuCursor` and `menuFirst` without changing them. Extract `placeOffset` from `place`, and add `screen.bodyRect` and `menuRect()` (design §5). Verify:
+- [x] 4.1 Draw the menu in `overlayView` through `MenuView`, with `maxW = m.width` and `rows = MenuRows(m.bodyHeight())`, reading `menuCursor` and `menuFirst` without changing them. Extract `placeOffset` from `place`, and add `screen.bodyRect` and `menuRect()` (design §5). Verify:
   - every existing golden is unchanged by this task alone
   - a package-`ui` test at 80×24, 100×30, 160×30 (pane shown) and 80×6 checks that `menuRect()`'s top-left cell holds `╭` and that each shown entry's line (`menuRect.y + 1 + i - menuFirst`) contains that entry's description in the rendered screen
   - at 80×6 the cursor's entry is drawn
   - a golden `menu_80x24.golden` of a stub's menu is added, after review
-- [ ] 4.2 Footer (design §7): add `. actions` to `globalGroup` between `: command` and `? help`, with drop rank 2, and move `? help` to 3. Add the `overlayMenu` case first in `footerLayout`, with the right group `enter run`, `esc close` and no view hints. Verify:
+- [x] 4.2 Footer (design §7): add `. actions` to `globalGroup` between `: command` and `? help`, with drop rank 2, and move `? help` to 3. Add the `overlayMenu` case first in `footerLayout`, with the right group `enter run`, `esc close` and no view hints. Verify:
   - `go test ./internal/ui/...` passes after regenerating only `root_80x24`, `root_100x30`, `root_detail_140x30`, `root_detail_160x30` and `confirm_80x24`, and `git diff --word-diff` shows changes in their footer lines only
   - the existing footer tests, updated for the fourth global hint, pin the drop order `: command`, `q quit`, `. actions`, then `? help`
   - the footer hit for `. actions` carries the key `.`
   - with the menu open, the footer shows `enter run` and `esc close` and no view hint, and a status still shows at the left
-- [ ] 4.3 Help overlay: verify that the package-`ui` help tests list `. actions` in `Global` between `? help` and `m mouse`, also for a stub with no actions, and that the 80×24 help layout still fits (the existing fit tests pass).
+- [x] 4.3 Help overlay: verify that the package-`ui` help tests list `. actions` in `Global` between `? help` and `m mouse`, also for a stub with no actions, and that the 80×24 help layout still fits (the existing fit tests pass).
 
 ## 5. Mouse
 

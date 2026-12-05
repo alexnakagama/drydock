@@ -508,3 +508,17 @@ func TestHelpSectionsListMouse(t *testing.T) {
 		})
 	}
 }
+
+// Spec "Menu key in the help overlay": a view with nothing to list still has
+// `. actions` between `? help` and `m mouse` in Global.
+func TestHelpSectionsListMenuWithoutActions(t *testing.T) {
+	m := helpModel(t, "stub", &menuStub{crumbs: []string{"stub"}})
+	global, ok := sectionKeys(m.helpSections(), "Global")
+	if !ok {
+		t.Fatal("no Global section")
+	}
+	i := slices.Index(global, "? help")
+	if i < 0 || i+2 >= len(global) || global[i+1] != ". actions" || global[i+2] != "m mouse" {
+		t.Errorf("Global %v, want ? help, . actions, m mouse in a row", global)
+	}
+}

@@ -9,4 +9,4 @@
 │line 18                                                                       ┃
 │line 19                                                                       ┃
 ╰──────────────────────────────────────────────────────────────────────────────╯
-  G  follow   /  search   ↑/k  up   ↓/j  down    :  command   ?  more   q  quit 
+  G  follow   /  search   ↑/k  up   :  command   .  actions   ?  more   q  quit 

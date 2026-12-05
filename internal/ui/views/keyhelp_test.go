@@ -205,32 +205,32 @@ func TestContainersFooterPauseHint(t *testing.T) {
 
 // TestFooterDropsStatsHintFirst checks that the o and t hints are the
 // first view hints dropped from a narrow footer, o before t, now that P
-// comes before them. The global group (31 cells) stays at the right, so the
-// view hints get the width minus 35 cells (edges, group and gap). At 165
+// comes before them. The global group (44 cells) stays at the right, so the
+// view hints get the width minus 48 cells (edges, group and gap). At 178
 // columns that is 130: room for the hints up to P prune stopped (126) but
 // not t stats (137); retune the width if a hint before them changes length.
 func TestFooterDropsStatsHintFirst(t *testing.T) {
 	f, _ := sample()
-	e := newEnv(t, f, 165, 12)
+	e := newEnv(t, f, 178, 12)
 	e.selectRow("web")
 	ft := e.footer()
 	if strings.Contains(ft, "o  sort") || strings.Contains(ft, "t  stats") || !strings.Contains(ft, " P  prune stopped") ||
-		!strings.HasSuffix(ft, " :  command   ?  more   q  quit") {
+		!strings.HasSuffix(ft, " :  command   .  actions   ?  more   q  quit") {
 		t.Errorf("footer %q, want P prune stopped kept and o sort cpu and t stats dropped", ft)
 	}
 }
 
 // TestFooterDropsSortHintBeforeStats checks that a footer with room for t
-// but not for o drops only o. At 180 columns the view hints get 145 cells
+// but not for o drops only o. At 193 columns the view hints get 145 cells
 // beside the global group: room for the hints up to t stats (137) but not
 // o sort cpu (151); retune the width if a hint before them changes length.
 func TestFooterDropsSortHintBeforeStats(t *testing.T) {
 	f, _ := sample()
-	e := newEnv(t, f, 180, 12)
+	e := newEnv(t, f, 193, 12)
 	e.selectRow("web")
 	ft := e.footer()
 	if strings.Contains(ft, "o  sort") || !strings.Contains(ft, " P  prune stopped   t  stats ") ||
-		!strings.HasSuffix(ft, " :  command   ?  more   q  quit") {
+		!strings.HasSuffix(ft, " :  command   .  actions   ?  more   q  quit") {
 		t.Errorf("footer %q, want t stats kept and o sort cpu dropped", ft)
 	}
 }

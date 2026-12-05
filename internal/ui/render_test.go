@@ -78,6 +78,7 @@ func footerTestHints() []string {
 // Plain forms of the right groups' hints.
 const (
 	plainCommand = " :  command"
+	plainActions = " .  actions"
 	plainHelp    = " ?  help"
 	plainMore    = " ?  more"
 	plainQuit    = " q  quit"
@@ -125,17 +126,17 @@ func TestLayoutFooterViewHints(t *testing.T) {
 		kept  int      // leading view hints shown
 		right []string // the right group, in order
 	}{
-		{200, 12, []string{plainCommand, plainHelp, plainQuit}},
-		{130, 8, []string{plainCommand, plainMore, plainQuit}},
-		{100, 5, []string{plainCommand, plainMore, plainQuit}},
-		{60, 2, []string{plainCommand, plainMore, plainQuit}},
-		{30, 1, []string{plainMore, plainQuit}}, // `: command` dropped first
-		{12, 0, []string{plainMore}},            // then `q quit`
-		{9, 0, nil},                             // not even `? more` fits with the edges
+		{200, 12, []string{plainCommand, plainActions, plainHelp, plainQuit}},
+		{130, 7, []string{plainCommand, plainActions, plainMore, plainQuit}},
+		{100, 4, []string{plainCommand, plainActions, plainMore, plainQuit}},
+		{60, 1, []string{plainCommand, plainActions, plainMore, plainQuit}},
+		{30, 0, []string{plainActions, plainMore}}, // `: command` dropped first, then `q quit`
+		{12, 0, []string{plainMore}},               // then `. actions`
+		{9, 0, nil},                                // not even `? more` fits with the edges
 	} {
 		name := "width " + strconv.Itoa(tc.width)
 		line := layoutLine(tc.width, leftSlot{kind: leftHints, hints: view}, globalGroup())
-		plain := checkFooterLine(t, name, line, tc.width, append(view, plainCommand, plainHelp, plainMore, plainQuit))
+		plain := checkFooterLine(t, name, line, tc.width, append(view, plainCommand, plainActions, plainHelp, plainMore, plainQuit))
 		if strings.Contains(plain, "…") {
 			t.Errorf("%s: %q is cut", name, plain)
 		}
@@ -177,13 +178,13 @@ func TestLayoutFooterSkipsDisabled(t *testing.T) {
 	if !strings.HasPrefix(plain, "  l  logs   d  delete ") || strings.Contains(plain, "shell") {
 		t.Errorf("footer %q, want l logs then d delete and no x shell", plain)
 	}
-	if !strings.HasSuffix(plain, plainCommand+hintSep+plainHelp+hintSep+plainQuit+" ") {
+	if !strings.HasSuffix(plain, plainGlobal+" ") {
 		t.Errorf("footer %q, want the global group with ? help", plain)
 	}
 }
 
 func TestLayoutFooterStatus(t *testing.T) {
-	right := []string{plainCommand, plainHelp, plainQuit}
+	right := []string{plainCommand, plainActions, plainHelp, plainQuit}
 	for _, tc := range []struct {
 		name      string
 		width     int
@@ -193,10 +194,10 @@ func TestLayoutFooterStatus(t *testing.T) {
 	}{
 		{"short at 130", 130, "✓ stop web: done", true, false},
 		{"short at 100", 100, "✓ stop web: done", true, false},
-		{"short at 60", 60, "✓ stop web: done", true, false},
-		// 2 edges + 27 + 2 gap + 31 = 62 > 60: the status takes the line.
-		{"beside room exceeded at 60", 60, "✗ " + strings.Repeat("e", 25), false, false},
-		{"exactly beside at 62", 62, "✗ " + strings.Repeat("e", 25), true, false},
+		{"short at 70", 70, "✓ stop web: done", true, false},
+		// 2 edges + 27 + 2 gap + 44 = 75 > 74: the status takes the line.
+		{"beside room exceeded at 74", 74, "✗ " + strings.Repeat("e", 25), false, false},
+		{"exactly beside at 75", 75, "✗ " + strings.Repeat("e", 25), true, false},
 		{"long at 100", 100, "✗ " + strings.Repeat("e", 80), false, false},
 		{"wider than the line at 100", 100, "✗ " + strings.Repeat("e", 150), false, true},
 		// At 30 the group is `? help  q quit` (18 cells).
@@ -223,7 +224,7 @@ func TestLayoutFooterStatus(t *testing.T) {
 		if !cut && !strings.HasPrefix(plain, " "+tc.status) {
 			t.Errorf("%s: %q, want the whole status at the left", tc.name, plain)
 		}
-		if tc.withGroup && tc.width >= 60 && !strings.HasSuffix(plain, strings.Join(right, hintSep)+" ") {
+		if tc.withGroup && tc.width >= 70 && !strings.HasSuffix(plain, strings.Join(right, hintSep)+" ") {
 			t.Errorf("%s: %q, want the full global group", tc.name, plain)
 		}
 	}
@@ -318,7 +319,7 @@ func (h *harness) footerLine() string {
 	return lines[len(lines)-1]
 }
 
-const plainGlobal = plainCommand + hintSep + plainHelp + hintSep + plainQuit
+const plainGlobal = plainCommand + hintSep + plainActions + hintSep + plainHelp + hintSep + plainQuit
 
 // Spec "Success message with global hints".
 func TestFooterSuccessWithGlobalHints(t *testing.T) {

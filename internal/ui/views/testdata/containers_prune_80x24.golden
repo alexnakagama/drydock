@@ -21,4 +21,4 @@
 │                                                                              │
 │                                                                              │
 ╰──────────────────────────────────────────────────────────────────────────────╯
-  l  logs   s  stop   p  pause   x  shell        :  command   ?  more   q  quit 
+  l  logs   s  stop   p  pause      :  command   .  actions   ?  more   q  quit 

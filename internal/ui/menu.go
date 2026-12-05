@@ -6,6 +6,7 @@ import (
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 	"github.com/alexnakagama/drydock/internal/ui/components"
 	"github.com/alexnakagama/drydock/internal/ui/keys"
 )
@@ -190,4 +191,30 @@ func (m *Model) runMenuEntry(e menuEntry) tea.Cmd {
 		return nil // a key keyPress cannot build; the keypress tests cover every keymap
 	}
 	return m.handleKey(k)
+}
+
+// menuView renders the menu from the stored cursor and window, reading them
+// without changing anything. The menu is as wide as the screen allows and as
+// tall as the body leaves room for.
+func (m *Model) menuView() string {
+	return components.MenuView(m.menuTitle(), menuComponentEntries(m.menuEntries()),
+		m.menuCursor, m.menuFirst, m.width, components.MenuRows(m.bodyHeight()))
+}
+
+// menuRect returns where the open menu is drawn, in screen cells, clipped to
+// the body. It is empty while the menu is closed. An entry i is on line
+// menuRect().y + 1 + i - menuFirst. It uses the same MenuView call and
+// placeOffset as render, so hit-testing matches what is drawn.
+func (m *Model) menuRect() rect {
+	if m.overlay != overlayMenu || m.blank() {
+		return rect{}
+	}
+	body := m.screen().bodyRect
+	if body.empty() {
+		return rect{}
+	}
+	dialog := m.menuView()
+	dw, dh := lipgloss.Width(dialog), lipgloss.Height(dialog)
+	x, y := placeOffset(body.w, body.h, dw, dh)
+	return rect{body.x + x, body.y + y, min(dw, body.w-x), min(dh, body.h-y)}
 }

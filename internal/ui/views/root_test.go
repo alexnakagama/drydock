@@ -170,7 +170,7 @@ func TestFooterWideShowsEverything(t *testing.T) {
 	// space), the global group right-aligned with one trailing space (which
 	// footer trims), and padding between them.
 	view := "  l  logs   s  stop   p  pause   x  shell   i  inspect   r  restart   d  delete   a  all/running   /  filter   P  prune stopped   t  stats   o  sort cpu"
-	global := " :  command   ?  help   q  quit"
+	global := " :  command   .  actions   ?  help   q  quit"
 	want := view + strings.Repeat(" ", 200-1-len(view)-len(global)) + global
 	if got := e.footer(); got != want {
 		t.Errorf("footer\n  %q\nwant\n  %q", got, want)
@@ -182,7 +182,7 @@ func TestFooterWideShowsEverything(t *testing.T) {
 func TestFooterNarrowShowsMore(t *testing.T) {
 	check := func(t *testing.T, footer string, width int) {
 		t.Helper()
-		if !strings.HasSuffix(footer, " :  command   ?  more   q  quit") {
+		if !strings.HasSuffix(footer, " :  command   .  actions   ?  more   q  quit") {
 			t.Errorf("footer %q does not end with the global group showing ? more", footer)
 		}
 		for _, bad := range []string{"…", "?  help"} {
@@ -199,7 +199,7 @@ func TestFooterNarrowShowsMore(t *testing.T) {
 		e.selectRow("web")
 		got := e.footer()
 		check(t, got, 60)
-		if !strings.HasPrefix(got, "  l  logs   s  stop ") {
+		if !strings.HasPrefix(got, "  l  logs ") {
 			t.Errorf("footer %q does not keep the highest-priority hints", got)
 		}
 	})
@@ -209,7 +209,7 @@ func TestFooterNarrowShowsMore(t *testing.T) {
 		e.openLogs()
 		got := e.footer()
 		check(t, got, 60)
-		if !strings.HasPrefix(got, "  G  follow   /  search ") {
+		if !strings.HasPrefix(got, "  G  follow ") {
 			t.Errorf("footer %q does not keep the highest-priority hints", got)
 		}
 	})

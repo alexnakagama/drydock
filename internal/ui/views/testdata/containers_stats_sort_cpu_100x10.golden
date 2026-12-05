@@ -7,4 +7,4 @@
   old                 alpine                ○ Exited (0) 3 days ago         -  -                    
                                                                                                     
                                                                                                     
-  l  logs   s  stop   p  pause   x  shell   i  inspect               :  command   ?  more   q  quit 
+  l  logs   s  stop   p  pause   x  shell               :  command   .  actions   ?  more   q  quit 

@@ -39,8 +39,10 @@ func MenuKeys() (run, closeKey key.Binding) {
 }
 
 // MenuRows returns how many entry lines a menu gets inside maxH lines: the
-// lines between its two edges, but at least 1. A body under 3 lines still
-// shows one entry and leaves the compositor to clip the border.
+// lines between its two edges, but at least 1. A body of 2 lines still shows
+// the cursor's entry and leaves the compositor to clip the bottom edge. A
+// body of 1 line can only show the top edge: no terminal that short has
+// room for a menu.
 func MenuRows(maxH int) int { return max(maxH-2, 1) }
 
 // MenuWindow returns the index of the first entry to show, in a window of

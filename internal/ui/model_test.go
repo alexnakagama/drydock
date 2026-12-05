@@ -2698,11 +2698,14 @@ func TestFooterFitsWholeHints(t *testing.T) {
 	}
 	const (
 		view   = "  l  logs   d  delete   /  filter"
-		global = " :  command   ?  help   q  quit"
-		more   = " :  command   ?  more   q  quit"
+		global = " :  command   .  actions   ?  help   q  quit"
+		more   = " :  command   .  actions   ?  more   q  quit"
+		noCmd  = " .  actions   ?  more   q  quit"
+		noQuit = " .  actions   ?  more"
+		onlyQ  = " ?  more"
 	)
 	// The edges, the view hints (32 cells), the gap and the global group
-	// (31 cells).
+	// (44 cells).
 	full := 2 + len(view) - 1 + 2 + len(global)
 	for _, tc := range []struct {
 		width      int
@@ -2714,8 +2717,12 @@ func TestFooterFitsWholeHints(t *testing.T) {
 		{full - 13, "  l  logs", more},
 		{full - 24, "  l  logs", more},
 		{full - 25, "", more},
-		{2 + len(" ?  more   q  quit"), "", " ?  more   q  quit"},
-		{2 + len(" ?  more"), "", " ?  more"},
+		// The drop order: `: command`, `q quit`, `. actions`, then `? help`.
+		{2 + len(more), "", more},
+		{45, "  l  logs", noCmd},
+		{2 + len(noCmd), "", noCmd},
+		{2 + len(noQuit), "", noQuit},
+		{2 + len(onlyQ), "", onlyQ},
 	} {
 		h.update(tea.WindowSizeMsg{Width: tc.width, Height: 10})
 		got := footer()

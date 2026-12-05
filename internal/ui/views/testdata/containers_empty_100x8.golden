@@ -5,4 +5,4 @@
                                        No running containers.                                       
                                                                                                     
                                                                                                     
-  a  all/running   /  filter   P  prune stopped   t  stats           :  command   ?  more   q  quit 
+  a  all/running   /  filter   P  prune stopped         :  command   .  actions   ?  more   q  quit 

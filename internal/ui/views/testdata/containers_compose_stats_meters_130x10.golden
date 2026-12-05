@@ -7,4 +7,4 @@
                                                                                                                                   
                                                                                                                                   
                                                                                                                                   
-  l  logs   s  stop   p  pause   x  shell   i  inspect   r  restart   d  delete   a  all/running   :  command   ?  more   q  quit 
+  l  logs   s  stop   p  pause   x  shell   i  inspect   r  restart   d  delete       :  command   .  actions   ?  more   q  quit 
