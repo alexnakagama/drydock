@@ -178,7 +178,7 @@ After a left-button press on the scroll track that scrolled the view (see "Click
 - **THEN** the view does not scroll
 
 ### Requirement: Mouse follows the keyboard's focus rules
-While an overlay (the command bar, the help overlay, a confirmation or a prompt) is open, or the top view has a text input focused, wheel steps and button presses anywhere but on a footer hint SHALL do nothing. Right-button, middle-button and other button presses SHALL do nothing anywhere. Presses on the header, the frame's edges other than the scroll track, the breadcrumb and the detail pane SHALL do nothing.
+While an overlay (command bar, help, confirmation, prompt or action menu) is open or an input is focused, wheel steps and presses SHALL do nothing except on a footer hint or an open action menu (see action-menu). Right presses SHALL act only on list rows (see action-menu); middle and other buttons never act. Presses on the header, the frame's edges other than the scroll track, the breadcrumb and the detail pane SHALL do nothing.
 
 #### Scenario: Confirmation open
 - **WHEN** the delete confirmation is open and the user clicks a row behind it
@@ -190,6 +190,14 @@ While an overlay (the command bar, the help overlay, a confirmation or a prompt)
 
 #### Scenario: Right click
 - **WHEN** the user right-clicks a row
+- **THEN** that row is selected and the action menu opens for it
+
+#### Scenario: Right click while filtering
+- **WHEN** the filter input is focused and the user right-clicks a row
+- **THEN** nothing changes and no menu opens
+
+#### Scenario: Middle click
+- **WHEN** the user middle-clicks a row
 - **THEN** nothing changes
 
 #### Scenario: Click the detail pane
