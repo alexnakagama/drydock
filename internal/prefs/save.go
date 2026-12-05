@@ -18,19 +18,40 @@ type fileFormat struct {
 	Version    int             `json:"version"`
 	Containers containersGroup `json:"containers"`
 	Images     imagesGroup     `json:"images"`
+	Volumes    sortGroup       `json:"volumes"`
+	Networks   sortGroup       `json:"networks"`
+	Projects   sortGroup       `json:"projects"`
 	Layout     layoutGroup     `json:"layout"`
 	Input      inputGroup      `json:"input"`
 	Logs       logsGroup       `json:"logs"`
 }
 
 type containersGroup struct {
-	Stats bool   `json:"stats"`
-	Sort  string `json:"sort"`
-	All   bool   `json:"all"`
+	Stats   bool   `json:"stats"`
+	Sort    string `json:"sort"`
+	Reverse bool   `json:"reverse"`
+	All     bool   `json:"all"`
 }
 
 type imagesGroup struct {
-	All bool `json:"all"`
+	All     bool   `json:"all"`
+	Sort    string `json:"sort"`
+	Reverse bool   `json:"reverse"`
+}
+
+// sortGroup holds the order of a view with no other setting.
+type sortGroup struct {
+	Sort    string `json:"sort"`
+	Reverse bool   `json:"reverse"`
+}
+
+// newSortGroup renders v, spelling the name column "name".
+func newSortGroup(v ViewSort, valid func(string) bool) sortGroup {
+	v = v.canonical(valid)
+	if v.Sort == "" {
+		v.Sort = SortName
+	}
+	return sortGroup{Sort: v.Sort, Reverse: v.Reverse}
 }
 
 // layoutGroup holds the screen layout settings. Detail is the positive
@@ -54,14 +75,21 @@ type logsGroup struct {
 // encode renders s as the indented file content, writing an unknown sort
 // order as SortName so the file always loads back cleanly.
 func encode(s Settings) ([]byte, error) {
-	sort := s.Sort
-	if !validSort(sort) {
-		sort = SortName
+	sort, reverse := s.Sort, s.SortReverse
+	if sort == "" {
+		sort = SortName // an unset sort is name, like the other views' zero value
 	}
+	if !validSort(sort) {
+		sort, reverse = SortName, false
+	}
+	images := newSortGroup(s.ImagesSort, validImagesSort)
 	data, err := json.MarshalIndent(fileFormat{
 		Version:    formatVersion,
-		Containers: containersGroup{Stats: s.Stats, Sort: sort, All: s.ContainersAll},
-		Images:     imagesGroup{All: s.ImagesAll},
+		Containers: containersGroup{Stats: s.Stats, Sort: sort, Reverse: reverse, All: s.ContainersAll},
+		Images:     imagesGroup{All: s.ImagesAll, Sort: images.Sort, Reverse: images.Reverse},
+		Volumes:    newSortGroup(s.VolumesSort, validUseSort),
+		Networks:   newSortGroup(s.NetworksSort, validUseSort),
+		Projects:   newSortGroup(s.ProjectsSort, validProjectsSort),
 		Layout:     layoutGroup{Detail: !s.HideDetail},
 		Input:      inputGroup{Mouse: !s.NoMouse},
 		Logs:       logsGroup{Wrap: s.LogsWrap, Timestamps: s.LogsTimestamps},

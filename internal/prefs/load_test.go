@@ -302,6 +302,78 @@ func TestLoadDecoding(t *testing.T) {
 			want: Settings{Stats: true, Sort: SortName},
 		},
 		{
+			name: "version 1 file from before per-view sorting",
+			data: `{"version":1,"containers":{"stats":true,"sort":"mem","all":false},"images":{"all":true},"layout":{"detail":true},"input":{"mouse":true},"logs":{"wrap":false,"timestamps":false}}`,
+			want: Settings{Stats: true, Sort: SortMEM, ImagesAll: true},
+		},
+		{
+			name: "every view sorted and reversed",
+			data: `{"version":1,"containers":{"sort":"cpu","reverse":true},"images":{"sort":"created","reverse":true},"volumes":{"sort":"inuse","reverse":true},"networks":{"sort":"inuse"},"projects":{"sort":"state","reverse":true}}`,
+			want: Settings{
+				Sort:         SortCPU,
+				SortReverse:  true,
+				ImagesSort:   ViewSort{Sort: SortCreated, Reverse: true},
+				VolumesSort:  ViewSort{Sort: SortInUse, Reverse: true},
+				NetworksSort: ViewSort{Sort: SortInUse},
+				ProjectsSort: ViewSort{Sort: SortState, Reverse: true},
+			},
+		},
+		{
+			name: "name reversed",
+			data: `{"version":1,"containers":{"sort":"name","reverse":true},"images":{"sort":"name","reverse":true},"projects":{"sort":"name","reverse":true}}`,
+			want: Settings{Sort: SortName, SortReverse: true, ImagesSort: ViewSort{Reverse: true}, ProjectsSort: ViewSort{Reverse: true}},
+		},
+		{
+			name: "unknown images sort",
+			data: `{"version":1,"images":{"sort":"disk"}}`,
+			want: Defaults(),
+		},
+		{
+			name: "unknown images sort drops its direction",
+			data: `{"version":1,"images":{"all":true,"sort":"disk","reverse":true}}`,
+			want: Settings{Sort: SortName, ImagesAll: true},
+		},
+		{
+			name: "unknown containers sort drops its direction",
+			data: `{"version":1,"containers":{"stats":true,"sort":"disk","reverse":true}}`,
+			want: Settings{Stats: true, Sort: SortName},
+		},
+		{
+			name: "reverse without a sort",
+			data: `{"version":1,"containers":{"reverse":true},"volumes":{"reverse":true},"images":{"reverse":true}}`,
+			want: Defaults(),
+		},
+		{
+			name: "sort of another view is unknown here",
+			data: `{"version":1,"containers":{"sort":"size"},"images":{"sort":"state"},"volumes":{"sort":"size","reverse":true},"networks":{"sort":"created"},"projects":{"sort":"inuse"}}`,
+			want: Defaults(),
+		},
+		{
+			name: "sort case matters in every view",
+			data: `{"version":1,"images":{"sort":"SIZE"},"volumes":{"sort":"InUse"},"projects":{"sort":"State"}}`,
+			want: Defaults(),
+		},
+		{
+			name: "mistyped reverse keeps the sort",
+			data: `{"version":1,"containers":{"sort":"cpu","reverse":"yes"},"images":{"sort":"size","reverse":1}}`,
+			want: Settings{Sort: SortCPU, ImagesSort: ViewSort{Sort: SortSize}},
+		},
+		{
+			name: "mistyped sort",
+			data: `{"version":1,"images":{"sort":3,"reverse":true},"volumes":{"sort":null,"reverse":true},"projects":{"sort":["state"]}}`,
+			want: Defaults(),
+		},
+		{
+			name: "mistyped view group",
+			data: `{"version":1,"volumes":3,"networks":"inuse","projects":[],"images":true}`,
+			want: Defaults(),
+		},
+		{
+			name: "bad view group does not affect the others",
+			data: `{"version":1,"volumes":3,"networks":{"sort":"inuse","reverse":true},"containers":{"stats":true}}`,
+			want: Settings{Stats: true, Sort: SortName, NetworksSort: ViewSort{Sort: SortInUse, Reverse: true}},
+		},
+		{
 			name: "whitespace and trailing newline",
 			data: "\n {\n  \"version\" : 1 ,\n  \"images\" : { \"all\" : true }\n}\n",
 			want: Settings{Sort: SortName, ImagesAll: true},

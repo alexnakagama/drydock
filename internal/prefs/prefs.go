@@ -2,21 +2,47 @@ package prefs
 
 import "path/filepath"
 
-// Sort orders accepted in Settings.Sort and in the file.
+// Sort orders accepted in the settings and in the file. Each view accepts
+// its own subset: containers SortName, SortCPU and SortMEM; images SortName,
+// SortSize, SortCreated and SortInUse; volumes and networks SortName and
+// SortInUse; projects SortName and SortState.
 const (
-	SortName = "name"
-	SortCPU  = "cpu"
-	SortMEM  = "mem"
+	SortName    = "name"
+	SortCPU     = "cpu"
+	SortMEM     = "mem"
+	SortSize    = "size"
+	SortCreated = "created"
+	SortInUse   = "inuse"
+	SortState   = "state"
 )
+
+// ViewSort is the remembered order of a list view: the sort column and
+// whether its direction is reversed from the column's natural one. The zero
+// value, and any unrecognized Sort, mean the name column A→Z: Load never
+// returns SortName here (it returns ""), and writing an unrecognized Sort
+// writes SortName without Reverse.
+type ViewSort struct {
+	Sort    string
+	Reverse bool
+}
 
 // Settings are the remembered values. Sort is one of SortName, SortCPU or
 // SortMEM; any other value is treated as SortName when written. Load does
 // not apply the views' sort-implies-stats rule: the caller does.
 type Settings struct {
-	Stats         bool
-	Sort          string
+	Stats bool
+	Sort  string
+	// SortReverse reverses the containers order. It is ignored (and
+	// cleared by Load) when Sort is not a known value.
+	SortReverse   bool
 	ContainersAll bool
 	ImagesAll     bool
+	// ImagesSort, VolumesSort, NetworksSort and ProjectsSort are the orders
+	// of the other list views. The zero value is name A→Z.
+	ImagesSort   ViewSort
+	VolumesSort  ViewSort
+	NetworksSort ViewSort
+	ProjectsSort ViewSort
 	// HideDetail turns the detail pane off. It is stored inverted so the
 	// zero value means the default, pane shown; the file records the
 	// positive "layout.detail" instead.
@@ -47,6 +73,31 @@ func validSort(s string) bool {
 		return true
 	}
 	return false
+}
+
+func validImagesSort(s string) bool {
+	switch s {
+	case SortName, SortSize, SortCreated, SortInUse:
+		return true
+	}
+	return false
+}
+
+func validUseSort(s string) bool { return s == SortName || s == SortInUse }
+
+func validProjectsSort(s string) bool { return s == SortName || s == SortState }
+
+// canonical returns v as Load reports it and encode writes it: an
+// unrecognized column becomes the zero value (name A→Z, not reversed), and
+// SortName is spelled "".
+func (v ViewSort) canonical(valid func(string) bool) ViewSort {
+	if v.Sort == SortName {
+		v.Sort = ""
+	}
+	if v.Sort != "" && !valid(v.Sort) {
+		return ViewSort{}
+	}
+	return v
 }
 
 // Env is the part of the process environment Path depends on. Both functions

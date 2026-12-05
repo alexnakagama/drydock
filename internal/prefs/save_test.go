@@ -45,6 +45,17 @@ func TestWriteFileRoundTrip(t *testing.T) {
 		{Sort: SortName, HideDetail: true, NoMouse: true},
 		{Stats: true, Sort: SortCPU, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true},
 		{Sort: SortName, LogsWrap: true},
+		{Sort: SortMEM, SortReverse: true},
+		{Sort: SortName, SortReverse: true},
+		{
+			Sort:         SortCPU,
+			ImagesSort:   ViewSort{Sort: SortCreated, Reverse: true},
+			VolumesSort:  ViewSort{Sort: SortInUse, Reverse: true},
+			NetworksSort: ViewSort{Sort: SortInUse},
+			ProjectsSort: ViewSort{Sort: SortState, Reverse: true},
+		},
+		{Sort: SortName, ImagesSort: ViewSort{Sort: SortSize}},
+		{Sort: SortName, ImagesSort: ViewSort{Reverse: true}, VolumesSort: ViewSort{Reverse: true}, NetworksSort: ViewSort{Reverse: true}, ProjectsSort: ViewSort{Reverse: true}},
 		{Sort: SortName, LogsTimestamps: true},
 		{Stats: true, Sort: SortMEM, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true, LogsWrap: true, LogsTimestamps: true},
 	} {
@@ -74,10 +85,25 @@ func TestWriteFileFormat(t *testing.T) {
   "containers": {
     "stats": true,
     "sort": "cpu",
+    "reverse": false,
     "all": false
   },
   "images": {
-    "all": true
+    "all": true,
+    "sort": "name",
+    "reverse": false
+  },
+  "volumes": {
+    "sort": "name",
+    "reverse": false
+  },
+  "networks": {
+    "sort": "name",
+    "reverse": false
+  },
+  "projects": {
+    "sort": "name",
+    "reverse": false
   },
   "layout": {
     "detail": true
@@ -408,5 +434,140 @@ func TestWriteFileLogsOn(t *testing.T) {
 	if f.Version != formatVersion || !f.Input.Mouse || !f.Layout.Detail {
 		t.Errorf("written version %d, input.mouse %v, layout.detail %v; want %d, true, true",
 			f.Version, f.Input.Mouse, f.Layout.Detail, formatVersion)
+	}
+}
+
+// Every view's column and direction survive a save and a load, one view at a
+// time so a field written to the wrong group is caught.
+func TestWriteFileViewSortRoundTrip(t *testing.T) {
+	t.Parallel()
+	for _, tc := range []struct {
+		name string
+		set  func(*Settings, ViewSort)
+		cols []string
+	}{
+		{"images", func(s *Settings, v ViewSort) { s.ImagesSort = v }, []string{SortSize, SortCreated, SortInUse}},
+		{"volumes", func(s *Settings, v ViewSort) { s.VolumesSort = v }, []string{SortInUse}},
+		{"networks", func(s *Settings, v ViewSort) { s.NetworksSort = v }, []string{SortInUse}},
+		{"projects", func(s *Settings, v ViewSort) { s.ProjectsSort = v }, []string{SortState}},
+	} {
+		for _, col := range append([]string{""}, tc.cols...) {
+			for _, rev := range []bool{false, true} {
+				want := Defaults()
+				tc.set(&want, ViewSort{Sort: col, Reverse: rev})
+				path := filepath.Join(t.TempDir(), "state.json")
+				if err := writeFile(path, want); err != nil {
+					t.Fatal(err)
+				}
+				got, res := Load(path)
+				if res.Status != LoadOK || got != want {
+					t.Errorf("%s %q reverse=%v: round trip = %+v, %+v; want %+v", tc.name, col, rev, got, res, want)
+				}
+			}
+		}
+	}
+}
+
+// A sort a view does not know is written as name without its direction, so
+// the file loads back as name A→Z.
+func TestWriteFileUnknownSortWrittenAsNameInEveryView(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.json")
+	err := writeFile(path, Settings{
+		Sort:         "disk",
+		SortReverse:  true,
+		ImagesSort:   ViewSort{Sort: SortState, Reverse: true}, // a projects value
+		VolumesSort:  ViewSort{Sort: SortSize, Reverse: true},
+		NetworksSort: ViewSort{Sort: "bogus", Reverse: true},
+		ProjectsSort: ViewSort{Sort: SortInUse, Reverse: true},
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var f fileFormat
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Containers.Sort != SortName || f.Containers.Reverse {
+		t.Errorf("containers = %+v, want name not reversed", f.Containers)
+	}
+	for name, g := range map[string]sortGroup{
+		"images":   {f.Images.Sort, f.Images.Reverse},
+		"volumes":  f.Volumes,
+		"networks": f.Networks,
+		"projects": f.Projects,
+	} {
+		if g.Sort != SortName || g.Reverse {
+			t.Errorf("%s = %+v, want name not reversed", name, g)
+		}
+	}
+	got, res := Load(path)
+	if res.Status != LoadOK || got != Defaults() {
+		t.Errorf("Load = %+v, %+v; want defaults", got, res)
+	}
+}
+
+// The file keeps version 1 and a containers sort an earlier drydock, which
+// sorts only containers, still understands. This covers "Sort settings
+// readable by earlier versions".
+func TestWriteFileReadableByEarlierVersion(t *testing.T) {
+	t.Parallel()
+	for _, sort := range []string{SortName, SortCPU, SortMEM} {
+		path := filepath.Join(t.TempDir(), "state.json")
+		err := writeFile(path, Settings{
+			Stats:        true,
+			Sort:         sort,
+			SortReverse:  true,
+			ImagesSort:   ViewSort{Sort: SortSize, Reverse: true},
+			VolumesSort:  ViewSort{Sort: SortInUse},
+			NetworksSort: ViewSort{Sort: SortInUse, Reverse: true},
+			ProjectsSort: ViewSort{Sort: SortState},
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			t.Fatal(err)
+		}
+		// Decode as an earlier version would: only the keys it knows, so the
+		// new groups and "reverse" are skipped without an error.
+		var old struct {
+			Version    int `json:"version"`
+			Containers struct {
+				Stats bool   `json:"stats"`
+				Sort  string `json:"sort"`
+				All   bool   `json:"all"`
+			} `json:"containers"`
+			Images struct {
+				All bool `json:"all"`
+			} `json:"images"`
+		}
+		if err := json.Unmarshal(data, &old); err != nil {
+			t.Fatal(err)
+		}
+		if old.Version != 1 {
+			t.Errorf("version = %d, want 1", old.Version)
+		}
+		if old.Containers.Sort != sort || !validSort(old.Containers.Sort) {
+			t.Errorf("containers.sort = %q, want %q", old.Containers.Sort, sort)
+		}
+	}
+}
+
+// An unset containers sort means name, so its direction is kept.
+func TestWriteFileEmptySortKeepsReverse(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := writeFile(path, Settings{SortReverse: true}); err != nil {
+		t.Fatal(err)
+	}
+	got, res := Load(path)
+	if want := (Settings{Sort: SortName, SortReverse: true}); res.Status != LoadOK || got != want {
+		t.Errorf("Load = %+v, %+v; want %+v", got, res, want)
 	}
 }
