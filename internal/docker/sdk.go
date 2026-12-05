@@ -376,6 +376,7 @@ func (s *SDKService) ContainerLogs(ctx context.Context, id string, opts LogsOpti
 		ShowStderr: stderr,
 		Follow:     opts.Follow,
 		Tail:       tail,
+		Timestamps: opts.Timestamps,
 	})
 }
 

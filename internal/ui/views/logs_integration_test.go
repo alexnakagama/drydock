@@ -72,7 +72,7 @@ func TestIntegrationLogs(t *testing.T) {
 					if b.err != nil {
 						t.Fatalf("stream error: %v", b.err)
 					}
-					got = append(got, b.lines...)
+					got = append(got, texts(b.lines)...)
 				case <-deadline:
 					t.Fatalf("got %q", got)
 				}

@@ -37,10 +37,28 @@ func TestLineRing(t *testing.T) {
 	}
 }
 
+// raws wraps texts as lines without a time.
+func raws(texts ...string) []rawLine {
+	out := make([]rawLine, len(texts))
+	for i, t := range texts {
+		out[i] = rawLine{text: t}
+	}
+	return out
+}
+
+// texts returns the text of each line.
+func texts(lines []rawLine) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = l.text
+	}
+	return out
+}
+
 func TestLineWriter(t *testing.T) {
 	t.Parallel()
 	var got []string
-	w := &lineWriter{max: 8, emit: func(s string) bool { got = append(got, s); return true }}
+	w := &lineWriter{max: 8, emit: func(l rawLine) bool { got = append(got, l.text); return true }}
 	for _, chunk := range []string{"hel", "lo\nwor", "ld\r\n", "0123456789abcdefXY\n", "\x1b[31mr\n", "ééééé\n", "12345678", "9\n", "tail"} {
 		if _, err := w.Write([]byte(chunk)); err != nil {
 			t.Fatal(err)
@@ -54,9 +72,139 @@ func TestLineWriter(t *testing.T) {
 	}
 
 	// A consumer that goes away stops the writer.
-	w = &lineWriter{max: 8, emit: func(string) bool { return false }}
+	w = &lineWriter{max: 8, emit: func(rawLine) bool { return false }}
 	if _, err := w.Write([]byte("a\nb\n")); !errors.Is(err, errStopped) {
 		t.Errorf("Write after stop = %v", err)
+	}
+}
+
+// writeAll feeds chunks to a lineWriter and returns what it emitted.
+func writeAll(t *testing.T, max int, chunks ...string) []rawLine {
+	t.Helper()
+	var got []rawLine
+	w := &lineWriter{max: max, emit: func(l rawLine) bool { got = append(got, l); return true }}
+	for _, c := range chunks {
+		if _, err := w.Write([]byte(c)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.Flush()
+	return got
+}
+
+// bytewise splits s into one-byte chunks.
+func bytewise(s string) []string {
+	out := make([]string, len(s))
+	for i := range s {
+		out[i] = s[i : i+1]
+	}
+	return out
+}
+
+// The logs view asks the engine for timestamps and keeps the times apart
+// from the text, for TTY and non-TTY containers.
+func TestLogsViewReadsEngineTimestamps(t *testing.T) {
+	for _, tty := range []bool{false, true} {
+		t.Run(fmt.Sprintf("tty=%v", tty), func(t *testing.T) {
+			f := dockerfake.New()
+			id := f.AddContainer(ctr(cid(0), "web", "nginx", container.StateRunning, "Up"))
+			f.SetTTY(id, tty)
+			at := time.Date(2026, 11, 28, 10, 15, 2, 123456789, time.UTC)
+			f.WriteLogAt(id, false, at, "first\n")
+			f.WriteLogAt(id, true, at.Add(time.Second), "\x1b[31msecond\x1b[0m\n")
+			e := newEnv(t, f, 80, 12)
+			lv := e.openLogs()
+			e.until("backlog", func() bool { return lv.lines.Len() == 2 })
+
+			for i, want := range []rawLine{{"first", at.UnixNano()}, {"second", at.Add(time.Second).UnixNano()}} {
+				if l := lv.lines.At(i); l.text != want.text || l.time != want.time {
+					t.Errorf("line %d = %q at %d, want %q at %d", i, l.text, l.time, want.text, want.time)
+				}
+			}
+			if got := e.lastContentLine(); got != "second" {
+				t.Errorf("shown last line %q: the timestamp must stay out of the text", got)
+			}
+		})
+	}
+}
+
+// A continuation chunk is never parsed, even when it looks like a prefix.
+func TestLineWriterContinuationNotParsed(t *testing.T) {
+	t.Parallel()
+	const stamp = "2026-11-28T10:15:02.123456789Z "
+	got := writeAll(t, 40, stamp+strings.Repeat("a", 40)+stamp+"tail\n")
+	want := []rawLine{{strings.Repeat("a", 40), time.Date(2026, 11, 28, 10, 15, 2, 123456789, time.UTC).UnixNano()}, {stamp + "tail", 0}}
+	if !slices.Equal(got, want) {
+		t.Errorf("lines = %+v, want %+v", got, want)
+	}
+}
+
+func TestLineWriterTimestamps(t *testing.T) {
+	t.Parallel()
+	const stamp = "2026-11-28T10:15:02.123456789Z "
+	at := time.Date(2026, 11, 28, 10, 15, 2, 123456789, time.UTC).UnixNano()
+	long := strings.Repeat("x", 40<<10)
+
+	tests := []struct {
+		name string
+		in   string
+		max  int
+		want []rawLine
+	}{
+		{"parsed", stamp + "hello\n", 1024, []rawLine{{"hello", at}}},
+		{"several lines", stamp + "a\n" + stamp + "b\r\n", 1024, []rawLine{{"a", at}, {"b", at}}},
+		{"empty message", stamp + "\n", 1024, []rawLine{{"", at}}},
+		{"no final newline", stamp + "tail", 1024, []rawLine{{"tail", at}}},
+		{"application timestamp without the engine's", "2026-11-28T10:15:02Z ERROR disk full\n", 1024,
+			[]rawLine{{"2026-11-28T10:15:02Z ERROR disk full", 0}}},
+		{"eight fractional digits", "2026-11-28T10:15:02.12345678Z hello\n", 1024,
+			[]rawLine{{"2026-11-28T10:15:02.12345678Z hello", 0}}},
+		{"offset instead of Z", "2026-11-28T10:15:02.123456789+01:00 hello\n", 1024,
+			[]rawLine{{"2026-11-28T10:15:02.123456789+01:00 hello", 0}}},
+		{"no space after the time", "2026-11-28T10:15:02.123456789Zhello\n", 1024,
+			[]rawLine{{"2026-11-28T10:15:02.123456789Zhello", 0}}},
+		{"impossible date", "2026-13-45T10:15:02.123456789Z hello\n", 1024,
+			[]rawLine{{"2026-13-45T10:15:02.123456789Z hello", 0}}},
+		{"unterminated prefix only", stamp, 1024, []rawLine{{"", at}}},
+		{"zero time is blank", "0001-01-01T00:00:00.000000000Z hello\n", 1024, []rawLine{{"hello", 0}}},
+		{"year out of range stays text", "2300-01-01T00:00:00.000000000Z hello\n", 1024,
+			[]rawLine{{"2300-01-01T00:00:00.000000000Z hello", 0}}},
+		{"tty line ending in CRLF", stamp + "hello\r\n", 1024, []rawLine{{"hello", at}}},
+		{"shorter than the prefix", "short\nab", 1024, []rawLine{{"short", 0}, {"ab", 0}}},
+		{"prefix only, cut short", stamp[:20] + "\n", 1024, []rawLine{{stamp[:20], 0}}},
+		{"mid-line timestamp stays text", stamp + "head " + stamp + "tail\n", 1024,
+			[]rawLine{{"head " + stamp + "tail", at}}},
+		{"ansi after the prefix is cleaned", stamp + "\x1b[31mred\x1b[0m\n", 1024, []rawLine{{"red", at}}},
+		{"long line: continuations have no time", stamp + long + "\n", 16 << 10, nil}, // checked below
+		{"split lines keep the first chunk's time", stamp + "0123456789abcdefXY\n", 8,
+			[]rawLine{{"01234567", at}, {"89abcdef", 0}, {"XY", 0}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := writeAll(t, tt.max, tt.in)
+			// The same stream, one byte per write, gives the same lines.
+			if bw := writeAll(t, tt.max, bytewise(tt.in)...); !slices.Equal(got, bw) {
+				t.Errorf("byte by byte = %+v, in one write = %+v", bw, got)
+			}
+			if tt.want == nil {
+				if len(got) != 3 || got[0].time != at || got[1].time != 0 || got[2].time != 0 {
+					t.Fatalf("long line: %d chunks with times %v, want 3 with only the first stamped", len(got),
+						[]int64{got[0].time, got[1].time})
+				}
+				var b strings.Builder
+				for _, l := range got {
+					b.WriteString(l.text)
+				}
+				if b.String() != long {
+					t.Errorf("chunks do not join to the original text")
+				}
+				return
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("lines = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -211,7 +359,7 @@ func TestLogsBatching(t *testing.T) {
 		for len(got) < 3 {
 			select {
 			case b := <-lv.batches:
-				got = append(got, b.lines...)
+				got = append(got, texts(b.lines)...)
 			case <-deadline:
 				t.Fatalf("got only %q", got)
 			}
@@ -236,7 +384,7 @@ func TestLogsBatching(t *testing.T) {
 		go lv.stream()
 		select {
 		case b := <-lv.batches:
-			if !b.end || !slices.Equal(b.lines, []string{"last words"}) || b.err != nil {
+			if !b.end || !slices.Equal(texts(b.lines), []string{"last words"}) || b.err != nil {
 				t.Errorf("final batch = %+v", b)
 			}
 		case <-time.After(waitTimeout):
@@ -538,7 +686,7 @@ func TestLogsReopenAfterRestart(t *testing.T) {
 
 func TestLineWriterDoesNotSplitEscapes(t *testing.T) {
 	var got []string
-	w := &lineWriter{max: 100, emit: func(l string) bool { got = append(got, l); return true }}
+	w := &lineWriter{max: 100, emit: func(l rawLine) bool { got = append(got, l.text); return true }}
 	// The colour code would straddle the 100-byte cut.
 	in := strings.Repeat("a", 97) + "\x1b[31mred\x1b[0m\n"
 	if _, err := w.Write([]byte(in)); err != nil {
@@ -645,11 +793,11 @@ func TestLogsScrollPositionFollowing(t *testing.T) {
 	for i := range lines {
 		lines[i] = fmt.Sprintf("line %d", i)
 	}
-	lv.append(lines)
+	lv.append(raws(lines...))
 	if got := scrollPos(lv.ScrollPosition()); got != "481-500/500" {
 		t.Errorf("following 500 lines: position %s, want 481-500/500", got)
 	}
-	lv.append([]string{"line 500"})
+	lv.append(raws("line 500"))
 	if got := scrollPos(lv.ScrollPosition()); got != "482-501/501" {
 		t.Errorf("after a new line: position %s, want 482-501/501", got)
 	}
@@ -672,7 +820,7 @@ func TestLogsScrollPositionCountsMatches(t *testing.T) {
 			lines[i] += " needle"
 		}
 	}
-	lv.append(lines)
+	lv.append(raws(lines...))
 	lv.setSearch("needle")
 	if got := scrollPos(lv.ScrollPosition()); got != "1-7/7" {
 		t.Errorf("search matching 7 lines: position %s, want 1-7/7", got)
@@ -687,7 +835,7 @@ func TestLogsScrollPositionWithoutRoom(t *testing.T) {
 	t.Parallel()
 	lv := newLogsView(nil, "id", "web", logsConfig{})
 	t.Cleanup(lv.Close)
-	lv.append([]string{"a", "b"})
+	lv.append(raws("a", "b"))
 	for _, size := range [][2]int{{0, 0}, {80, 0}, {0, 10}} {
 		lv.SetSize(size[0], size[1])
 		if got := scrollPos(lv.ScrollPosition()); got != "none" {
@@ -708,7 +856,7 @@ func TestLogsScrollPositionWhenLinesAreDropped(t *testing.T) {
 		}
 		return out
 	}
-	lv.append(batch(0, 50))
+	lv.append(raws(batch(0, 50)...))
 	if got := scrollPos(lv.ScrollPosition()); got != "21-30/30" {
 		t.Errorf("following past the cap: position %s, want 21-30/30", got)
 	}
@@ -718,7 +866,7 @@ func TestLogsScrollPositionWhenLinesAreDropped(t *testing.T) {
 	lv.handleKey(uitest.KeyPress("j"))
 	lv.handleKey(uitest.KeyPress("j"))
 	lv.handleKey(uitest.KeyPress("j")) // shows lines 4-13 of 30: "line 23".."line 32"
-	lv.append(batch(50, 2))            // drops "line 20" and "line 21"
+	lv.append(raws(batch(50, 2)...))   // drops "line 20" and "line 21"
 	if got := scrollPos(lv.ScrollPosition()); got != "2-11/30" {
 		t.Errorf("paused while lines drop: position %s, want 2-11/30", got)
 	}

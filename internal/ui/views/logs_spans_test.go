@@ -256,7 +256,7 @@ func BenchmarkLogsShown(b *testing.B) {
 	line := strings.Repeat(prose, defaultLogsConfig().maxLineLen/len(prose))
 	v := newLogsView(nil, "id", "web", logsConfig{})
 	defer v.Close()
-	v.append([]string{line})
+	v.append(raws(line))
 	v.setSearch("fox")
 	if v.shownLen() != 1 {
 		b.Fatal("the line does not match the search")

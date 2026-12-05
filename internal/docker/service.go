@@ -214,6 +214,9 @@ type LogsOptions struct {
 	// Tail limits the initial backlog to the last Tail log entries (lines).
 	// Zero or a negative value reads the whole history.
 	Tail int
+	// Timestamps asks the engine to prefix every log entry with the time it
+	// recorded, as RFC 3339 with nine fractional digits, and a space.
+	Timestamps bool
 }
 
 // ContainerInspectResult holds a container's inspection data.

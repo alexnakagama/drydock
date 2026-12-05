@@ -57,11 +57,20 @@ func defaultLogsConfig() logsConfig {
 	}
 }
 
+// rawLine is a line read from the stream: its cleaned text and the time the
+// engine recorded for it, as Unix nanoseconds, or 0 when it has none (the
+// continuation of a line split for length, or a line without a valid
+// engine timestamp).
+type rawLine struct {
+	text string
+	time int64
+}
+
 // logLinesMsg delivers a batch of log lines to the logs view that owns the
 // stream. The last batch of a stream has end set.
 type logLinesMsg struct {
 	view  uint64
-	lines []string // display-safe
+	lines []rawLine // text is display-safe
 	end   bool
 	// err is why the stream ended, if it failed; reason is its display
 	// text.
@@ -163,7 +172,7 @@ func (v *logsView) stream() {
 	// this stream has delivered its last batch.
 	ctx, batches, done := v.ctx, v.batches, v.done
 	defer close(done)
-	lines := make(chan string, v.cfg.batchLines)
+	lines := make(chan rawLine, v.cfg.batchLines)
 	var readErr error
 	readerDone := make(chan struct{})
 	go func() {
@@ -176,7 +185,7 @@ func (v *logsView) stream() {
 	defer func() { <-readerDone }()
 
 	var (
-		batch []string
+		batch []rawLine
 		timer = time.NewTimer(time.Hour)
 		flush <-chan time.Time // non-nil while a batch is pending
 	)
@@ -232,7 +241,7 @@ func (v *logsView) stream() {
 // read opens the log stream and writes its lines to out until the stream
 // ends or ctx is cancelled. It returns nil when the stream ended normally
 // (for example because the container stopped) or the view was closed.
-func (v *logsView) read(ctx context.Context, out chan<- string) error {
+func (v *logsView) read(ctx context.Context, out chan<- rawLine) error {
 	err := v.st.Do(ctx, func(ctx context.Context, svc docker.Service) error {
 		ictx, cancel := context.WithTimeout(ctx, v.cfg.inspectTimeout)
 		info, err := svc.ContainerInspect(ictx, v.containerID)
@@ -243,7 +252,7 @@ func (v *logsView) read(ctx context.Context, out chan<- string) error {
 		tty := info.Container.Config != nil && info.Container.Config.Tty
 
 		rc, err := svc.ContainerLogs(ctx, v.containerID, docker.LogsOptions{
-			Stdout: true, Stderr: true, Follow: true, Tail: v.cfg.tail,
+			Stdout: true, Stderr: true, Follow: true, Tail: v.cfg.tail, Timestamps: true,
 		})
 		if err != nil {
 			return err
@@ -254,7 +263,7 @@ func (v *logsView) read(ctx context.Context, out chan<- string) error {
 		stop := context.AfterFunc(ctx, func() { _ = rc.Close() })
 		defer stop()
 
-		w := &lineWriter{max: v.cfg.maxLineLen, emit: func(line string) bool {
+		w := &lineWriter{max: v.cfg.maxLineLen, emit: func(line rawLine) bool {
 			select {
 			case out <- line:
 				return true
@@ -267,7 +276,11 @@ func (v *logsView) read(ctx context.Context, out chan<- string) error {
 		} else {
 			// stdout and stderr are interleaved in the order the engine
 			// sends their frames.
-			_, err = stdcopy.StdCopy(w, w, rc)
+			// Each stream has its own writer, so an unfinished line on one
+			// is never joined with a frame of the other.
+			ew := &lineWriter{max: w.max, emit: w.emit}
+			_, err = stdcopy.StdCopy(w, ew, rc)
+			ew.Flush()
 		}
 		w.Flush()
 		return err
@@ -281,13 +294,28 @@ func (v *logsView) read(ctx context.Context, out chan<- string) error {
 // errStopped is returned by lineWriter.Write once its consumer is gone.
 var errStopped = errors.New("log reader stopped")
 
+// stampLen is the length of the engine's timestamp prefix: the fixed-width
+// time (30 bytes, always nine fractional digits and a Z) and a space.
+const stampLen = len("2006-01-02T15:04:05.000000000Z ")
+
 // lineWriter splits what is written to it into lines and passes each,
 // made safe for display, to emit. Lines longer than max bytes are split.
+//
+// The stream carries the engine's timestamp at the start of every line (see
+// docker.LogsOptions.Timestamps). The writer strips it and passes the time
+// along with the line. Writes can end anywhere, so a line's start is
+// buffered until its prefix can be decided: once stampLen bytes are held, a
+// newline arrives or Flush runs. A line that does not start with exactly the
+// engine's form keeps its full text and has no time.
 type lineWriter struct {
 	max     int
-	emit    func(string) bool // false stops the writer
+	emit    func(rawLine) bool // false stops the writer
 	partial []byte
 	stopped bool
+	// decided is whether the pending line's prefix has been dealt with;
+	// time is the time found in it, for the first chunk emitted.
+	decided bool
+	time    int64
 }
 
 func (w *lineWriter) Write(p []byte) (int, error) {
@@ -299,6 +327,7 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 		i := bytes.IndexByte(p, '\n')
 		if i < 0 {
 			w.partial = append(w.partial, p...)
+			w.settle(false)
 			if !w.splitLong() {
 				return 0, errStopped
 			}
@@ -306,6 +335,7 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 		}
 		w.partial = append(w.partial, p[:i]...)
 		p = p[i+1:]
+		w.settle(true)
 		if !w.splitLong() {
 			return 0, errStopped
 		}
@@ -313,11 +343,76 @@ func (w *lineWriter) Write(p []byte) (int, error) {
 			return 0, errStopped
 		}
 		w.partial = w.partial[:0]
+		w.decided = false
 	}
 	if cap(w.partial) > 4*w.max {
 		w.partial = append([]byte(nil), w.partial...)
 	}
 	return n, nil
+}
+
+// settle decides the pending line's prefix once it can be decided: when
+// stampLen bytes are held, or the line is complete (final). An accepted
+// prefix is removed from the pending bytes.
+func (w *lineWriter) settle(final bool) {
+	if w.decided || (!final && len(w.partial) < stampLen) {
+		return
+	}
+	w.decided = true
+	if t, ok := parseStamp(w.partial); ok {
+		w.time = t
+		w.partial = w.partial[:copy(w.partial, w.partial[stampLen:])]
+	}
+}
+
+// parseStamp reads the engine's timestamp prefix from the start of b: the
+// exact form 2006-01-02T15:04:05.000000000Z and a space, as Unix
+// nanoseconds. Anything else is not accepted, so an application's own
+// timestamp, which seldom has nine fractional digits, stays in the text.
+func parseStamp(b []byte) (int64, bool) {
+	if len(b) < stampLen || b[stampLen-1] != ' ' {
+		return 0, false
+	}
+	for i, c := range b[:stampLen-1] {
+		switch i {
+		case 4, 7:
+			if c != '-' {
+				return 0, false
+			}
+		case 10:
+			if c != 'T' {
+				return 0, false
+			}
+		case 13, 16:
+			if c != ':' {
+				return 0, false
+			}
+		case 19:
+			if c != '.' {
+				return 0, false
+			}
+		case stampLen - 2:
+			if c != 'Z' {
+				return 0, false
+			}
+		default:
+			if c < '0' || c > '9' {
+				return 0, false
+			}
+		}
+	}
+	t, err := time.Parse("2006-01-02T15:04:05.000000000Z07:00", string(b[:stampLen-1]))
+	if err != nil {
+		return 0, false
+	}
+	if t.IsZero() {
+		return 0, true // the engine recorded no time
+	}
+	// UnixNano is only defined for years 1678 to 2262.
+	if t.Year() < 1700 || t.Year() > 2200 {
+		return 0, false
+	}
+	return t.UnixNano(), true
 }
 
 // escLookback is how far before a cut splitLong looks for the start of an
@@ -328,7 +423,9 @@ const escLookback = 64
 // than max bytes, cutting at a UTF-8 character boundary so that no
 // character is split.
 func (w *lineWriter) splitLong() bool {
-	for len(w.partial) > w.max {
+	// A line whose prefix is undecided is shorter than stampLen and is
+	// split once it is decided.
+	for w.decided && len(w.partial) > w.max {
 		n := w.max
 		for n > 0 && !utf8.RuneStart(w.partial[n]) {
 			n--
@@ -353,14 +450,25 @@ func (w *lineWriter) splitLong() bool {
 
 // Flush emits a final line that has no newline.
 func (w *lineWriter) Flush() {
-	if len(w.partial) > 0 && !w.stopped {
-		w.send(w.partial)
+	if (len(w.partial) > 0 || w.decided) && !w.stopped {
+		// A line that held only its prefix is still a line, as it is
+		// with a newline.
+		w.settle(true)
+		if w.splitLong() {
+			w.send(w.partial)
+		}
 	}
 	w.partial = nil
+	w.decided = false
+	w.time = 0
 }
 
+// send emits b as a line. The time found in the line's prefix goes with the
+// first chunk only; the chunks that follow have none.
 func (w *lineWriter) send(b []byte) bool {
-	if !w.emit(cleanLogLine(b)) {
+	t := w.time
+	w.time = 0
+	if !w.emit(rawLine{text: cleanLogLine(b), time: t}) {
 		w.stopped = true
 		return false
 	}
@@ -402,6 +510,8 @@ type logLine struct {
 	// that is text itself (the common case, which then costs nothing).
 	lower string
 	width int // display width of text, in cells
+	// time is when the engine recorded the line, as Unix nanoseconds, or 0.
+	time int64
 }
 
 func newLogLine(text string) logLine {
@@ -613,7 +723,7 @@ func (v *logsView) shownStyled(i int) (string, []components.Span) {
 // append adds lines, dropping the oldest beyond the caps. While following,
 // the view stays on the newest line; otherwise it stays on the lines the
 // user is looking at.
-func (v *logsView) append(lines []string) {
+func (v *logsView) append(lines []rawLine) {
 	droppedShown := 0
 	widthGone := false
 	dropOldest := func() {
@@ -629,8 +739,9 @@ func (v *logsView) append(lines []string) {
 		v.bytes -= l.size()
 		widthGone = widthGone || l.width >= v.contentWidth
 	}
-	for _, text := range lines {
-		l := newLogLine(text)
+	for _, raw := range lines {
+		l := newLogLine(raw.text)
+		l.time = raw.time
 		for v.lines.Len() > 0 && (v.lines.Full() || v.bytes+l.size() > v.cfg.maxBytes) {
 			dropOldest()
 		}
