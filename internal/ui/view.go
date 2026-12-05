@@ -114,6 +114,20 @@ type Wheeler interface {
 	Wheel(dy, dx int)
 }
 
+// HeaderClicker is implemented by list views whose column titles can be
+// clicked to sort. The root detects it with a type assertion and calls
+// ClickHeader for a left-button press on line 0 of the content area, the
+// table's title line, while no overlay is open and no text input of the view
+// is focused. The press is then not passed to ClickLine, as the title line
+// shows no row.
+type HeaderClicker interface {
+	// ClickHeader handles a press at column x of line 0 of the view's area
+	// (0-based, the first cell of the area SetSize gave). It returns the
+	// command the equivalent key press would (the settings save), or nil
+	// when nothing changed: the press was not on a sortable title.
+	ClickHeader(x int) tea.Cmd
+}
+
 // LineClicker is implemented by list views whose rows can be selected with a
 // click. The root detects it with a type assertion and calls ClickLine for a
 // left-button press inside the content area, while no overlay is open and no

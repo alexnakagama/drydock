@@ -35,12 +35,13 @@ const (
 )
 
 var (
-	_ ui.Positioner  = (*imagesView)(nil)
-	_ ui.Marker      = (*imagesView)(nil)
-	_ ui.Detailer    = (*imagesView)(nil)
-	_ ui.Wheeler     = (*imagesView)(nil)
-	_ ui.LineClicker = (*imagesView)(nil)
-	_ ui.Seeker      = (*imagesView)(nil)
+	_ ui.Positioner    = (*imagesView)(nil)
+	_ ui.Marker        = (*imagesView)(nil)
+	_ ui.Detailer      = (*imagesView)(nil)
+	_ ui.Wheeler       = (*imagesView)(nil)
+	_ ui.LineClicker   = (*imagesView)(nil)
+	_ ui.HeaderClicker = (*imagesView)(nil)
+	_ ui.Seeker        = (*imagesView)(nil)
 )
 
 // imageColumns are the images view's columns. REPOSITORY:TAG is searched by
@@ -50,7 +51,7 @@ var imageColumns = []components.Column{
 	{Title: "ID", Width: 12, Muted: true},
 	{Title: "SIZE", Width: 9, Align: components.AlignRight, MuteUnits: true},
 	{Title: "CREATED", Width: 16, Muted: true},
-	{Title: "IN USE", Width: 6, Align: components.AlignRight},
+	{Title: "IN USE", Width: 8, Align: components.AlignRight}, // room for the sort marker
 }
 
 // imagesConfig holds what the images view takes from its environment.
@@ -61,6 +62,65 @@ type imagesConfig struct {
 }
 
 func defaultImagesConfig() imagesConfig { return imagesConfig{now: time.Now} }
+
+// Column indexes of the images view's sortable columns, in the order of
+// imagesSortSettings.
+const (
+	imageColName = iota
+	imageColSize
+	imageColCreated
+	imageColInUse
+)
+
+// imageSortColumns returns the images view's sortable columns, in the order
+// `o` cycles them, given the snapshot the IN USE key counts containers in.
+//
+// REPOSITORY:TAG compares the label. Dangling images have no value there, so
+// they come after every tagged image in either direction, and are ordered
+// among themselves by compareImages. The other columns order dangling images
+// like any other. SIZE and CREATED rows whose cell reads N/A have no value.
+func imageSortColumns(snap store.Snapshot) sortColumns[imageRow] {
+	return sortColumns[imageRow]{
+		imageColName: {
+			title:   "REPOSITORY:TAG",
+			label:   imagesSortSettings[imageColName],
+			setting: imagesSortSettings[imageColName],
+			less:    func(a, b imageRow) int { return cmp.Compare(a.label, b.label) },
+			has:     func(r imageRow) bool { return !r.dangling },
+		},
+		imageColSize: {
+			title:   "SIZE",
+			label:   imagesSortSettings[imageColSize],
+			setting: imagesSortSettings[imageColSize],
+			desc:    true,
+			less:    func(a, b imageRow) int { return cmp.Compare(a.img.Size, b.img.Size) },
+			has:     func(r imageRow) bool { return r.img.Size >= 0 },
+		},
+		imageColCreated: {
+			title:   "CREATED",
+			label:   imagesSortSettings[imageColCreated],
+			setting: imagesSortSettings[imageColCreated],
+			desc:    true,
+			less:    func(a, b imageRow) int { return cmp.Compare(a.img.Created, b.img.Created) },
+			has:     func(r imageRow) bool { return r.img.Created > 0 },
+		},
+		imageColInUse: {
+			title:   "IN USE",
+			label:   "in use",
+			setting: imagesSortSettings[imageColInUse],
+			desc:    true,
+			less: func(a, b imageRow) int {
+				return cmp.Compare(snap.ImageUseCount(a.img.ID), snap.ImageUseCount(b.img.ID))
+			},
+		},
+	}
+}
+
+// compareImages orders rows that compare equal on the sort column: by
+// reference, then image ID, then ref. It is never reversed.
+func compareImages(a, b imageRow) int {
+	return cmp.Or(cmp.Compare(a.label, b.label), cmp.Compare(a.img.ID, b.img.ID), cmp.Compare(a.ref, b.ref))
+}
 
 // imageRow is one row of the images view: an image as seen through one of
 // its references.
@@ -126,7 +186,7 @@ func newImagesView(st *store.Store, snap store.Snapshot, prefs *Prefs, cfg image
 		prefs: prefs,
 		table: components.NewTable(imageColumns),
 	}
-	v.refresh()
+	v.applySort()
 	return v
 }
 
@@ -167,7 +227,8 @@ func (v *imagesView) KeyHelp() []key.Binding {
 	if marked := v.table.Marked(); len(marked) > 0 {
 		del = bulkDeleteHint(km.Delete, len(v.markedImages(marked)))
 	}
-	return []key.Binding{ctrs, inspect, run, km.Pull, del, keys.Table.Filter, km.ToggleAll, km.Prune}
+	sortKey := imageSortColumns(v.snap).hint(km.Sort, v.prefs.ImagesSort)
+	return []key.Binding{ctrs, inspect, run, km.Pull, del, keys.Table.Filter, km.ToggleAll, km.Prune, sortKey, km.Reverse}
 }
 
 // Position reports the table's selection and row counts (ui.Positioner).
@@ -228,6 +289,17 @@ func (v *imagesView) Update(msg tea.Msg) tea.Cmd {
 	}
 }
 
+// ClickHeader sorts by the column whose title is drawn at column x of the
+// title line, or reverses the order if it is the sorted one, and returns the
+// command that saves it (ui.HeaderClicker).
+func (v *imagesView) ClickHeader(x int) tea.Cmd {
+	st, ok := clickTableTitle(&v.table, imageColumns, imageSortColumns(v.snap), v.prefs.ImagesSort, x)
+	if !ok {
+		return nil
+	}
+	return v.setSort(st)
+}
+
 // RowAt reports whether line y shows a row, changing nothing
 // (ui.LineClicker).
 func (v *imagesView) RowAt(y int) bool { return tableRowAt(&v.table, y) }
@@ -252,6 +324,10 @@ func (v *imagesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return ui.Prompt("Pull image (anonymous)", "e.g. redis:7", v.pull)
 	case key.Matches(msg, km.Prune):
 		return v.confirmPrune()
+	case key.Matches(msg, km.Sort):
+		return v.setSort(imageSortColumns(v.snap).next(v.prefs.ImagesSort))
+	case key.Matches(msg, km.Reverse):
+		return v.setSort(v.prefs.ImagesSort.toggleReverse())
 	}
 	if cmd, ok := bulkKey(&v.table, msg, bulkAction{km.Delete, v.confirmBulkDelete}); ok {
 		return cmd
@@ -271,6 +347,21 @@ func (v *imagesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return ui.Push(newRunView(v.st, v.snap, v.prefs, r))
 	}
 	return nil
+}
+
+// setSort makes st the images order of the session, shows it, and saves it.
+func (v *imagesView) setSort(st sortState) tea.Cmd {
+	v.prefs.ImagesSort = st
+	v.applySort()
+	return v.prefs.save()
+}
+
+// applySort shows the session's images order: the marker on the sorted
+// column's title, and the rows in that order, keeping the selection and the
+// marks. SetColumns drops the rows, so refresh must follow.
+func (v *imagesView) applySort() {
+	v.table.SetColumns(imageSortColumns(v.snap).titleWith(imageColumns, v.prefs.ImagesSort))
+	v.refresh()
 }
 
 // selected returns the selected row as of the current snapshot.
@@ -323,16 +414,7 @@ func (v *imagesView) refresh() {
 			list = append(list, r)
 		}
 	}
-	// Dangling images last; within each group by reference, then ID.
-	slices.SortFunc(list, func(a, b imageRow) int {
-		if a.dangling != b.dangling {
-			if a.dangling {
-				return 1
-			}
-			return -1
-		}
-		return cmp.Or(cmp.Compare(a.label, b.label), cmp.Compare(a.img.ID, b.img.ID), cmp.Compare(a.ref, b.ref))
-	})
+	sortRows(list, imageSortColumns(v.snap), v.prefs.ImagesSort, compareImages)
 
 	keepMarksIn(&v.table, v.snap, exists)
 

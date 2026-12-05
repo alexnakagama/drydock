@@ -164,14 +164,14 @@ func TestTabsProjectsCount(t *testing.T) {
 }
 
 func TestFooterWideShowsEverything(t *testing.T) {
-	e := newEnv(t, mixedContainers(), 200, 12)
+	e := newEnv(t, mixedContainers(), 220, 12)
 	e.selectRow("web")
-	// Every view hint at the left (151 cells after the line's leading
+	// Every view hint at the left (166 cells after the line's leading
 	// space), the global group right-aligned with one trailing space (which
 	// footer trims), and padding between them.
-	view := "  l  logs   s  stop   p  pause   x  shell   i  inspect   r  restart   d  delete   a  all/running   /  filter   P  prune stopped   t  stats   o  sort cpu"
+	view := "  l  logs   s  stop   p  pause   x  shell   i  inspect   r  restart   d  delete   a  all/running   /  filter   P  prune stopped   t  stats   o  sort cpu   O  reverse"
 	global := " :  command   .  actions   ?  help   q  quit"
-	want := view + strings.Repeat(" ", 200-1-len(view)-len(global)) + global
+	want := view + strings.Repeat(" ", 220-1-len(view)-len(global)) + global
 	if got := e.footer(); got != want {
 		t.Errorf("footer\n  %q\nwant\n  %q", got, want)
 	}

@@ -112,12 +112,13 @@ func TestContainersSortRemembered(t *testing.T) {
 
 	e2, _ := startSaved(t, f, 120, 12, path)
 	v := e2.root()
-	if v.prefs.Sort != sortMem || v.sortApplied != sortMem || !v.statsCols {
-		t.Errorf("after a restart: sort %v applied %v stats %v, want MEM with stats", v.prefs.Sort, v.sortApplied, v.statsCols)
+	if v.prefs.ContainersSort != sortByMem || v.sortApplied != sortByMem || !v.statsCols {
+		t.Errorf("after a restart: sort %v applied %v stats %v, want MEM with stats", v.prefs.ContainersSort, v.sortApplied, v.statsCols)
 	}
-	if p := e2.pills(); !slices.Contains(p, "sort mem") || !slices.Contains(p, "stats") {
-		t.Errorf("pills %q, want the stats and sort mem indicators", p)
+	if p := e2.pills(); !slices.Contains(p, "stats") {
+		t.Errorf("pills %q, want the stats indicator", p)
 	}
+	e2.wantMarker("after a restart", "MEM", markerDesc)
 }
 
 // Spec "Rapid changes": o three times ends saved in name order, with stats
@@ -250,9 +251,10 @@ func TestContainersSavedOrderAtStartup(t *testing.T) {
 	writeStateFile(t, path, `{"version":1,"containers":{"stats":false,"sort":"cpu"}}`)
 	f, _ := sample()
 	e, _ := startSaved(t, f, 220, 12, path) // wide enough for the o hint
-	if p := e.pills(); !slices.Contains(p, "stats") || !slices.Contains(p, "sort cpu") {
-		t.Errorf("pills %q, want the stats and sort cpu indicators", p)
+	if p := e.pills(); !slices.Contains(p, "stats") {
+		t.Errorf("pills %q, want the stats indicator", p)
 	}
+	e.wantMarker("saved CPU order", "CPU", markerDesc)
 	if ft := e.footer(); !strings.Contains(ft, "sort mem") {
 		t.Errorf("footer %q, want the o hint to read sort mem", ft)
 	}
@@ -597,9 +599,7 @@ func TestFailedSaveWarnsOnce(t *testing.T) {
 	if s := e.statusLine(); !strings.Contains(s, "marker") {
 		t.Errorf("status %q after a second failed save, want no new warning", s)
 	}
-	if !slices.Contains(e.pills(), "sort cpu") {
-		t.Errorf("pills %q, want the sort to change", e.pills())
-	}
+	e.wantMarker("after the sort changed", "CPU", markerDesc)
 	// Deterministic check of what a further failed save reports.
 	if msg := e.saveNow(); msg != nil {
 		t.Errorf("a further failed save reported %+v, want nothing", msg)
@@ -631,9 +631,7 @@ func TestSaveSucceedsAfterFailure(t *testing.T) {
 	if msg := e.saveNow(); msg != nil {
 		t.Errorf("a failure after a success reported %+v, want nothing", msg)
 	}
-	if !slices.Contains(e.pills(), "sort cpu") {
-		t.Errorf("pills %q, want the sort to change", e.pills())
-	}
+	e.wantMarker("after the sort changed", "CPU", markerDesc)
 }
 
 // A successful save shows nothing in the status area.

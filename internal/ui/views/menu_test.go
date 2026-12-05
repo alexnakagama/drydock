@@ -103,11 +103,11 @@ func TestMenuContainerStates(t *testing.T) {
 	e.selectRow("web")
 	box := e.openMenu()
 	e.wantEntries("running", "logs", "stop", "pause", "shell", "inspect", "restart", "delete",
-		"all/running", "filter", "prune stopped", "stats", "sort cpu")
+		"all/running", "filter", "prune stopped", "stats", "sort cpu", "reverse")
 	if box.title != "web" || box.cursor != "logs" {
 		t.Errorf("running: title %q, cursor on %q, want web and logs", box.title, box.cursor)
 	}
-	if want := []string{"l", "s", "p", "x", "i", "r", "d", "a", "/", "P", "t", "o"}; !slices.Equal(box.keys, want) {
+	if want := []string{"l", "s", "p", "x", "i", "r", "d", "a", "/", "P", "t", "o", "O"}; !slices.Equal(box.keys, want) {
 		t.Errorf("running: keycaps %q, want %q", box.keys, want)
 	}
 	e.press("esc")
@@ -152,7 +152,7 @@ func TestMenuMarkedContainers(t *testing.T) {
 func TestMenuImagesWithoutRows(t *testing.T) {
 	e := imagesEnv(t, dockerfake.New(), 100, 30)
 	e.openMenu()
-	e.wantEntries("no rows", "pull", "filter", "all/tagged", "prune dangling")
+	e.wantEntries("no rows", "pull", "filter", "all/tagged", "prune dangling", "sort size", "reverse")
 }
 
 // Spec "Logs view": open and ended streams.
@@ -233,7 +233,7 @@ func TestMenuFollowsContainerState(t *testing.T) {
 	e.selectRow("web")
 	e.openMenu()
 	e.wantEntries("running", "logs", "stop", "pause", "shell", "inspect", "restart", "delete",
-		"all/running", "filter", "prune stopped", "stats", "sort cpu")
+		"all/running", "filter", "prune stopped", "stats", "sort cpu", "reverse")
 	if err := f.ContainerStop(t.Context(), ids["web"]); err != nil {
 		t.Fatal(err)
 	}

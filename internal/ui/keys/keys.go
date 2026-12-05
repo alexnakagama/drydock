@@ -212,6 +212,8 @@ type ContainersMap struct {
 	// Sort cycles the row order through name, CPU and MEM. The view
 	// relabels its help to name the order the next press would choose.
 	Sort key.Binding
+	// Reverse flips the direction of the current sort order.
+	Reverse key.Binding
 }
 
 // Containers is the containers-view keymap.
@@ -227,11 +229,12 @@ var Containers = ContainersMap{
 	Prune:     key.NewBinding(key.WithKeys("P"), key.WithHelp("P", "prune stopped")),
 	Stats:     key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "stats")),
 	Sort:      key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "sort cpu")),
+	Reverse:   key.NewBinding(key.WithKeys("O"), key.WithHelp("O", "reverse")),
 }
 
 // Bindings returns the containers-view bindings in display order.
 func (m ContainersMap) Bindings() []key.Binding {
-	return []key.Binding{m.StartStop, m.Pause, m.Restart, m.Delete, m.Logs, m.Inspect, m.Shell, m.ToggleAll, m.Prune, m.Stats, m.Sort}
+	return []key.Binding{m.StartStop, m.Pause, m.Restart, m.Delete, m.Logs, m.Inspect, m.Shell, m.ToggleAll, m.Prune, m.Stats, m.Sort, m.Reverse}
 }
 
 // LogsMap holds the logs view's own keys (scrolling uses Pager).
@@ -278,6 +281,11 @@ type ImagesMap struct {
 	Pull      key.Binding
 	Prune     key.Binding
 	ToggleAll key.Binding
+	// Sort cycles the row order through the sortable columns. The view
+	// relabels its help to name the column the next press would choose.
+	Sort key.Binding
+	// Reverse flips the direction of the current sort order.
+	Reverse key.Binding
 }
 
 // Images is the images-view keymap.
@@ -289,11 +297,13 @@ var Images = ImagesMap{
 	Pull:       key.NewBinding(key.WithKeys("p"), key.WithHelp("p", "pull")),
 	Prune:      key.NewBinding(key.WithKeys("P"), key.WithHelp("P", "prune dangling")),
 	ToggleAll:  key.NewBinding(key.WithKeys("a"), key.WithHelp("a", "all/tagged")),
+	Sort:       key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "sort size")),
+	Reverse:    key.NewBinding(key.WithKeys("O"), key.WithHelp("O", "reverse")),
 }
 
 // Bindings returns the images-view bindings in display order.
 func (m ImagesMap) Bindings() []key.Binding {
-	return []key.Binding{m.Containers, m.Delete, m.Inspect, m.Run, m.Pull, m.Prune, m.ToggleAll}
+	return []key.Binding{m.Containers, m.Delete, m.Inspect, m.Run, m.Pull, m.Prune, m.ToggleAll, m.Sort, m.Reverse}
 }
 
 // RunFormMap holds the keys of the run form. The form keeps a text input
@@ -333,6 +343,11 @@ type VolumesMap struct {
 	Delete     key.Binding
 	Inspect    key.Binding
 	Prune      key.Binding
+	// Sort cycles the row order through NAME and IN USE. The view relabels
+	// its help to name the column the next press would choose.
+	Sort key.Binding
+	// Reverse flips the direction of the current sort order.
+	Reverse key.Binding
 }
 
 // Volumes is the volumes-view keymap.
@@ -342,11 +357,13 @@ var Volumes = VolumesMap{
 	Delete:     key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
 	Inspect:    key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "inspect")),
 	Prune:      key.NewBinding(key.WithKeys("P"), key.WithHelp("P", "prune unused")),
+	Sort:       key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "sort in use")),
+	Reverse:    key.NewBinding(key.WithKeys("O"), key.WithHelp("O", "reverse")),
 }
 
 // Bindings returns the volumes-view bindings in display order.
 func (m VolumesMap) Bindings() []key.Binding {
-	return []key.Binding{m.Containers, m.Create, m.Delete, m.Inspect, m.Prune}
+	return []key.Binding{m.Containers, m.Create, m.Delete, m.Inspect, m.Prune, m.Sort, m.Reverse}
 }
 
 // NetworksMap holds the networks view's action keys.
@@ -359,6 +376,11 @@ type NetworksMap struct {
 	Delete key.Binding
 	// Prune removes the networks no container, running or stopped, uses.
 	Prune key.Binding
+	// Sort cycles the row order through NAME and IN USE. The view relabels
+	// its help to name the column the next press would choose.
+	Sort key.Binding
+	// Reverse flips the direction of the current sort order.
+	Reverse key.Binding
 }
 
 // Networks is the networks-view keymap.
@@ -367,11 +389,13 @@ var Networks = NetworksMap{
 	Inspect:    key.NewBinding(key.WithKeys("i"), key.WithHelp("i", "inspect")),
 	Delete:     key.NewBinding(key.WithKeys("d"), key.WithHelp("d", "delete")),
 	Prune:      key.NewBinding(key.WithKeys("P"), key.WithHelp("P", "prune unused")),
+	Sort:       key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "sort in use")),
+	Reverse:    key.NewBinding(key.WithKeys("O"), key.WithHelp("O", "reverse")),
 }
 
 // Bindings returns the networks-view bindings in display order.
 func (m NetworksMap) Bindings() []key.Binding {
-	return []key.Binding{m.Containers, m.Inspect, m.Delete, m.Prune}
+	return []key.Binding{m.Containers, m.Inspect, m.Delete, m.Prune, m.Sort, m.Reverse}
 }
 
 // ProjectsMap holds the projects view's action keys.
@@ -384,6 +408,11 @@ type ProjectsMap struct {
 	// Restart restarts the project's service containers that are not
 	// paused.
 	Restart key.Binding
+	// Sort cycles the row order through PROJECT and STATE. The view
+	// relabels its help to name the column the next press would choose.
+	Sort key.Binding
+	// Reverse flips the direction of the current sort order.
+	Reverse key.Binding
 }
 
 // Projects is the projects-view keymap.
@@ -391,11 +420,13 @@ var Projects = ProjectsMap{
 	Containers: key.NewBinding(key.WithKeys("enter"), key.WithHelp("enter", "containers")),
 	StartStop:  key.NewBinding(key.WithKeys("s"), key.WithHelp("s", "start/stop")),
 	Restart:    key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "restart")),
+	Sort:       key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "sort state")),
+	Reverse:    key.NewBinding(key.WithKeys("O"), key.WithHelp("O", "reverse")),
 }
 
 // Bindings returns the projects-view bindings in display order.
 func (m ProjectsMap) Bindings() []key.Binding {
-	return []key.Binding{m.Containers, m.StartStop, m.Restart}
+	return []key.Binding{m.Containers, m.StartStop, m.Restart, m.Sort, m.Reverse}
 }
 
 // Kind is what a binding does, as the help overlay groups it.
@@ -427,8 +458,9 @@ func (k Kind) String() string {
 
 // toggleBindings returns the bindings that switch a mode of a view.
 func toggleBindings() []key.Binding {
-	return []key.Binding{Containers.ToggleAll, Containers.Stats, Containers.Sort, Images.ToggleAll, Logs.Follow,
-		Logs.MatchesOnly, Logs.Wrap, Logs.Timestamps, Global.Detail}
+	return []key.Binding{Containers.ToggleAll, Containers.Stats, Containers.Sort, Containers.Reverse, Images.ToggleAll,
+		Images.Sort, Images.Reverse, Volumes.Sort, Volumes.Reverse, Networks.Sort, Networks.Reverse, Projects.Sort, Projects.Reverse,
+		Logs.Follow, Logs.MatchesOnly, Logs.Wrap, Logs.Timestamps, Global.Detail}
 }
 
 // navigationBindings returns the bindings that move the selection or

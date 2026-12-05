@@ -1,6 +1,8 @@
 package views
 
 import (
+	"slices"
+
 	tea "charm.land/bubbletea/v2"
 
 	"github.com/alexnakagama/drydock/internal/docker"
@@ -19,11 +21,15 @@ type Prefs struct {
 	// Stats shows the live CPU and MEM columns instead of PORTS in every
 	// containers view.
 	Stats bool
-	// Sort is the row order of every containers view. Invariant: a Sort
-	// other than sortName implies Stats, since the CPU and MEM orders sort
-	// on the stats columns. Choosing such an order turns Stats on, and
-	// turning Stats off resets Sort to sortName.
-	Sort sortOrder
+	// ContainersSort is the row order of every containers view. Invariant:
+	// a CPU or MEM column implies Stats, since those orders sort on the
+	// stats columns. Choosing such an order turns Stats on, and turning
+	// Stats off resets a CPU or MEM order to name A→Z.
+	ContainersSort sortState
+	// ImagesSort, VolumesSort, NetworksSort and ProjectsSort are the row
+	// orders of the other list views, each kept for the session and shared
+	// by every view of its kind.
+	ImagesSort, VolumesSort, NetworksSort, ProjectsSort sortState
 	// ContainersAll is the `a` mode of the root containers view: true lists
 	// stopped containers too. Drill-down containers views neither read nor
 	// change it; they always start in all mode.
@@ -48,11 +54,16 @@ type Prefs struct {
 
 // prefsFrom returns the session settings that start from s, saved through
 // saver (nil never saves). A CPU or MEM sort turns stats on, since those
-// orders sort on the stats columns, and an unknown sort reads as name.
+// orders sort on the stats columns, and an unknown sort reads as name A→Z,
+// not reversed.
 func prefsFrom(s settings.Settings, saver *settings.Saver) *Prefs {
 	p := &Prefs{
 		Stats:          s.Stats,
-		Sort:           sortFromSetting(s.Sort),
+		ContainersSort: sortFromSetting(containerSortSettings, s.Sort, s.SortReverse),
+		ImagesSort:     sortFromView(imagesSortSettings, s.ImagesSort),
+		VolumesSort:    sortFromView(volumesSortSettings, s.VolumesSort),
+		NetworksSort:   sortFromView(networksSortSettings, s.NetworksSort),
+		ProjectsSort:   sortFromView(projectsSortSettings, s.ProjectsSort),
 		ContainersAll:  s.ContainersAll,
 		ImagesAll:      s.ImagesAll,
 		HideDetail:     s.HideDetail,
@@ -61,7 +72,7 @@ func prefsFrom(s settings.Settings, saver *settings.Saver) *Prefs {
 		LogsTimestamps: s.LogsTimestamps,
 		saver:          saver,
 	}
-	if p.Sort != sortName {
+	if p.ContainersSort.col != containerColName {
 		p.Stats = true
 	}
 	return p
@@ -71,9 +82,14 @@ func prefsFrom(s settings.Settings, saver *settings.Saver) *Prefs {
 func (p *Prefs) toSettings() settings.Settings {
 	return settings.Settings{
 		Stats:          p.Stats,
-		Sort:           p.Sort.setting(),
+		Sort:           sortSetting(containerSortSettings, p.ContainersSort),
+		SortReverse:    p.ContainersSort.valid(len(containerSortSettings)).reverse,
 		ContainersAll:  p.ContainersAll,
 		ImagesAll:      p.ImagesAll,
+		ImagesSort:     viewSort(imagesSortSettings, p.ImagesSort),
+		VolumesSort:    viewSort(volumesSortSettings, p.VolumesSort),
+		NetworksSort:   viewSort(networksSortSettings, p.NetworksSort),
+		ProjectsSort:   viewSort(projectsSortSettings, p.ProjectsSort),
 		HideDetail:     p.HideDetail,
 		NoMouse:        p.NoMouse,
 		LogsWrap:       p.LogsWrap,
@@ -100,71 +116,62 @@ func (p *Prefs) save() tea.Cmd {
 	}
 }
 
-// sortOrder is a containers-view row order. The zero value, sortName, is the
-// startup order.
-type sortOrder int
-
-const (
-	// sortName orders rows by name, then ID.
-	sortName sortOrder = iota
-	// sortCPU orders rows by the CPU value shown, largest first, with rows
-	// showing no value last.
-	sortCPU
-	// sortMem orders rows by memory usage, largest first, with rows showing
-	// no value last.
-	sortMem
+// The settings-file value of each sortable column of a view, in the order
+// of the view's columns (see sortColumns): index i is column i. The
+// first is always the name column. Each view's sortColumns table must list
+// its columns in this order.
+//
+// These are settings-file values, not display text: footer hints and help
+// take their wording from sortColumn.label (the two differ for "inuse").
+// Each view's task must add a test that its table matches its list here.
+var (
+	containerSortSettings = []string{settings.SortName, settings.SortCPU, settings.SortMEM}
+	imagesSortSettings    = []string{settings.SortName, settings.SortSize, settings.SortCreated, settings.SortInUse}
+	volumesSortSettings   = []string{settings.SortName, settings.SortInUse}
+	networksSortSettings  = []string{settings.SortName, settings.SortInUse}
+	projectsSortSettings  = []string{settings.SortName, settings.SortState}
 )
 
-// next returns the order `o` switches to from o: name, CPU, MEM, then name
-// again. An unknown order goes back to name.
-func (o sortOrder) next() sortOrder {
-	switch o {
-	case sortName:
-		return sortCPU
-	case sortCPU:
-		return sortMem
-	default:
-		return sortName
+// Column indexes of the containers view's sortable columns.
+const (
+	containerColName = iota
+	containerColCPU
+	containerColMem
+)
+
+// sortFromSetting returns the order the settings file names by value and
+// reverse, for a view whose columns are named by names. An empty or unknown
+// value reads as the first column, A→Z: reverse then does not apply.
+func sortFromSetting(names []string, value string, reverse bool) sortState {
+	if value == "" {
+		value = names[0]
 	}
+	i := slices.Index(names, value)
+	if i < 0 {
+		return sortState{}
+	}
+	return sortState{col: i, reverse: reverse}
 }
 
-// label names o as the header and the footer show it: "name", "cpu" or
-// "mem". An unknown order reads as name, which is how it sorts.
-func (o sortOrder) label() string {
-	switch o {
-	case sortCPU:
-		return "cpu"
-	case sortMem:
-		return "mem"
-	default:
-		return "name"
-	}
+// sortFromView is sortFromSetting for the remembered order of a view.
+func sortFromView(names []string, v settings.ViewSort) sortState {
+	return sortFromSetting(names, v.Sort, v.Reverse)
 }
 
-// setting returns o as the settings file names it. An unknown order is
-// saved as name, which is how it sorts.
-func (o sortOrder) setting() string {
-	switch o {
-	case sortCPU:
-		return settings.SortCPU
-	case sortMem:
-		return settings.SortMEM
-	default:
-		return settings.SortName
-	}
+// sortSetting returns the settings-file value of st's column. An unknown
+// column is saved as the first, name.
+func sortSetting(names []string, st sortState) string {
+	return names[st.valid(len(names)).col]
 }
 
-// sortFromSetting returns the order the settings file names s; an unknown
-// or empty name reads as sortName.
-func sortFromSetting(s string) sortOrder {
-	switch s {
-	case settings.SortCPU:
-		return sortCPU
-	case settings.SortMEM:
-		return sortMem
-	default:
-		return sortName
+// viewSort returns st as the remembered order of a view, in the form Load
+// reports it: the name column is spelled "" (see settings.ViewSort).
+func viewSort(names []string, st sortState) settings.ViewSort {
+	st = st.valid(len(names))
+	if st.col == 0 {
+		return settings.ViewSort{Reverse: st.reverse}
 	}
+	return settings.ViewSort{Sort: names[st.col], Reverse: st.reverse}
 }
 
 // detailOption returns the root option that starts the detail pane as p

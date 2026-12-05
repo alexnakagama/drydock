@@ -3269,3 +3269,166 @@ func TestTableMouseMethodsEdges(t *testing.T) {
 		}
 	})
 }
+
+// headerCells returns the cells of tb's header line without styling.
+func headerCells(tb *Table) []string {
+	line := strings.Split(ansi.Strip(tb.View()), "\n")[0]
+	var cells []string
+	for _, r := range line {
+		cells = append(cells, string(r))
+	}
+	return cells
+}
+
+func TestTableTitleAt(t *testing.T) {
+	cols := []Column{
+		{Title: "NAME ▲", Width: 12, Flex: true},
+		{Title: "SIZE ▼", Width: 10, Align: AlignRight},
+		{Title: "CREATED", Width: 12},
+		{Title: "IN USE", Width: 8, Align: AlignRight},
+	}
+	for _, width := range []int{60, 40, 30} {
+		t.Run(fmt.Sprint(width), func(t *testing.T) {
+			tb := NewTable(cols)
+			tb.SetSize(width, 6)
+			tb.SetRows([]Row{{Key: "a", Cells: []string{"alpha", "1 MB", "2 days", "1"}}})
+			cells := headerCells(&tb)
+			// Every cell of a title maps to its column, and no blank cell
+			// does: the cells TitleAt accepts are exactly the drawn
+			// non-blank ones that belong to a title, and those of one
+			// column are contiguous.
+			hit := map[int][]int{}
+			for x := range width + 3 {
+				col, ok := tb.TitleAt(x)
+				if !ok {
+					continue
+				}
+				if x >= width {
+					t.Errorf("TitleAt(%d) hit past the table width %d", x, width)
+				}
+				hit[col] = append(hit[col], x)
+				if x < len(cells) && cells[x] == " " && !titleSpaceAt(cols[col].Title, hit[col], x) {
+					t.Errorf("TitleAt(%d) = %d on a blank cell of %q", x, col, strings.Join(cells, ""))
+				}
+			}
+			for col, xs := range hit {
+				for i := 1; i < len(xs); i++ {
+					if xs[i] != xs[i-1]+1 {
+						t.Errorf("column %d title cells %v are not contiguous", col, xs)
+					}
+				}
+			}
+			// The first title starts right after the gutter.
+			if col, ok := tb.TitleAt(gutterWidth); !ok || col != 0 {
+				t.Errorf("TitleAt(%d) = %d, %v, want the first title", gutterWidth, col, ok)
+			}
+		})
+	}
+}
+
+func TestTableTitleAtGeometry(t *testing.T) {
+	tb := NewTable([]Column{
+		{Title: "NAME ▲", Width: 12},
+		{Title: "SIZE ▼", Width: 10, Align: AlignRight},
+		{Title: "CREATED", Width: 12},
+	})
+	tb.SetSize(60, 6)
+	// Gutter 0-1, NAME ▲ at 2-7 (blank 8-13), gap 14-15, SIZE ▼ padded to
+	// 16-25 and drawn at 20-25, gap 26-27, CREATED at 28-34.
+	want := map[int]int{}
+	for x := 2; x <= 7; x++ {
+		want[x] = 0
+	}
+	for x := 20; x <= 25; x++ {
+		want[x] = 1
+	}
+	for x := 28; x <= 34; x++ {
+		want[x] = 2
+	}
+	for x := -2; x < 70; x++ {
+		col, ok := tb.TitleAt(x)
+		w, wantHit := want[x]
+		if ok != wantHit || (ok && col != w) {
+			t.Errorf("TitleAt(%d) = %d, %v; want %d, %v", x, col, ok, w, wantHit)
+		}
+	}
+}
+
+func TestTableTitleAtCutTitle(t *testing.T) {
+	tb := NewTable([]Column{
+		{Title: "REPOSITORY:TAG ▲", Width: 6},
+		{Title: "SIZE", Width: 6},
+	})
+	tb.SetSize(40, 4)
+	// The title is cut to its 6 cells (2-7); the gap follows.
+	for x, want := range map[int]bool{1: false, 2: true, 7: true, 8: false, 9: false, 10: true} {
+		if _, ok := tb.TitleAt(x); ok != want {
+			t.Errorf("TitleAt(%d) hit = %v, want %v", x, ok, want)
+		}
+	}
+}
+
+func TestTableTitleAtNoHeader(t *testing.T) {
+	tb := NewTable([]Column{{Title: "NAME", Width: 10}})
+	if _, ok := tb.TitleAt(2); ok {
+		t.Error("TitleAt hit in a table with no size")
+	}
+	tb.SetSize(30, 1)
+	tb.Update(uitest.KeyPress("/"))
+	if !tb.InputFocused() {
+		t.Fatal("the filter did not open")
+	}
+	if _, ok := tb.TitleAt(2); ok {
+		t.Error("TitleAt hit while the input replaces the header")
+	}
+}
+
+// titleSpaceAt reports whether the blank cell x is the space inside the
+// title of a column, whose title cells so far are xs (ending at x): the
+// space is drawn between two characters of the title.
+func titleSpaceAt(title string, xs []int, x int) bool {
+	i := len(xs) - 1 // index of x among the title's cells
+	r := []rune(title)
+	return i < len(r) && r[i] == ' ' && i > 0 && i < len(r)-1
+}
+
+func TestTableTitleAtWideRune(t *testing.T) {
+	// Cut to 4 cells, the wide-rune title is 日… (3 cells) plus a pad cell.
+	tb := NewTable([]Column{{Title: "日本語日本", Width: 4}, {Title: "SIZE", Width: 6}})
+	tb.SetSize(40, 4)
+	want := ansi.StringWidth(Truncate("日本語日本", 4))
+	if want != 3 {
+		t.Fatalf("test assumes a 3-cell cut title, got %d", want)
+	}
+	n := 0
+	for x := gutterWidth; x < gutterWidth+4; x++ {
+		if col, ok := tb.TitleAt(x); ok && col == 0 {
+			n++
+		}
+	}
+	if n != want {
+		t.Errorf("%d cells hit for the cut title, want %d (the pad cell is blank)", n, want)
+	}
+}
+
+func TestTableTitleAtRightAlignedCut(t *testing.T) {
+	tb := NewTable([]Column{{Title: "SIZE ▼", Width: 4, Align: AlignRight}, {Title: "X", Width: 3}})
+	tb.SetSize(20, 4)
+	// A title wider than its column is cut to it and starts at its left
+	// edge: cells 2-5, a gap, then X at 8.
+	for x, want := range map[int]bool{1: false, 2: true, 5: true, 6: false, 7: false, 8: true, 9: false} {
+		if _, ok := tb.TitleAt(x); ok != want {
+			t.Errorf("TitleAt(%d) = %v, want %v", x, ok, want)
+		}
+	}
+}
+
+func TestTableTitleAtCutByTableWidth(t *testing.T) {
+	tb := NewTable([]Column{{Title: "NAME", Width: 10}, {Title: "STATUS", Width: 10}})
+	tb.SetSize(17, 4) // the line is cut inside STATUS: cells 14-16 shown
+	for x, want := range map[int]bool{13: false, 14: true, 16: true, 17: false, 19: false} {
+		if _, ok := tb.TitleAt(x); ok != want {
+			t.Errorf("TitleAt(%d) = %v, want %v", x, ok, want)
+		}
+	}
+}

@@ -141,14 +141,22 @@ func decode(data []byte) (Settings, LoadResult) {
 	if c := object(top["containers"]); c != nil {
 		decodeField(c, "stats", &s.Stats)
 		var sort string
-		if decodeField(c, "sort", &sort) && validSort(sort) {
+		sortKnown := decodeField(c, "sort", &sort) && validSort(sort)
+		if sortKnown {
 			s.Sort = sort
 		}
 		decodeField(c, "all", &s.ContainersAll)
+		if sortKnown {
+			decodeField(c, "reverse", &s.SortReverse)
+		}
 	}
 	if i := object(top["images"]); i != nil {
 		decodeField(i, "all", &s.ImagesAll)
+		s.ImagesSort = decodeViewSort(i, validImagesSort)
 	}
+	s.VolumesSort = decodeViewSort(object(top["volumes"]), validUseSort)
+	s.NetworksSort = decodeViewSort(object(top["networks"]), validUseSort)
+	s.ProjectsSort = decodeViewSort(object(top["projects"]), validProjectsSort)
 	if l := object(top["layout"]); l != nil {
 		var detail bool
 		if decodeField(l, "detail", &detail) {
@@ -204,6 +212,19 @@ func decodeField[T bool | string](m map[string]json.RawMessage, key string, dst 
 	}
 	*dst = v
 	return true
+}
+
+// decodeViewSort reads "sort" and "reverse" from a view's group g (nil when
+// the group is absent or not an object). A missing, mistyped or unrecognized
+// sort gives the zero value, so its direction is dropped too; a mistyped
+// reverse alone is ignored.
+func decodeViewSort(g map[string]json.RawMessage, valid func(string) bool) ViewSort {
+	var v ViewSort
+	if !decodeField(g, "sort", &v.Sort) || !valid(v.Sort) {
+		return ViewSort{}
+	}
+	decodeField(g, "reverse", &v.Reverse)
+	return v.canonical(valid)
 }
 
 // parseVersion accepts only a JSON integer literal: a string, a fraction

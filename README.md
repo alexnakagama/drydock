@@ -229,7 +229,7 @@ header shows the whole breadcrumb, with the last segment in bold.
 
 After the breadcrumb, the header shows the current view's modes as pills,
 each padded by one cell on a subtle background: `running` or `all`,
-`stats` and `sort mem` in a containers view, `tagged` or `all` in the
+`stats` in a containers view, `tagged` or `all` in the
 images view, `following`, `paused` or `ended` in the logs view, `matches only`
 in the logs view's matches-only mode, and an applied filter or log search,
 such as `/pos`. Without color the padding
@@ -431,21 +431,46 @@ same, and the bars still show their level uncolored. The selected row shows
 its bar with the selection highlight alone.
 
 `o` cycles the row order of a containers view through name, CPU and MEM, and
-back to name. CPU and MEM sort largest first (CPU on the value shown, MEM on
-memory usage), ties fall back to name order, and rows showing `-` come last,
-in name order. Choosing CPU or MEM turns stats on if they are off, and
-cycling back to name leaves them on. While sorted by CPU or MEM, the header
-shows the pill `sort cpu` or `sort mem`, the rows re-sort each time the
-values refresh, and the selected container stays selected as its row moves.
-Like stats, the order applies to every containers view and is remembered for
-the next run; a remembered CPU or MEM order starts with stats on. Turning
-stats off with `t` brings back the name order. On narrow terminals, the `o`
-hint is the first footer hint dropped and `t` the next;
-`?` still lists both.
+back to name, and `O` reverses the direction of the current column. CPU and
+MEM sort largest first (CPU on the value shown, MEM on memory usage), name
+sorts A to Z, ties fall back to name order, and rows showing `-` come last,
+in name order, in either direction. Choosing CPU or MEM turns stats on if they
+are off, and cycling back to name leaves them on. The sorted column's title
+carries a marker, `▲` for ascending and `▼` for descending, for example
+`NAME ▲` or `CPU ▼`. The rows re-sort
+each time the values refresh, and the selected container stays selected as
+its row moves. Like stats, the order applies to every containers view and is
+remembered for the next run; a remembered CPU or MEM order starts with stats
+on. Turning stats off with `t` brings back the name order when the order is
+CPU or MEM, and keeps a name order, reversed or not. On narrow terminals, the
+`O` hint is the first footer hint dropped, then `o`, then `t`; `?` still
+lists all three.
+
+> **Behavior change:** the `sort cpu` and `sort mem` pill in the header of a
+> containers view is gone. The order now shows as the `▲`/`▼` marker on the
+> sorted column's title, in every list view.
+
+The other list views sort the same way, with `o` moving to the next column
+and `O` reversing it (the footer hint names the column `o` will pick):
+
+| View     | `o` cycles through                    | Natural direction                                    |
+|----------|---------------------------------------|------------------------------------------------------|
+| Images   | REPOSITORY:TAG, SIZE, CREATED, IN USE | A to Z; largest first; newest first; most used first |
+| Volumes  | NAME, IN USE                          | A to Z; most used first                              |
+| Networks | NAME, IN USE                          | A to Z; most used first                              |
+| Projects | PROJECT, STATE                        | A to Z; running, partial, exited                     |
+
+Every view starts sorted by name, A to Z. Ties on another column are ordered by
+name and never reversed, rows with no value come last in both directions, and in the images
+view dangling images stay last while the order is REPOSITORY:TAG, in either
+direction. With the mouse on, a click on a sortable column's title sorts by
+that column, and a click on the title of the column already sorted reverses it
+(see [Mouse](#mouse)). Each view's order is remembered for the next run (see
+[Remembered settings](#remembered-settings)).
 
 The projects view (`4` or `:projects`) lists one row per Compose project,
 derived from the `com.docker.compose.project` label Docker Compose puts on
-every container it creates, sorted by name. drydock does not read Compose
+every container it creates, sorted by name by default (see above). drydock does not read Compose
 files or run the `docker compose` CLI. The columns are PROJECT, RUNNING
 (running/total service containers), STATE (`running` when every service
 container is running, `exited` when every one is exited, created or dead,
@@ -472,8 +497,8 @@ drill-down. Containers without the label show `-`. The column is shown
 whatever the `a` toggle and the filter, and `/` also matches it. With no
 Compose container the column is not shown.
 
-The networks view (`5` or `:networks`) lists every network, sorted by name,
-with the columns NAME, DRIVER, SCOPE, SUBNET and IN USE. SUBNET shows the
+The networks view (`5` or `:networks`) lists every network, sorted by name by
+default, with the columns NAME, DRIVER, SCOPE, SUBNET and IN USE. SUBNET shows the
 first IPv4 subnet (or the first subnet when there is no IPv4 one), followed
 by `+N` when the network has N more, or `-` when it has none. IN USE counts
 the containers attached to the network, running or stopped; networks with
@@ -549,7 +574,7 @@ containers and then delete them.
 Built-in networks cannot be marked: `Space` on one reports an error and
 still moves down, and `Ctrl+A` skips them. Keys that open a view or work on
 one row (`Enter`, `l`, `i`, `x`) and keys with a scope of their own (`P`,
-`a`, `t`, `o`, `/`, image `p` pull and `r` run, volume `c` create) ignore marks.
+`a`, `t`, `o`, `O`, `/`, image `p` pull and `r` run, volume `c` create) ignore marks.
 
 `Ctrl+A` is the prefix key of GNU screen (and of some tmux setups), so
 inside such a multiplexer it may never reach drydock; mark rows one by one
@@ -583,11 +608,11 @@ are kept:
 
 | View       | Keys                                                               |
 |------------|--------------------------------------------------------------------|
-| Containers | `s` start/stop, `p` pause/unpause, `r` restart, `d` delete, `l` logs, `i` inspect, `x` shell, `a` all/running, `P` prune stopped, `t` stats/ports, `o` sort name/CPU/MEM |
-| Images     | `Enter` containers using it, `p` pull, `r` run, `d` delete, `i` inspect, `P` prune dangling, `a` all/tagged |
-| Volumes    | `Enter` containers using it, `c` create, `d` delete, `i` inspect, `P` prune unused |
-| Projects   | `Enter` containers, `s` start/stop, `r` restart                    |
-| Networks   | `Enter` containers attached to it, `i` inspect, `d` delete (not on built-in networks), `P` prune unused |
+| Containers | `s` start/stop, `p` pause/unpause, `r` restart, `d` delete, `l` logs, `i` inspect, `x` shell, `a` all/running, `P` prune stopped, `t` stats/ports, `o` sort name/CPU/MEM, `O` reverse |
+| Images     | `Enter` containers using it, `p` pull, `r` run, `d` delete, `i` inspect, `P` prune dangling, `a` all/tagged, `o` sort, `O` reverse |
+| Volumes    | `Enter` containers using it, `c` create, `d` delete, `i` inspect, `P` prune unused, `o` sort, `O` reverse |
+| Projects   | `Enter` containers, `s` start/stop, `r` restart, `o` sort, `O` reverse |
+| Networks   | `Enter` containers attached to it, `i` inspect, `d` delete (not on built-in networks), `P` prune unused, `o` sort, `O` reverse |
 | Logs       | `G` follow, `/` search, `n`/`N` next/previous match, `f` matches only, `w` wrap, `t` timestamps, `r` reopen an ended stream |
 
 Flags:
@@ -605,7 +630,7 @@ current view that applies right now, each with its key, so a hint the footer
 had no room for is still one keypress away. It lists what the footer would
 show with unlimited room: for a running container, `l logs`, `s stop`,
 `p pause`, `x shell`, `i inspect`, `r restart`, `d delete`, `a all/running`,
-`/ filter`, `P prune stopped`, `t stats` and `o sort cpu`. Keys that do not
+`/ filter`, `P prune stopped`, `t stats`, `o sort cpu` and `O reverse`. Keys that do not
 apply (`x shell` on an exited container) are left out, and so are navigation,
 marking and global keys. With rows marked, bulk entries read as the footer
 does (`delete 3`), and the top edge of the menu shows the selected row's name
@@ -730,6 +755,10 @@ drydock uses the mouse while it is turned on, which it is by default:
   [Action menu](#action-menu)). With the menu open, a click on an entry runs
   it, the wheel moves its cursor (without wrapping), and a click outside the menu
   closes it.
+- A click on the title of a sortable column sorts by it, and a click on the
+  title of the column already sorted reverses it, as `O` does. Only the cells
+  the title text is drawn on respond, not the gaps or blank space around it,
+  and neither the selection nor the marks change.
 - A click on a tab switches to that resource, as its number key does.
 - A click on a footer hint, its keycap or its description, acts as pressing
   that key: `l logs` opens the logs, and `d delete` asks for confirmation as
@@ -757,7 +786,8 @@ drydock remembers a few display choices across runs, saving them each time
 you change one, with no command and no file to edit:
 
 - `t`: stats on or off in the containers views;
-- `o`: the containers sort order (name, CPU or MEM);
+- `o` and `O`: the sort column and direction of each list view (containers,
+  images, volumes, networks and projects);
 - `a` in the root containers view: running containers only, or all;
 - `a` in the images view: dangling images hidden or shown;
 - `v`: the detail pane shown or hidden;
@@ -768,7 +798,7 @@ Nothing else is saved: not filters, log searches, marks, the selection or the cu
 view, and not the `a` mode of a containers drill-down (the containers using
 an image, volume, network or project), which always starts showing all
 containers. The first time you run drydock it starts with stats off, sorted
-by name, running containers only, dangling images hidden, the detail pane
+by name in every view, running containers only, dangling images hidden, the detail pane
 shown, the mouse on, and logs neither wrapped nor timestamped. A setting the file does not record, such as the mouse
 or the logs settings in a file saved by an earlier version, takes its
 default. A remembered
@@ -796,10 +826,25 @@ With every setting at its default, the file reads:
   "containers": {
     "stats": false,
     "sort": "name",
+    "reverse": false,
     "all": false
   },
   "images": {
-    "all": false
+    "all": false,
+    "sort": "name",
+    "reverse": false
+  },
+  "volumes": {
+    "sort": "name",
+    "reverse": false
+  },
+  "networks": {
+    "sort": "name",
+    "reverse": false
+  },
+  "projects": {
+    "sort": "name",
+    "reverse": false
   },
   "layout": {
     "detail": true
@@ -814,7 +859,14 @@ With every setting at its default, the file reads:
 }
 ```
 
-`sort` is `name`, `cpu` or `mem`, `containers.all` is the root containers
+`sort` is the sort column of its view: `name`, `cpu` or `mem` for containers;
+`name`, `size`, `created` or `inuse` for images; `name` or `inuse` for volumes
+and networks; `name` or `state` for projects. `reverse` is `true` when the
+order is the opposite of the column's natural direction. A missing or unknown
+`sort` gives name A to Z for that view and ignores its `reverse`. The sort
+keys are optional and the file version stays 1, so an earlier drydock still
+reads `containers.sort` and ignores the rest; an earlier drydock that saves
+afterwards drops the new keys. `containers.all` is the root containers
 view's `a` mode, `images.all` the images view's, `layout.detail` whether
 the detail pane is shown, `input.mouse` whether the mouse is on, and
 `logs.wrap` and `logs.timestamps` whether the logs view wraps lines and shows

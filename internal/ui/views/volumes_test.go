@@ -99,10 +99,10 @@ func shownAs(name string, width int) string {
 }
 
 // anonShown is anonVolume as the NAME column shows it at width 100 inside
-// the content frame: the 96 cells right of the gutter leave 4 spare cells
-// over the minimum widths, and NAME and MOUNTPOINT both want more than half
-// of them, so each gets 2.
-var anonShown = shownAs(anonVolume, 32)
+// the content frame: the 96 cells right of the gutter leave 2 spare cells
+// over the minimum widths (IN USE reserves 8 for its sort marker), and NAME
+// and MOUNTPOINT both want more than half of them, so each gets 1.
+var anonShown = shownAs(anonVolume, 31)
 
 func volumeRemoveCalls(f *dockerfake.Service) []dockerfake.Call {
 	return f.CallsTo(dockerfake.MethodVolumeRemove)

@@ -14,18 +14,20 @@ import (
 // headerCrumbs returns the brand mark or breadcrumb at the header's left.
 func (e *env) headerCrumbs() string { return uitest.HeaderCrumbs(e.header()) }
 
-// Spec "Containers view with stats sorted by memory": the pills all, stats
-// and sort mem, in that order, with no brackets.
+// Spec "Containers view with stats sorted by memory": the pills all and
+// stats, in that order, with no brackets and no sort pill, and the MEM title
+// carrying the marker.
 func TestHeaderPillsContainersStatsSortedByMem(t *testing.T) {
 	f, _ := sample()
 	e := newEnv(t, f, 200, 30)
 	e.press("a") // all
 	e.press("o") // stats on
 	e.press("o") // sorted by MEM
-	e.until("pills", func() bool { return len(e.pills()) == 3 })
-	if p := e.pills(); !slices.Equal(p, []string{"all", "stats", "sort mem"}) {
-		t.Errorf("pills %q, want all, stats, sort mem", p)
+	e.until("pills", func() bool { return slices.Contains(e.headerTitles(), "MEM") && len(e.pills()) == 2 })
+	if p := e.pills(); !slices.Equal(p, []string{"all", "stats"}) {
+		t.Errorf("pills %q, want all, stats", p)
 	}
+	e.wantMarker("sorted by memory", "MEM", markerDesc)
 	if hd := e.header(); strings.ContainsAny(hd, "[]") {
 		t.Errorf("header %q has brackets", hd)
 	}

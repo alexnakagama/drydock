@@ -174,6 +174,7 @@ func TestComposeColumnFollowsSnapshots(t *testing.T) {
 	if got, want := e.headerTitles(), []string{"NAME", "PROJECT", "IMAGE", "STATUS", "CPU", "MEM"}; !slices.Equal(got, want) {
 		t.Errorf("columns %v, want %v", got, want)
 	}
+	e.wantMarker("after the column appeared", "NAME", markerAsc)
 	if got := e.cellOf("bweb", 1); got != "blog" {
 		t.Errorf("bweb PROJECT %q, want blog", got)
 	}
@@ -192,6 +193,7 @@ func TestComposeColumnFollowsSnapshots(t *testing.T) {
 	if got, want := e.headerTitles(), []string{"NAME", "IMAGE", "STATUS", "CPU", "MEM"}; !slices.Equal(got, want) {
 		t.Errorf("columns %v, want %v", got, want)
 	}
+	e.wantMarker("after the column went", "NAME", markerAsc)
 	if c, ok := e.root().selected(); !ok || store.ContainerName(c) != "db" {
 		t.Errorf("selection %q after the column went, want db", store.ContainerName(c))
 	}

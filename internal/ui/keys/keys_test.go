@@ -317,11 +317,11 @@ func TestKindOf(t *testing.T) {
 		{"global", Global.Bindings(), []Kind{A, A, A, A, A, A, A, A}},
 		{"table", Table.Bindings(), []Kind{N, N, N, N, N, N, A}},
 		{"pager", Pager.Bindings(), []Kind{N, N, N, N, N, N, N, N}},
-		{"containers", Containers.Bindings(), []Kind{A, A, A, A, A, A, A, T, A, T, T}},
-		{"images", Images.Bindings(), []Kind{A, A, A, A, A, A, T}},
-		{"volumes", Volumes.Bindings(), []Kind{A, A, A, A, A}},
-		{"networks", Networks.Bindings(), []Kind{A, A, A, A}},
-		{"projects", Projects.Bindings(), []Kind{A, A, A}},
+		{"containers", Containers.Bindings(), []Kind{A, A, A, A, A, A, A, T, A, T, T, T}},
+		{"images", Images.Bindings(), []Kind{A, A, A, A, A, A, T, T, T}},
+		{"volumes", Volumes.Bindings(), []Kind{A, A, A, A, A, T, T}},
+		{"networks", Networks.Bindings(), []Kind{A, A, A, A, T, T}},
+		{"projects", Projects.Bindings(), []Kind{A, A, A, T, T}},
 		{"logs", logsBindings(), []Kind{T, A, A, A, T, T, T, A}},
 		{"marking", []key.Binding{Mark, MarkAll}, []Kind{A, A}},
 		{"detail", []key.Binding{Global.Detail}, []Kind{T}},
@@ -715,5 +715,39 @@ func TestImagesRunKey(t *testing.T) {
 	i := slices.IndexFunc(bs, func(b key.Binding) bool { return b.Help() == Images.Inspect.Help() })
 	if i < 0 || i+1 >= len(bs) || bs[i+1].Help() != r.Help() {
 		t.Error("Images.Bindings() does not list Run right after Inspect")
+	}
+}
+
+// Reverse (O) is a toggle in the containers view, grouped with Sort, so help
+// lists it under Toggles and the action menu offers it.
+func TestContainersReverseIsToggle(t *testing.T) {
+	if got := KindOf(Containers.Reverse); got != KindToggle {
+		t.Errorf("KindOf(Reverse) = %v, want KindToggle", got)
+	}
+	if got := Containers.Reverse.Keys(); !slices.Equal(got, []string{"O"}) {
+		t.Errorf("Reverse keys %q, want [O]", got)
+	}
+	if got := Containers.Reverse.Help().Desc; got != "reverse" {
+		t.Errorf("Reverse help %q, want reverse", got)
+	}
+}
+
+// TestSortKeysShared fails if a list view's sort keys differ from the
+// containers view's, which every list view must answer to alike, or if their
+// help text is not what the views start from.
+func TestSortKeysShared(t *testing.T) {
+	for name, b := range map[string]key.Binding{
+		"Images": Images.Sort, "Volumes": Volumes.Sort, "Networks": Networks.Sort, "Projects": Projects.Sort,
+	} {
+		if !slices.Equal(b.Keys(), Containers.Sort.Keys()) || b.Help().Key != "o" {
+			t.Errorf("%s.Sort = keys %q help %q, want o", name, b.Keys(), b.Help().Key)
+		}
+	}
+	for name, b := range map[string]key.Binding{
+		"Images": Images.Reverse, "Volumes": Volumes.Reverse, "Networks": Networks.Reverse, "Projects": Projects.Reverse,
+	} {
+		if !slices.Equal(b.Keys(), Containers.Reverse.Keys()) || b.Help().Key != "O" || b.Help().Desc != "reverse" {
+			t.Errorf("%s.Reverse = keys %q help %q %q, want O reverse", name, b.Keys(), b.Help().Key, b.Help().Desc)
+		}
 	}
 }

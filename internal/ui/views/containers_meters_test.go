@@ -507,7 +507,7 @@ func TestContainersStatsMetersKeepText(t *testing.T) {
 	v := e.root()
 	got := v.View()
 	lines := strings.Split(got, "\n")
-	cols := slices.Clone(columnsFor(true, false, composeProject))
+	cols := v.columns()
 	for i := range cols {
 		cols[i].Meter = false
 	}

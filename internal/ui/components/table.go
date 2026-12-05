@@ -300,6 +300,41 @@ func (t *Table) RowAtLine(y int) (int, bool) {
 	return first - 1 + y - 1, true
 }
 
+// TitleAt returns the index of the column whose title is drawn on cell x of
+// the header line (0-based from the table's left edge, the gutter
+// included), and false when no title text is drawn there: the gutter, a
+// gap between columns, the blank cells after a left-aligned title or before
+// a right-aligned one, a cell past the last column or past the table's
+// width, or any cell when the header is not drawn. A title cut short to
+// fit its column covers only the cells it is drawn on, and the title
+// includes any sort marker the caller put in Column.Title. It uses the
+// layout View draws the header with.
+func (t *Table) TitleAt(x int) (int, bool) {
+	if t.width <= 0 || t.height <= 0 || (t.filtering && t.height == 1) {
+		return 0, false
+	}
+	if x < gutterWidth || x >= t.width {
+		return 0, false
+	}
+	left := gutterWidth
+	for i, w := range t.widths() {
+		title := Clean(t.cols[i].Title)
+		// renderLine cuts a title wider than its column to it, ellipsis
+		// included. A wide rune at the cut can leave the cut text a cell
+		// short of the column, which is then padded: that cell is blank.
+		tw := ansi.StringWidth(Truncate(title, w))
+		start := left
+		if t.cols[i].Align == AlignRight {
+			start += w - tw
+		}
+		if x >= start && x < start+tw {
+			return i, true
+		}
+		left += w + columnGap
+	}
+	return 0, false
+}
+
 // Seek selects the listed row at fraction f of the list: the row at index
 // round(f × (listed − 1)), so 0 selects the first row and 1 the last. f is
 // clamped to [0, 1], and NaN counts as 0. The body scrolls to keep the

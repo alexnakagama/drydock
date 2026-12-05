@@ -19,6 +19,26 @@ import (
 type mouseList struct {
 	*listView
 	clicks []int // the lines ClickLine was called with
+	// headers are the x coordinates ClickHeader was called with, and
+	// titleCols the table column under each (-1 for none).
+	headers   []int
+	titleCols []int
+}
+
+// ClickHeader records the press, as the real views do when the filter is not
+// focused (see views/mouse.go).
+func (v *mouseList) ClickHeader(x int) tea.Cmd {
+	v.headers = append(v.headers, x)
+	if v.table.InputFocused() {
+		v.titleCols = append(v.titleCols, -1)
+		return nil
+	}
+	col, ok := v.table.TitleAt(x)
+	if !ok {
+		col = -1
+	}
+	v.titleCols = append(v.titleCols, col)
+	return nil
 }
 
 func (v *mouseList) Wheel(dy, _ int) {
@@ -99,14 +119,15 @@ func (v *pagerView) Wheel(dy, dx int) {
 func (v *pagerView) Seek(f float64) { v.pager.Seek(f) }
 
 var (
-	_ Wheeler     = (*mouseList)(nil)
-	_ LineClicker = (*mouseList)(nil)
-	_ Seeker      = (*mouseList)(nil)
-	_ Windower    = (*mouseList)(nil)
-	_ Detailer    = mousePaneList{}
-	_ Wheeler     = (*pagerView)(nil)
-	_ Seeker      = (*pagerView)(nil)
-	_ Scroller    = (*pagerView)(nil)
+	_ Wheeler       = (*mouseList)(nil)
+	_ LineClicker   = (*mouseList)(nil)
+	_ HeaderClicker = (*mouseList)(nil)
+	_ Seeker        = (*mouseList)(nil)
+	_ Windower      = (*mouseList)(nil)
+	_ Detailer      = mousePaneList{}
+	_ Wheeler       = (*pagerView)(nil)
+	_ Seeker        = (*pagerView)(nil)
+	_ Scroller      = (*pagerView)(nil)
 )
 
 // mouseHarness is a harness whose resource views are mouseLists (Detailers
@@ -379,15 +400,18 @@ func TestMouseClickRow(t *testing.T) {
 	if got := h.list().selected(); got != "r1" {
 		t.Errorf("click on the first row selected %q, want r1", got)
 	}
-	if want := []int{3, 0, 10, 1}; !slices.Equal(h.list().clicks, want) {
-		t.Errorf("ClickLine lines %v, want %v (relative to the content area)", h.list().clicks, want)
+	if want := []int{3, 10, 1}; !slices.Equal(h.list().clicks, want) {
+		t.Errorf("ClickLine lines %v, want %v (relative to the content area; the header press goes to ClickHeader)", h.list().clicks, want)
+	}
+	if want := []int{5}; !slices.Equal(h.list().headers, want) {
+		t.Errorf("ClickHeader x %v, want %v", h.list().headers, want)
 	}
 	// The frame's edges and the header are not the content.
 	for _, at := range [][2]int{{0, s.content.y + 2}, {x, s.content.y - 1}, {x, 0}} {
 		h.click(at[0], at[1])
 	}
-	if got := len(h.list().clicks); got != 4 {
-		t.Errorf("ClickLine called %d times, want 4: clicks outside the content reached it", got)
+	if got := len(h.list().clicks); got != 3 {
+		t.Errorf("ClickLine called %d times, want 3: clicks outside the content reached it", got)
 	}
 	noMouseMsgs(t, h.harness)
 }
@@ -1003,4 +1027,75 @@ func TestMouseBeforeSize(t *testing.T) {
 	if m.dragging {
 		t.Error("dragging on a blank screen")
 	}
+}
+
+// Spec "Clicking a column title": a left press on line 0 of the content
+// area reaches the view as ClickHeader with the x of the press relative to
+// the content area, with the detail pane shown too, and does not reach
+// ClickLine. Any other line still does.
+func TestMouseClickHeader(t *testing.T) {
+	for _, pane := range []bool{false, true} {
+		t.Run(fmt.Sprintf("pane=%v", pane), func(t *testing.T) {
+			h := newMouseHarness(t, 160, 30, mouseRows(3), pane)
+			s := h.m.screen()
+			// NAME is drawn after the table's two gutter cells.
+			h.click(s.content.x+2, s.content.y)
+			h.click(s.content.x+40, s.content.y) // blank cell past the titles' text
+			h.click(s.content.x+2, s.content.y+1)
+			l := h.list()
+			if want := []int{2, 40}; !slices.Equal(l.headers, want) {
+				t.Errorf("ClickHeader x = %v, want %v (relative to the content area)", l.headers, want)
+			}
+			if l.titleCols[0] != 0 {
+				t.Errorf("the NAME title is column %d for the table, want 0", l.titleCols[0])
+			}
+			if want := []int{1}; !slices.Equal(l.clicks, want) {
+				t.Errorf("ClickLine lines %v, want %v: the header press reached it", l.clicks, want)
+			}
+			// Outside the content area the header line is not a title line.
+			h.click(s.content.x-1, s.content.y)
+			h.click(s.content.x+2, s.content.y-1)
+			if len(l.headers) != 2 {
+				t.Errorf("ClickHeader called %d times, want 2: a press outside the content reached it", len(l.headers))
+			}
+			noMouseMsgs(t, h.harness)
+		})
+	}
+}
+
+// Spec "Clicking a column title": other buttons, a click while filtering,
+// an open overlay or the mouse turned off never reach ClickHeader.
+func TestMouseClickHeaderBlocked(t *testing.T) {
+	h := newMouseHarness(t, 100, 30, mouseRows(3), false)
+	s := h.m.screen()
+	x, y := s.content.x+2, s.content.y
+	h.clickButton(x, y, tea.MouseRight)
+	h.clickButton(x, y, tea.MouseMiddle)
+	if n := len(h.list().headers); n != 0 {
+		t.Fatalf("ClickHeader called %d times by other buttons", n)
+	}
+
+	h.press("/")
+	h.click(x, y)
+	if n := len(h.list().headers); n != 0 {
+		t.Errorf("ClickHeader called %d times while filtering", n)
+	}
+	if !h.m.top().InputFocused() {
+		t.Error("a header click took the filter's focus")
+	}
+	h.press("esc")
+
+	h.press("?")
+	h.click(x, y)
+	if n := len(h.list().headers); n != 0 {
+		t.Errorf("ClickHeader called %d times with the help open", n)
+	}
+	h.press("esc")
+
+	h.press("m") // mouse off
+	h.click(x, y)
+	if n := len(h.list().headers); n != 0 {
+		t.Errorf("ClickHeader called %d times with the mouse off", n)
+	}
+	noMouseMsgs(t, h.harness)
 }
