@@ -18,7 +18,7 @@ import (
 // with "error" added to the lines whose numbers are in hits.
 func searchView(t *testing.T, n int, hits ...int) *logsView {
 	t.Helper()
-	lv := newLogsView(nil, "id", "web", logsConfig{})
+	lv := newLogsView(nil, "id", "web", logsConfig{}, nil)
 	t.Cleanup(lv.Close)
 	lv.SetSize(80, 20)
 	lines := make([]string, n)
@@ -80,7 +80,7 @@ func TestLogsSearchShowsEveryLine(t *testing.T) {
 
 func TestLogsSearchWithoutLinesWaits(t *testing.T) {
 	t.Parallel()
-	lv := newLogsView(nil, "id", "web", logsConfig{})
+	lv := newLogsView(nil, "id", "web", logsConfig{}, nil)
 	t.Cleanup(lv.Close)
 	lv.SetSize(80, 5)
 	search(lv, "error")
@@ -219,7 +219,7 @@ func TestLogsCurrentMatchOnSearch(t *testing.T) {
 		}
 	})
 	t.Run("current match dropped", func(t *testing.T) {
-		lv := newLogsView(nil, "id", "web", logsConfig{maxLines: 10})
+		lv := newLogsView(nil, "id", "web", logsConfig{maxLines: 10}, nil)
 		t.Cleanup(lv.Close)
 		lv.SetSize(80, 5)
 		lv.append(raws("error a", "b", "error c", "d", "e", "f", "g", "h", "i", "j"))

@@ -106,6 +106,10 @@ type logsView struct {
 	follow  bool
 	ended   bool
 	errText string
+	// pausedAt is the sequence number the next line had when following was
+	// paused: the lines from it on are the new ones the header counts. It
+	// holds only while !follow.
+	pausedAt uint64
 
 	// search is the applied search ("" for none); matches holds the
 	// sequence numbers of the kept lines that contain it, in order. Every
@@ -127,10 +131,19 @@ type logsView struct {
 
 	pager         components.Pager
 	width, height int
-	contentWidth  int
+	// contentWidth is the width of the widest kept line's text; the timestamp
+	// column, when shown, is added where the pager is told (pagerWidth).
+	contentWidth int
+
+	// prefs holds the settings shared with the other views. wrap and stamps
+	// are what the view has applied of them: syncPrefs brings them up to date.
+	prefs        *Prefs
+	wrap, stamps bool
 }
 
-func newLogsView(st *store.Store, containerID, name string, cfg logsConfig) *logsView {
+// newLogsView returns a logs view that reads and changes the wrap and
+// timestamp settings in prefs (nil: its own, unsaved ones).
+func newLogsView(st *store.Store, containerID, name string, cfg logsConfig, prefs *Prefs) *logsView {
 	// Unset limits take their defaults, so a partial config is safe.
 	def := defaultLogsConfig()
 	cfg.tail = cmp.Or(cfg.tail, def.tail)
@@ -141,7 +154,7 @@ func newLogsView(st *store.Store, containerID, name string, cfg logsConfig) *log
 	cfg.maxLineLen = cmp.Or(cfg.maxLineLen, def.maxLineLen)
 	cfg.inspectTimeout = cmp.Or(cfg.inspectTimeout, def.inspectTimeout)
 	ctx, cancel := context.WithCancel(context.Background())
-	return &logsView{
+	v := &logsView{
 		id:          nextViewID(),
 		st:          st,
 		containerID: containerID,
@@ -154,7 +167,10 @@ func newLogsView(st *store.Store, containerID, name string, cfg logsConfig) *log
 		lines:       newLineRing(cfg.maxLines),
 		follow:      true,
 		input:       components.NewInput("/", "search"),
+		prefs:       orNewPrefs(prefs),
 	}
+	v.syncPrefs()
+	return v
 }
 
 // Init starts the stream and the command that waits for its first batch.
@@ -523,16 +539,31 @@ type logLine struct {
 	// that is text itself (the common case, which then costs nothing).
 	lower string
 	width int // display width of text, in cells
+	// ascii is whether text holds only printable ASCII, each byte one cell: a
+	// line that wraps takes ceil(width / window width) rows, with no scan.
+	ascii bool
 	// time is when the engine recorded the line, as Unix nanoseconds, or 0.
 	time int64
 }
 
 func newLogLine(text string) logLine {
-	l := logLine{text: text, width: ansi.StringWidth(text)}
+	l := logLine{text: text, width: ansi.StringWidth(text), ascii: isPrintableASCII(text)}
 	if lower := strings.ToLower(text); lower != text {
 		l.lower = lower
 	}
 	return l
+}
+
+// isPrintableASCII reports whether every byte of s is a printable ASCII
+// character. It is the test components.WrapBreaks uses for its one-cell-per-
+// byte path, so a line that passes takes the rows WrapBreaks gives it.
+func isPrintableASCII(s string) bool {
+	for i := 0; i < len(s); i++ {
+		if s[i] < 0x20 || s[i] > 0x7e {
+			return false
+		}
+	}
+	return true
 }
 
 // searchText returns the lower-cased text.
@@ -589,6 +620,7 @@ func (r *lineRing) Push(l logLine) uint64 {
 }
 
 func (v *logsView) Update(msg tea.Msg) tea.Cmd {
+	v.syncPrefs()
 	switch msg := msg.(type) {
 	case logLinesMsg:
 		if msg.view != v.id {
@@ -634,7 +666,7 @@ func (v *logsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		v.layout()
 		return v.input.Focus()
 	case key.Matches(msg, keys.Logs.Follow):
-		v.follow = true
+		v.setFollow(true)
 		v.pager.GotoBottom()
 		return nil
 	case v.searchActive() && key.Matches(msg, keys.Logs.Next):
@@ -644,13 +676,21 @@ func (v *logsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case v.searchActive() && key.Matches(msg, keys.Logs.MatchesOnly):
 		v.toggleMatchesOnly()
 		return nil
+	case key.Matches(msg, keys.Logs.Wrap):
+		v.prefs.LogsWrap = !v.prefs.LogsWrap
+		v.syncPrefs()
+		return v.prefs.save()
+	case key.Matches(msg, keys.Logs.Timestamps):
+		v.prefs.LogsTimestamps = !v.prefs.LogsTimestamps
+		v.syncPrefs()
+		return v.prefs.save()
 	case v.ended && key.Matches(msg, keys.Logs.Reopen):
 		return v.reopen()
 	}
 	if v.pager.Update(msg) {
 		// Scrolling away from the newest line pauses auto-follow; coming
 		// back to it (with G, or by scrolling down) resumes it.
-		v.follow = v.pager.AtBottom()
+		v.setFollow(v.pager.AtBottom())
 	}
 	return nil
 }
@@ -722,15 +762,14 @@ func (v *logsView) setSearch(s string) {
 	}
 	v.pager.SetTotal(v.shownLen())
 	if keepTop && !v.narrowed() && topSeq >= v.lines.First() {
-		v.pager.GotoTop()
-		v.pager.ScrollBy(int(topSeq - v.lines.First()))
+		v.pager.SetTop(int(topSeq - v.lines.First()))
 	}
 	if v.follow {
 		v.pager.GotoBottom()
 	}
 	v.showCur()
 	if !v.hasCur {
-		v.follow = v.pager.AtBottom()
+		v.setFollow(v.pager.AtBottom())
 	}
 }
 
@@ -767,7 +806,7 @@ func (v *logsView) toggleMatchesOnly() {
 	}
 	v.showCur()
 	if !v.hasCur {
-		v.follow = v.pager.AtBottom()
+		v.setFollow(v.pager.AtBottom())
 	}
 }
 
@@ -789,7 +828,33 @@ func (v *logsView) showCur() {
 		i = v.curPos()
 	}
 	v.pager.ShowLine(i)
-	v.follow = v.pager.AtBottom()
+	v.setFollow(v.pager.AtBottom())
+}
+
+// setFollow sets whether the view follows the newest line. Pausing notes
+// where the lines that count as new begin; following again forgets them.
+func (v *logsView) setFollow(f bool) {
+	if v.follow && !f {
+		v.pausedAt = v.lines.next
+	}
+	v.follow = f
+}
+
+// newWhilePaused returns the number of lines shown in the view that arrived
+// since following was paused: every line, or only the matching ones in
+// matches-only mode. It is derived from the sequence numbers, so it stays right
+// when the mode changes, and counts nothing while following.
+func (v *logsView) newWhilePaused() int {
+	// Lines dropped since the pause are no longer shown, so they do not count.
+	from := max(v.pausedAt, v.lines.First())
+	if v.follow || v.lines.next <= from {
+		return 0
+	}
+	if v.narrowed() {
+		i := sort.Search(len(v.matches), func(i int) bool { return v.matches[i] >= from })
+		return len(v.matches) - i
+	}
+	return int(v.lines.next - from)
 }
 
 // newestShownSeq returns the sequence number of the last line shown, or of
@@ -848,7 +913,100 @@ func (v *logsView) shown(i int) string { return v.shownLine(i).text }
 func (v *logsView) shownStyled(i int) (string, []components.Span) {
 	l := v.shownLine(i)
 	current := v.hasCur && v.shownSeq(i) == v.cur
-	return l.text, logLineSpans(l, v.needle, current)
+	spans := logLineSpans(l, v.needle, current)
+	if !v.stamps {
+		return l.text, spans
+	}
+	// The column is a prefix of the drawn text only: the spans of the line
+	// move right by its width, and the level and timestamp scanners and the
+	// search have already looked at the line's own text.
+	for k := range spans {
+		spans[k].Start += stampWidth
+		spans[k].End += stampWidth
+	}
+	if l.time != 0 {
+		spans = append([]components.Span{{Start: 0, End: stampWidth - 1, Kind: components.KindLogTime}}, spans...)
+	}
+	return stampPrefix(l.time) + l.text, spans
+}
+
+// stampWidth is the width of the timestamp column: the time and a space.
+const stampWidth = len(stampLayout) + 1
+
+// stampLayout is the form the column shows a time in: UTC, to the millisecond.
+const stampLayout = "2006-01-02T15:04:05.000Z"
+
+// blankStamp stands in for the time of a line that has none.
+var blankStamp = strings.Repeat(" ", stampWidth)
+
+// stampPrefix returns the timestamp column of a line recorded at t (Unix
+// nanoseconds), or blank space of the same width for 0.
+func stampPrefix(t int64) string {
+	if t == 0 {
+		return blankStamp
+	}
+	return time.Unix(0, t).UTC().Format(stampLayout) + " "
+}
+
+// pagerWidth is the width of the widest line as drawn, which bounds sideways
+// scrolling: the text and, when shown, the timestamp column.
+func (v *logsView) pagerWidth() int {
+	if v.stamps {
+		return v.contentWidth + stampWidth
+	}
+	return v.contentWidth
+}
+
+// rows returns how many screen rows the i-th shown line takes at the view's
+// width, for the pager while wrapping. A line that fits takes one; an
+// ASCII line takes ceil(width / view width); any other asks WrapBreaks,
+// because a wide character that does not fit at the end of a row starts the
+// next one, so the width alone does not give the rows.
+func (v *logsView) rows(i int) int {
+	if i < 0 || i >= v.shownLen() || v.width <= 0 {
+		return 1
+	}
+	l := v.shownLine(i)
+	w := l.width
+	if v.stamps {
+		w += stampWidth
+	}
+	if w <= v.width {
+		return 1
+	}
+	if l.ascii {
+		return (w + v.width - 1) / v.width
+	}
+	text := l.text
+	if v.stamps {
+		text = stampPrefix(l.time) + text
+	}
+	return len(components.WrapBreaks(text, v.width))
+}
+
+// syncPrefs applies the wrap and timestamp settings to the view if they
+// changed. The line at the top of a paused window stays at the top, starting
+// with its first row, and a following view stays on the newest line; either
+// way the view then follows exactly when the newest line is on screen.
+func (v *logsView) syncPrefs() {
+	wrap, stamps := v.prefs.LogsWrap, v.prefs.LogsTimestamps
+	if wrap == v.wrap && stamps == v.stamps {
+		return
+	}
+	wrapChanged := wrap != v.wrap
+	v.wrap, v.stamps = wrap, stamps
+	if wrapChanged {
+		if wrap {
+			v.pager.SetWrap(v.rows)
+		} else {
+			v.pager.SetWrap(nil)
+		}
+	}
+	v.pager.SetContentWidth(v.pagerWidth())
+	if v.follow {
+		v.pager.GotoBottom()
+	}
+	v.setFollow(v.pager.AtBottom())
 }
 
 // append adds lines, dropping the oldest beyond the caps. While following,
@@ -902,16 +1060,19 @@ func (v *logsView) append(lines []rawLine) {
 			v.contentWidth = max(v.contentWidth, v.lines.At(i).width)
 		}
 	}
-	v.pager.SetContentWidth(v.contentWidth)
 	if v.follow {
 		v.pager.SetTotal(v.shownLen())
 		v.pager.GotoBottom()
+		v.pager.SetContentWidth(v.pagerWidth())
 		return
 	}
 	// Shift before updating the total, so the clamp does not move the
-	// window first.
-	v.pager.ScrollBy(-droppedShown)
+	// window first. The width goes last: while wrapping, every call that
+	// clamps asks the view for row counts, which already describe the new
+	// lines and so need the new total.
+	v.pager.ShiftLines(-droppedShown)
 	v.pager.SetTotal(v.shownLen())
+	v.pager.SetContentWidth(v.pagerWidth())
 }
 
 func (v *logsView) View() string {
@@ -962,9 +1123,12 @@ func (v *logsView) layout() {
 	if v.follow {
 		v.pager.GotoBottom()
 	}
+	// A bigger window can bring the newest line into view on its own.
+	v.setFollow(v.pager.AtBottom())
 }
 
 func (v *logsView) SetSize(w, h int) {
+	v.syncPrefs()
 	v.width, v.height = max(w, 0), max(h, 0)
 	v.layout()
 }
@@ -984,8 +1148,9 @@ func (v *logsView) Wheel(dy, dx int) {
 	if v.searching {
 		return
 	}
+	v.syncPrefs()
 	v.pager.Wheel(dy, dx)
-	v.follow = v.pager.AtBottom()
+	v.setFollow(v.pager.AtBottom())
 }
 
 // Seek scrolls to fraction f of the shown lines (ui.Seeker): 0 shows the
@@ -997,8 +1162,9 @@ func (v *logsView) Seek(f float64) {
 	if v.searching {
 		return
 	}
+	v.syncPrefs()
 	v.pager.Seek(f)
-	v.follow = v.pager.AtBottom()
+	v.setFollow(v.pager.AtBottom())
 }
 
 // ScrollPosition reports the shown window of lines (see ui.Scroller). In
@@ -1022,7 +1188,11 @@ func (v *logsView) Indicators() []string {
 	case v.follow:
 		ind = append(ind, "following")
 	default:
-		ind = append(ind, "paused")
+		if n := v.newWhilePaused(); n > 0 {
+			ind = append(ind, fmt.Sprintf("paused · %d new", n))
+		} else {
+			ind = append(ind, "paused")
+		}
 	}
 	if strings.TrimSpace(v.search) != "" {
 		pill := "/" + v.search
@@ -1042,12 +1212,21 @@ func (v *logsView) Indicators() []string {
 }
 
 func (v *logsView) KeyHelp() []key.Binding {
-	if v.ended {
-		return []key.Binding{keys.Logs.Reopen, keys.Logs.Follow, keys.Logs.Search, keys.Pager.Up, keys.Pager.Down,
-			keys.Pager.PageUp, keys.Pager.PageDown, keys.Pager.Top, keys.Pager.Left, keys.Pager.Right}
+	// Copies, because the keymaps are what key presses are matched against.
+	next, prev, only := keys.Logs.Next, keys.Logs.Prev, keys.Logs.MatchesOnly
+	if !v.searchActive() {
+		disable(&next, &prev, &only)
 	}
-	return []key.Binding{keys.Logs.Follow, keys.Logs.Search, keys.Pager.Up, keys.Pager.Down,
-		keys.Pager.PageUp, keys.Pager.PageDown, keys.Pager.Top, keys.Pager.Left, keys.Pager.Right}
+	left, right := keys.Pager.Left, keys.Pager.Right
+	if v.wrap {
+		disable(&left, &right)
+	}
+	var help []key.Binding
+	if v.ended {
+		help = append(help, keys.Logs.Reopen)
+	}
+	return append(help, keys.Logs.Follow, keys.Logs.Search, next, prev, only, keys.Logs.Wrap, keys.Logs.Timestamps,
+		keys.Pager.Up, keys.Pager.Down, keys.Pager.PageUp, keys.Pager.PageDown, keys.Pager.Top, left, right)
 }
 
 func (v *logsView) InputFocused() bool { return v.searching }
@@ -1076,8 +1255,8 @@ func (v *logsView) reopen() tea.Cmd {
 	v.matches = v.matches[:0:0]
 	v.cur, v.hasCur = 0, false
 	v.ended, v.errText = false, ""
-	v.follow = true
-	v.pager.SetContentWidth(0)
+	v.setFollow(true)
+	v.pager.SetContentWidth(v.pagerWidth())
 	v.pager.SetTotal(0)
 	v.pager.GotoBottom()
 	return v.Init()

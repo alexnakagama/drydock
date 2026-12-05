@@ -322,7 +322,7 @@ func TestLogsBatching(t *testing.T) {
 		lv := newLogsView(e.st, id, "web", logsConfig{
 			tail: 1000, maxLines: 10_000, batchLines: 200, batchInterval: time.Hour,
 			maxLineLen: 1024, inspectTimeout: time.Second,
-		})
+		}, nil)
 		defer func() { lv.Close(); <-lv.done }()
 		go lv.stream()
 		for i, want := range []int{200, 200} {
@@ -347,7 +347,7 @@ func TestLogsBatching(t *testing.T) {
 		lv := newLogsView(e.st, id, "web", logsConfig{
 			tail: 1000, maxLines: 10_000, batchLines: 200, batchInterval: 50 * time.Millisecond,
 			maxLineLen: 1024, inspectTimeout: time.Second,
-		})
+		}, nil)
 		defer func() { lv.Close(); <-lv.done }()
 		go lv.stream()
 		start := time.Now()
@@ -379,7 +379,7 @@ func TestLogsBatching(t *testing.T) {
 		lv := newLogsView(e.st, id, "old", logsConfig{
 			tail: 1000, maxLines: 10, batchLines: 200, batchInterval: time.Hour,
 			maxLineLen: 1024, inspectTimeout: time.Second,
-		})
+		}, nil)
 		defer func() { lv.Close(); <-lv.done }()
 		go lv.stream()
 		select {
@@ -834,7 +834,7 @@ func scrollPos(first, last, total int, ok bool) string {
 
 func TestLogsScrollPositionFollowing(t *testing.T) {
 	t.Parallel()
-	lv := newLogsView(nil, "id", "web", logsConfig{})
+	lv := newLogsView(nil, "id", "web", logsConfig{}, nil)
 	t.Cleanup(lv.Close)
 	lv.SetSize(80, 20)
 	if got := scrollPos(lv.ScrollPosition()); got != "none" {
@@ -861,7 +861,7 @@ func TestLogsScrollPositionFollowing(t *testing.T) {
 
 func TestLogsScrollPositionCountsMatches(t *testing.T) {
 	t.Parallel()
-	lv := newLogsView(nil, "id", "web", logsConfig{})
+	lv := newLogsView(nil, "id", "web", logsConfig{}, nil)
 	t.Cleanup(lv.Close)
 	lv.SetSize(80, 20)
 	lines := make([]string, 500)
@@ -893,7 +893,7 @@ func TestLogsScrollPositionCountsMatches(t *testing.T) {
 
 func TestLogsScrollPositionWithoutRoom(t *testing.T) {
 	t.Parallel()
-	lv := newLogsView(nil, "id", "web", logsConfig{})
+	lv := newLogsView(nil, "id", "web", logsConfig{}, nil)
 	t.Cleanup(lv.Close)
 	lv.append(raws("a", "b"))
 	for _, size := range [][2]int{{0, 0}, {80, 0}, {0, 10}} {
@@ -906,7 +906,7 @@ func TestLogsScrollPositionWithoutRoom(t *testing.T) {
 
 func TestLogsScrollPositionWhenLinesAreDropped(t *testing.T) {
 	t.Parallel()
-	lv := newLogsView(nil, "id", "web", logsConfig{maxLines: 30})
+	lv := newLogsView(nil, "id", "web", logsConfig{maxLines: 30}, nil)
 	t.Cleanup(lv.Close)
 	lv.SetSize(80, 10)
 	batch := func(from, n int) []string {

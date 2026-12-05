@@ -254,7 +254,7 @@ func boundary(s string, i int) bool {
 func BenchmarkLogsShown(b *testing.B) {
 	const prose = "the quick brown fox jumps over the lazy dog while nobody watches; "
 	line := strings.Repeat(prose, defaultLogsConfig().maxLineLen/len(prose))
-	v := newLogsView(nil, "id", "web", logsConfig{})
+	v := newLogsView(nil, "id", "web", logsConfig{}, nil)
 	defer v.Close()
 	v.append(raws(line))
 	v.setSearch("fox")

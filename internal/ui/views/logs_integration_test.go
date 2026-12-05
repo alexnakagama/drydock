@@ -59,7 +59,7 @@ func TestIntegrationLogs(t *testing.T) {
 
 			cfg := defaultLogsConfig()
 			cfg.batchInterval = 20 * time.Millisecond
-			lv := newLogsView(st, id, "it", cfg)
+			lv := newLogsView(st, id, "it", cfg, nil)
 			go lv.stream()
 			defer func() { lv.Close(); <-lv.done }()
 

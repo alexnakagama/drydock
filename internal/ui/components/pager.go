@@ -99,6 +99,13 @@ func (p *Pager) ShiftLines(delta int) {
 	}
 }
 
+// SetTop makes line i the first line shown, starting with its first row, as
+// far as the ends of the lines allow. An index outside the lines is clamped.
+func (p *Pager) SetTop(i int) {
+	p.top, p.topRow = i, 0
+	p.clamp()
+}
+
 // GotoTop scrolls to the first line.
 func (p *Pager) GotoTop() {
 	p.top, p.topRow = 0, 0

@@ -445,3 +445,38 @@ func BenchmarkWrapPager(b *testing.B) {
 		_ = p.View(get)
 	}
 }
+
+// SetTop makes a line the first shown, with its first row, wrapping or not.
+func TestPagerSetTop(t *testing.T) {
+	var p Pager
+	p.SetSize(10, 3)
+	p.SetTotal(20)
+	p.SetTop(5)
+	if p.Top() != 5 {
+		t.Errorf("Top = %d, want 5", p.Top())
+	}
+	p.SetTop(100)
+	if p.Top() != 17 || !p.AtBottom() {
+		t.Errorf("past the end: Top = %d, at bottom %v; want 17, true", p.Top(), p.AtBottom())
+	}
+	p.SetTop(-4)
+	if p.Top() != 0 {
+		t.Errorf("before the start: Top = %d, want 0", p.Top())
+	}
+	// Wrapping: lines of 4 rows. The first row of the line is shown, not a
+	// row of an earlier line or the middle of this one.
+	p.SetWrap(func(int) int { return 4 })
+	p.SetTop(6)
+	p.ScrollBy(2)
+	if p.Top() != 6 || p.TopRow() != 2 {
+		t.Fatalf("setup: line %d row %d, want line 6 row 2", p.Top(), p.TopRow())
+	}
+	p.SetTop(8)
+	if p.Top() != 8 || p.TopRow() != 0 {
+		t.Errorf("SetTop(8): line %d row %d, want line 8 row 0", p.Top(), p.TopRow())
+	}
+	p.SetTop(1000)
+	if p.Top() != 19 || p.TopRow() != 0 {
+		t.Errorf("SetTop past the end: line %d row %d, want the last line, row 0", p.Top(), p.TopRow())
+	}
+}

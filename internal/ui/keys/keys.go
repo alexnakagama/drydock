@@ -246,6 +246,11 @@ type LogsMap struct {
 	// MatchesOnly narrows the shown lines to the matches of the applied
 	// search, and back.
 	MatchesOnly key.Binding
+	// Wrap wraps long lines onto several rows instead of scrolling them
+	// sideways.
+	Wrap key.Binding
+	// Timestamps shows the time the engine recorded for each line.
+	Timestamps key.Binding
 	// Reopen restarts a stream that has ended (for example after the
 	// container was restarted).
 	Reopen key.Binding
@@ -258,6 +263,8 @@ var Logs = LogsMap{
 	Next:        key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "next match")),
 	Prev:        key.NewBinding(key.WithKeys("N"), key.WithHelp("N", "previous match")),
 	MatchesOnly: key.NewBinding(key.WithKeys("f"), key.WithHelp("f", "matches only")),
+	Wrap:        key.NewBinding(key.WithKeys("w"), key.WithHelp("w", "wrap")),
+	Timestamps:  key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "timestamps")),
 	Reopen:      key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "reopen")),
 }
 
@@ -420,7 +427,8 @@ func (k Kind) String() string {
 
 // toggleBindings returns the bindings that switch a mode of a view.
 func toggleBindings() []key.Binding {
-	return []key.Binding{Containers.ToggleAll, Containers.Stats, Containers.Sort, Images.ToggleAll, Logs.Follow, Global.Detail}
+	return []key.Binding{Containers.ToggleAll, Containers.Stats, Containers.Sort, Images.ToggleAll, Logs.Follow,
+		Logs.MatchesOnly, Logs.Wrap, Logs.Timestamps, Global.Detail}
 }
 
 // navigationBindings returns the bindings that move the selection or
