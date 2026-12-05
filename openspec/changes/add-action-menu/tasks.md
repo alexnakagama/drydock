@@ -13,7 +13,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 2. Menu component
 
-- [ ] 2.1 Add `components.MenuEntry`, `MenuRows`, `MenuWindow` and `MenuView` (design §4), drawn through `dialogBox`, `EdgeLine` and `edgeKeys`, with `enter run` and `esc close` on the bottom edge and the width computed by the menu, not by `dialogWidth`. Verify with `components/menu_test.go` cases:
+- [x] 2.1 Add `components.MenuEntry`, `MenuRows`, `MenuWindow` and `MenuView` (design §4), drawn through `dialogBox`, `EdgeLine` and `edgeKeys`, with `enter run` and `esc close` on the bottom edge and the width computed by the menu, not by `dialogWidth`. Verify with `components/menu_test.go` cases:
   - every output line, with ANSI stripped, has the same width, which is at most `maxW` and at most 60
   - three short entries give a total width of 30, the room the bottom-edge keys need, not 40
   - the keycaps start in one column
