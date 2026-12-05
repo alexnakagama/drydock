@@ -29,7 +29,7 @@ func TestWrapBreaks(t *testing.T) {
 		{"cjk plus combining mark crossing the edge", "abc世́def", 4, []int{0, 3, 7}},
 		{"zwj emoji", "ab👨‍👩‍👧‍👦cd", 3, nil},
 		{"replacement character", "ab�cd�e", 2, nil},
-		{"zero-width space stays with its row", "abc​def", 3, nil},
+		{"zero-width space stays with its row", "abc\u200bdef", 3, nil},
 		{"tab and other controls", "a\tb\x1fc", 2, nil},
 	}
 	for _, tt := range tests {
@@ -90,7 +90,7 @@ func TestWrapBreaksFastPathAgrees(t *testing.T) {
 	text := strings.Repeat("abcdefghij", 7) + "k"
 	for _, width := range []int{1, 2, 3, 7, 10, 70, 71, 100} {
 		fast := WrapBreaks(text, width)
-		slow := WrapBreaks(text+"​", width) // not printable ASCII: walks clusters
+		slow := WrapBreaks(text+"\u200b", width) // not printable ASCII: walks clusters
 		if !slices.Equal(fast, slow) {
 			t.Errorf("width %d: fast %v, slow %v", width, fast, slow)
 		}

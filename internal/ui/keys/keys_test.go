@@ -291,7 +291,7 @@ func TestLogsKeysDistinct(t *testing.T) {
 			}
 			// Follow and Bottom share G and end by design: the logs view
 			// reports Follow in place of Bottom.
-			if prev, ok := seen[k]; ok && !(k == "G" || k == "end") {
+			if prev, ok := seen[k]; ok && k != "G" && k != "end" {
 				t.Errorf("key %q is bound by both %q and %q", k, prev, b.Help().Desc)
 			}
 			seen[k] = b.Help().Desc

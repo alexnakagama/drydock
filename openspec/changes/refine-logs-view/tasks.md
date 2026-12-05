@@ -37,8 +37,8 @@
 
 ## 7. Integration checks
 
-- [ ] 7.1 Run `go test ./...`, `go vet ./...` and the project's lint as CI runs it, and confirm they pass. Confirm with `git status internal/ui/testdata internal/ui/views/testdata` that no golden changed, or that each change was reviewed. Run `openspec validate refine-logs-view`.
-- [ ] 7.2 Run drydock against a real engine (`go run ./cmd/drydock`) with a container printing long JSON lines and a mix of levels. Check by hand that the engine's timestamp prefix is the fixed nine-digit form for a TTY and a non-TTY container, and how a line over 16 KiB arrives (the partial-message risk in design.md). Then check: search, `n`/`N` with wrap-around, `f`, `w` at 80 and 160 columns, `t`, the paused counter, mouse wheel and scrollbar drag in wrap mode, and a restart with the settings remembered.
+- [x] 7.1 Run `go test ./...`, `go vet ./...` and the project's lint as CI runs it, and confirm they pass. Confirm with `git status internal/ui/testdata internal/ui/views/testdata` that no golden changed, or that each change was reviewed. Run `openspec validate refine-logs-view`.
+- [x] 7.2 Run drydock against a real engine (`go run ./cmd/drydock`) with a container printing long JSON lines and a mix of levels. Check by hand that the engine's timestamp prefix is the fixed nine-digit form for a TTY and a non-TTY container, and how a line over 16 KiB arrives (the partial-message risk in design.md). Then check: search, `n`/`N` with wrap-around, `f`, `w` at 80 and 160 columns, `t`, the paused counter, mouse wheel and scrollbar drag in wrap mode, and a restart with the settings remembered.
 
 ## Workflow follow-up
 
