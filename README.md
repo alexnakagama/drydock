@@ -360,7 +360,7 @@ underlined, so matches stay visible without color. Coloring never changes the
 text shown, line widths or horizontal scrolling.
 
 The footer line holds the current view's key hints at the left and the
-global keys (`: command`, `? help`, `q quit`) at the right. Each key is drawn
+global keys (`: command`, `. actions`, `? help`, `q quit`) at the right. Each key is drawn
 as a keycap: padded by one cell on a subtle background, followed by its
 description. The view's hints are only the keys that apply to the selected
 row, most important first. For example, `x shell` appears only on a running
@@ -368,7 +368,7 @@ container, and `s` reads `stop` on a running container, `start` on an exited
 or created one, and is hidden otherwise. When the hints do not fit the
 terminal width, the view's hints are dropped from the end until the rest
 fits, and `? help` reads `? more`; the global keys stay. On very narrow
-terminals `: command` is left out first, then `q quit`. No hint is ever cut
+terminals `: command` is left out first, then `q quit`, then `. actions`. No hint is ever cut
 in the middle. `?` always lists every key of the current view, drawn as the
 same keycaps, with the ones that do not apply right now dimmed. After the
 global keys, it groups the view's keys into its actions, toggles (such as
@@ -565,6 +565,7 @@ Global keys and list navigation:
 | `Ctrl+A`          | Mark every listed row, or unmark them all                     |
 | `v`               | Show or hide the detail pane in list views (needs the frame and 139 columns) |
 | `Esc`             | Clear the filter, then the marks, otherwise go back to the previous view |
+| `.`               | Action menu: the current view's actions (see [Action menu](#action-menu)) |
 | `m`               | Turn the mouse on or off (see [Mouse](#mouse))                |
 | `?`               | Help                                                          |
 | `q`               | Quit (Ctrl+C quits from anywhere, even inside a text input)   |
@@ -594,6 +595,29 @@ Flags:
 | `-version`        | Print version information and exit.                      |
 | `-h`              | Show usage and exit.                                     |
 
+### Action menu
+
+`.` opens a menu over the body that lists every action and toggle of the
+current view that applies right now, each with its key, so a hint the footer
+had no room for is still one keypress away. It lists what the footer would
+show with unlimited room: for a running container, `l logs`, `s stop`,
+`p pause`, `x shell`, `i inspect`, `r restart`, `d delete`, `a all/running`,
+`/ filter`, `P prune stopped`, `t stats` and `o sort cpu`. Keys that do not
+apply (`x shell` on an exited container) are left out, and so are navigation,
+marking and global keys. With rows marked, bulk entries read as the footer
+does (`delete 3`), and the top edge of the menu shows the selected row's name
+and `· N marked`. In a view with no actions, such as inspect, `.` shows
+`no actions here` instead.
+
+`j`/`k` or the arrows move the cursor (wrapping at the ends) and `g`/`G` jump
+to the first/last entry. `Enter` runs the entry under the cursor, and so does
+the entry's own key (`r` restarts), unless the menu uses that key itself
+(`j`, `k`, `g`, `G`, `.`, `Esc`). Running an entry closes the menu and acts
+as pressing its key, so `d delete` still asks for confirmation. `Esc` or `.`
+closes the menu without running anything; other keys do nothing. With the
+mouse on, a right click on a row selects it and opens its menu, and a click
+on an entry runs it (see [Mouse](#mouse)).
+
 ### Running a container
 
 `r` in the images view opens a run form for the selected image (nothing
@@ -614,7 +638,7 @@ double quotes group an entry that contains spaces and are not part of the
 entry; inside double quotes, `\"` and `\\` stand for a quote and a backslash.
 An unclosed quote is an error. Each text field holds up to 4096 characters.
 
-The form takes every printable key, so `q`, `:`, `?`, `m`, `v` and the digits
+The form takes every printable key, so `q`, `:`, `?`, `.`, `m`, `v` and the digits
 are typed into the focused field (or ignored on RESTART and REMOVE) instead of
 quitting or switching views; `Ctrl+C` still quits. `Tab` or `↓` moves to the
 next field and `Shift+Tab` or `↑` to the previous one, wrapping around. On
@@ -661,6 +685,10 @@ drydock uses the mouse while it is turned on, which it is by default:
   horizontal wheel). Scrolling the logs up pauses following, and scrolling
   back to the newest line resumes it, as the keys do.
 - A click on a row selects it, and the detail pane follows.
+- A right click on a row selects it and opens its action menu (see
+  [Action menu](#action-menu)). With the menu open, a click on an entry runs
+  it, the wheel moves its cursor (without wrapping), and a click outside the menu
+  closes it.
 - A click on a tab switches to that resource, as its number key does.
 - A click on a footer hint, its keycap or its description, acts as pressing
   that key: `l logs` opens the logs, and `d delete` asks for confirmation as
@@ -669,9 +697,10 @@ drydock uses the mouse while it is turned on, which it is by default:
   and dragging along it keeps scrolling until the button is released.
 
 While a dialog, the help or the command bar is open, or a filter or search
-is being typed, only footer hints respond to the mouse, as only the keys
-they name would. The wheel and clicks over the detail pane, the header and
-the frame's edges do nothing, and so do right and middle clicks.
+is being typed, only footer hints (and an open action menu) respond to the
+mouse, as only the keys they name would. The wheel and clicks over the detail
+pane, the header and the frame's edges do nothing, and so do right clicks
+outside list rows and middle clicks.
 
 While drydock captures the mouse, a plain drag no longer selects text in
 the terminal. Most terminals still select with Shift held while dragging. To

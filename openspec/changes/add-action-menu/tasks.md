@@ -114,7 +114,7 @@ Test placement: `internal/ui/*_test.go` is `package ui`, and `views` imports `ui
 
 ## 7. Docs
 
-- [ ] 7.1 Update the README:
+- [x] 7.1 Update the README:
   - add `.` (action menu, global) to the key table
   - add a short "Action menu" paragraph: what it lists, Enter or the entry's key to run, Esc or `.` to close, right-click a row to open it
   - add right-click to the "Mouse" section
