@@ -133,6 +133,24 @@ func TestPrefsFromSettings(t *testing.T) {
 			back: settings.Settings{Stats: true, Sort: settings.SortMEM, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true},
 		},
 		{
+			name: "log settings",
+			in:   settings.Settings{Sort: settings.SortName, LogsWrap: true, LogsTimestamps: true},
+			want: Prefs{LogsWrap: true, LogsTimestamps: true},
+			back: settings.Settings{Sort: settings.SortName, LogsWrap: true, LogsTimestamps: true},
+		},
+		{
+			name: "wrap only",
+			in:   settings.Settings{Sort: settings.SortName, LogsWrap: true},
+			want: Prefs{LogsWrap: true},
+			back: settings.Settings{Sort: settings.SortName, LogsWrap: true},
+		},
+		{
+			name: "timestamps only",
+			in:   settings.Settings{Sort: settings.SortName, LogsTimestamps: true},
+			want: Prefs{LogsTimestamps: true},
+			back: settings.Settings{Sort: settings.SortName, LogsTimestamps: true},
+		},
+		{
 			name: "stats on, name order",
 			in:   settings.Settings{Stats: true, Sort: settings.SortName},
 			want: Prefs{Stats: true},

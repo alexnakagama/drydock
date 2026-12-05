@@ -2,8 +2,8 @@
 
 ## 1. Remembered settings
 
-- [ ] 1.1 Add `LogsWrap` and `LogsTimestamps` to `prefs.Settings` (zero value = off; `Defaults()` unchanged). Add a `logs` group with `wrap` and `timestamps` booleans to `fileFormat`/`encode`/`decode` under format version 1, and set each only from a present boolean field. Update the exact-JSON expectations in `prefs/save_test.go`. Verify with new `load_test.go`/`save_test.go` cases: a round-trip of both fields; a file without a `logs` group reads both as off; `"wrap": "yes"` reads as off with the other settings kept; and a file with only `input.mouse: false` keeps the mouse off with the logs settings off. Run `go test ./internal/prefs/...`.
-- [ ] 1.2 Add `LogsWrap` and `LogsTimestamps` to `views.Prefs` (`prefsFrom`, `toSettings`). Verify with a `resources_test.go` round-trip and `go test ./internal/ui/views/...` passing with the existing literals unchanged.
+- [x] 1.1 Add `LogsWrap` and `LogsTimestamps` to `prefs.Settings` (zero value = off; `Defaults()` unchanged). Add a `logs` group with `wrap` and `timestamps` booleans to `fileFormat`/`encode`/`decode` under format version 1, and set each only from a present boolean field. Update the exact-JSON expectations in `prefs/save_test.go`. Verify with new `load_test.go`/`save_test.go` cases: a round-trip of both fields; a file without a `logs` group reads both as off; `"wrap": "yes"` reads as off with the other settings kept; and a file with only `input.mouse: false` keeps the mouse off with the logs settings off. Run `go test ./internal/prefs/...`.
+- [x] 1.2 Add `LogsWrap` and `LogsTimestamps` to `views.Prefs` (`prefsFrom`, `toSettings`). Verify with a `resources_test.go` round-trip and `go test ./internal/ui/views/...` passing with the existing literals unchanged.
 
 ## 2. Engine timestamps
 

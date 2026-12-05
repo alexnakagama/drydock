@@ -20,6 +20,7 @@ type fileFormat struct {
 	Images     imagesGroup     `json:"images"`
 	Layout     layoutGroup     `json:"layout"`
 	Input      inputGroup      `json:"input"`
+	Logs       logsGroup       `json:"logs"`
 }
 
 type containersGroup struct {
@@ -44,6 +45,12 @@ type inputGroup struct {
 	Mouse bool `json:"mouse"`
 }
 
+// logsGroup holds the logs view settings.
+type logsGroup struct {
+	Wrap       bool `json:"wrap"`
+	Timestamps bool `json:"timestamps"`
+}
+
 // encode renders s as the indented file content, writing an unknown sort
 // order as SortName so the file always loads back cleanly.
 func encode(s Settings) ([]byte, error) {
@@ -57,6 +64,7 @@ func encode(s Settings) ([]byte, error) {
 		Images:     imagesGroup{All: s.ImagesAll},
 		Layout:     layoutGroup{Detail: !s.HideDetail},
 		Input:      inputGroup{Mouse: !s.NoMouse},
+		Logs:       logsGroup{Wrap: s.LogsWrap, Timestamps: s.LogsTimestamps},
 	}, "", "  ")
 	if err != nil {
 		return nil, err

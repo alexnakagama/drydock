@@ -44,6 +44,9 @@ func TestWriteFileRoundTrip(t *testing.T) {
 		{Sort: SortName, NoMouse: true},
 		{Sort: SortName, HideDetail: true, NoMouse: true},
 		{Stats: true, Sort: SortCPU, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true},
+		{Sort: SortName, LogsWrap: true},
+		{Sort: SortName, LogsTimestamps: true},
+		{Stats: true, Sort: SortMEM, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true, LogsWrap: true, LogsTimestamps: true},
 	} {
 		path := filepath.Join(t.TempDir(), "drydock", "state.json")
 		if err := writeFile(path, want); err != nil {
@@ -81,6 +84,10 @@ func TestWriteFileFormat(t *testing.T) {
   },
   "input": {
     "mouse": true
+  },
+  "logs": {
+    "wrap": false,
+    "timestamps": false
   }
 }
 `
@@ -131,6 +138,10 @@ func TestWriteFileMouseOff(t *testing.T) {
 	}
 	want := `  "input": {
     "mouse": false
+  },
+  "logs": {
+    "wrap": false,
+    "timestamps": false
   }
 }
 `
@@ -366,5 +377,36 @@ func TestWriteFileReadOnlyErrorIsPermission(t *testing.T) {
 	err := writeFile(filepath.Join(dir, "state.json"), Defaults())
 	if !errors.Is(err, os.ErrPermission) {
 		t.Errorf("err = %v, want a permission error", err)
+	}
+}
+
+// The log settings are written as the "logs" group, in the same format
+// version, and do not touch the other groups.
+func TestWriteFileLogsOn(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "state.json")
+	if err := writeFile(path, Settings{Sort: SortName, LogsWrap: true, LogsTimestamps: true}); err != nil {
+		t.Fatal(err)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := `  "logs": {
+    "wrap": true,
+    "timestamps": true
+  }
+}
+`
+	if !strings.HasSuffix(string(data), want) {
+		t.Errorf("file =\n%s\nwant it to end with\n%s", data, want)
+	}
+	var f fileFormat
+	if err := json.Unmarshal(data, &f); err != nil {
+		t.Fatal(err)
+	}
+	if f.Version != formatVersion || !f.Input.Mouse || !f.Layout.Detail {
+		t.Errorf("written version %d, input.mouse %v, layout.detail %v; want %d, true, true",
+			f.Version, f.Input.Mouse, f.Layout.Detail, formatVersion)
 	}
 }
