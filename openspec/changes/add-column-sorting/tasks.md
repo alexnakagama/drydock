@@ -37,9 +37,9 @@
 
 ## 6. Documentation and integration checks
 
-- [ ] 6.1 Update the README: key tables (`o`/`O` in every list view, header-click sorting; the `o sort name/CPU/MEM` table), the action-menu entry list, the settings file section (new keys, version unchanged), every mention of the `sort cpu`/`sort mem` pill (find them with `grep -n 'sort cpu\|sort mem\|sort name' README.md`), and a behavior-change note that the pill became the `▲`/`▼` title marker. Check that every key the README documents matches `keys.go`.
-- [ ] 6.2 Run `go vet ./...` and `go test ./...` and the integration suites the project already runs in CI (`-tags` as in `.github/workflows/ci.yml`). Then run `openspec validate add-column-sorting` and confirm it passes.
-- [ ] 6.3 Manually run drydock against a local engine: sort each view with `o`, `O` and header clicks, quit, restart, and confirm every order is restored. Then start an earlier release binary against the same `state.json` and confirm it starts with its containers order and no warning.
+- [x] 6.1 Update the README: key tables (`o`/`O` in every list view, header-click sorting; the `o sort name/CPU/MEM` table), the action-menu entry list, the settings file section (new keys, version unchanged), every mention of the `sort cpu`/`sort mem` pill (find them with `grep -n 'sort cpu\|sort mem\|sort name' README.md`), and a behavior-change note that the pill became the `▲`/`▼` title marker. Check that every key the README documents matches `keys.go`.
+- [x] 6.2 Run `go vet ./...` and `go test ./...` and the integration suites the project already runs in CI (`-tags` as in `.github/workflows/ci.yml`). Then run `openspec validate add-column-sorting` and confirm it passes.
+- [x] 6.3 Manually run drydock against a local engine: sort each view with `o`, `O` and header clicks, quit, restart, and confirm every order is restored. Then start an earlier release binary against the same `state.json` and confirm it starts with its containers order and no warning.
 
 ## Workflow follow-up
 
