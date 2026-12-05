@@ -35,12 +35,13 @@ const (
 )
 
 var (
-	_ ui.Positioner  = (*imagesView)(nil)
-	_ ui.Marker      = (*imagesView)(nil)
-	_ ui.Detailer    = (*imagesView)(nil)
-	_ ui.Wheeler     = (*imagesView)(nil)
-	_ ui.LineClicker = (*imagesView)(nil)
-	_ ui.Seeker      = (*imagesView)(nil)
+	_ ui.Positioner    = (*imagesView)(nil)
+	_ ui.Marker        = (*imagesView)(nil)
+	_ ui.Detailer      = (*imagesView)(nil)
+	_ ui.Wheeler       = (*imagesView)(nil)
+	_ ui.LineClicker   = (*imagesView)(nil)
+	_ ui.HeaderClicker = (*imagesView)(nil)
+	_ ui.Seeker        = (*imagesView)(nil)
 )
 
 // imageColumns are the images view's columns. REPOSITORY:TAG is searched by
@@ -286,6 +287,17 @@ func (v *imagesView) Update(msg tea.Msg) tea.Cmd {
 		}
 		return nil
 	}
+}
+
+// ClickHeader sorts by the column whose title is drawn at column x of the
+// title line, or reverses the order if it is the sorted one, and returns the
+// command that saves it (ui.HeaderClicker).
+func (v *imagesView) ClickHeader(x int) tea.Cmd {
+	st, ok := clickTableTitle(&v.table, imageColumns, imageSortColumns(v.snap), v.prefs.ImagesSort, x)
+	if !ok {
+		return nil
+	}
+	return v.setSort(st)
 }
 
 // RowAt reports whether line y shows a row, changing nothing

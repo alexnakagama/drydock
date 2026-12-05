@@ -74,12 +74,13 @@ func compareVolumes(a, b volume.Volume) int {
 }
 
 var (
-	_ ui.Positioner  = (*volumesView)(nil)
-	_ ui.Marker      = (*volumesView)(nil)
-	_ ui.Detailer    = (*volumesView)(nil)
-	_ ui.Wheeler     = (*volumesView)(nil)
-	_ ui.LineClicker = (*volumesView)(nil)
-	_ ui.Seeker      = (*volumesView)(nil)
+	_ ui.Positioner    = (*volumesView)(nil)
+	_ ui.Marker        = (*volumesView)(nil)
+	_ ui.Detailer      = (*volumesView)(nil)
+	_ ui.Wheeler       = (*volumesView)(nil)
+	_ ui.LineClicker   = (*volumesView)(nil)
+	_ ui.HeaderClicker = (*volumesView)(nil)
+	_ ui.Seeker        = (*volumesView)(nil)
 )
 
 // volumesView lists volumes and acts on the selected one.
@@ -209,6 +210,17 @@ func (v *volumesView) Update(msg tea.Msg) tea.Cmd {
 		}
 		return nil
 	}
+}
+
+// ClickHeader sorts by the column whose title is drawn at column x of the
+// title line, or reverses the order if it is the sorted one, and returns the
+// command that saves it (ui.HeaderClicker).
+func (v *volumesView) ClickHeader(x int) tea.Cmd {
+	st, ok := clickTableTitle(&v.table, volumeColumns, volumeSortColumns(v.snap), v.prefs.VolumesSort, x)
+	if !ok {
+		return nil
+	}
+	return v.setSort(st)
 }
 
 // RowAt reports whether line y shows a row, changing nothing

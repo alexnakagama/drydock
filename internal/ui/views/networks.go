@@ -113,12 +113,13 @@ func networkSubnet(n network.Summary) string {
 }
 
 var (
-	_ ui.Positioner  = (*networksView)(nil)
-	_ ui.Marker      = (*networksView)(nil)
-	_ ui.Detailer    = (*networksView)(nil)
-	_ ui.Wheeler     = (*networksView)(nil)
-	_ ui.LineClicker = (*networksView)(nil)
-	_ ui.Seeker      = (*networksView)(nil)
+	_ ui.Positioner    = (*networksView)(nil)
+	_ ui.Marker        = (*networksView)(nil)
+	_ ui.Detailer      = (*networksView)(nil)
+	_ ui.Wheeler       = (*networksView)(nil)
+	_ ui.LineClicker   = (*networksView)(nil)
+	_ ui.HeaderClicker = (*networksView)(nil)
+	_ ui.Seeker        = (*networksView)(nil)
 )
 
 // networksView lists networks and acts on the selected one.
@@ -230,6 +231,17 @@ func (v *networksView) Back() bool { return v.table.Back() || v.table.ClearMarks
 func (v *networksView) markable(r components.Row) bool {
 	n, ok := v.shown[r.Key]
 	return !ok || !isBuiltinNetwork(n)
+}
+
+// ClickHeader sorts by the column whose title is drawn at column x of the
+// title line, or reverses the order if it is the sorted one, and returns the
+// command that saves it (ui.HeaderClicker).
+func (v *networksView) ClickHeader(x int) tea.Cmd {
+	st, ok := clickTableTitle(&v.table, networkColumns, networkSortColumns(v.snap), v.prefs.NetworksSort, x)
+	if !ok {
+		return nil
+	}
+	return v.setSort(st)
 }
 
 // RowAt reports whether line y shows a row, changing nothing

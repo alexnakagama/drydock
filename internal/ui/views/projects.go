@@ -84,11 +84,12 @@ func defaultProjectsConfig() projectsConfig {
 }
 
 var (
-	_ ui.Positioner  = (*projectsView)(nil)
-	_ ui.Detailer    = (*projectsView)(nil)
-	_ ui.Wheeler     = (*projectsView)(nil)
-	_ ui.LineClicker = (*projectsView)(nil)
-	_ ui.Seeker      = (*projectsView)(nil)
+	_ ui.Positioner    = (*projectsView)(nil)
+	_ ui.Detailer      = (*projectsView)(nil)
+	_ ui.Wheeler       = (*projectsView)(nil)
+	_ ui.LineClicker   = (*projectsView)(nil)
+	_ ui.HeaderClicker = (*projectsView)(nil)
+	_ ui.Seeker        = (*projectsView)(nil)
 )
 
 // projectsView lists the Compose projects derived from the containers'
@@ -221,6 +222,17 @@ func (v *projectsView) Update(msg tea.Msg) tea.Cmd {
 		}
 		return nil
 	}
+}
+
+// ClickHeader sorts by the column whose title is drawn at column x of the
+// title line, or reverses the order if it is the sorted one, and returns the
+// command that saves it (ui.HeaderClicker).
+func (v *projectsView) ClickHeader(x int) tea.Cmd {
+	st, ok := clickTableTitle(&v.table, projectColumns, projectSortColumns, v.prefs.ProjectsSort, x)
+	if !ok {
+		return nil
+	}
+	return v.setSort(st)
 }
 
 // RowAt reports whether line y shows a row, changing nothing

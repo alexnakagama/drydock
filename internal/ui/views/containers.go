@@ -175,12 +175,13 @@ func WithPendingSelect(id string) ContainersOption {
 const noStats = "-"
 
 var (
-	_ ui.Positioner  = (*containersView)(nil)
-	_ ui.Activatable = (*containersView)(nil)
-	_ ui.Marker      = (*containersView)(nil)
-	_ ui.Wheeler     = (*containersView)(nil)
-	_ ui.LineClicker = (*containersView)(nil)
-	_ ui.Seeker      = (*containersView)(nil)
+	_ ui.Positioner    = (*containersView)(nil)
+	_ ui.Activatable   = (*containersView)(nil)
+	_ ui.Marker        = (*containersView)(nil)
+	_ ui.Wheeler       = (*containersView)(nil)
+	_ ui.LineClicker   = (*containersView)(nil)
+	_ ui.HeaderClicker = (*containersView)(nil)
+	_ ui.Seeker        = (*containersView)(nil)
 )
 
 // statsMsg delivers a stats batch to the containers view, and the
@@ -414,6 +415,19 @@ func (v *containersView) Wheel(dy, _ int) {
 func (v *containersView) ClickLine(y int) bool {
 	defer v.cancelPendingIfMoved(v.selectedKey())
 	return clickTableLine(&v.table, y)
+}
+
+// ClickHeader sorts by the column whose title is drawn at column x of the
+// title line, or reverses the order if it is the one shown sorted, and
+// returns the command that saves it (ui.HeaderClicker). Like `o` and `O` it
+// starts from the order the view shows. CPU and MEM titles are only drawn
+// with stats on, so a click never has to turn them on.
+func (v *containersView) ClickHeader(x int) tea.Cmd {
+	st, ok := clickTableTitle(&v.table, columnsFor(v.statsCols, v.composeCols, v.compose), containerSortColumns(v.conn, v.stats), v.sortApplied, x)
+	if !ok {
+		return nil
+	}
+	return v.setSort(st)
 }
 
 // RowAt reports whether line y shows a row, changing nothing
@@ -869,8 +883,14 @@ func (v *containersView) toggleStats() tea.Cmd {
 // The next order follows the one this view shows, which is what its `o`
 // hint names.
 func (v *containersView) cycleSort() tea.Cmd {
-	v.prefs.ContainersSort = v.sortApplied.next(len(containerSortColumns(v.conn, v.stats)))
-	if v.prefs.ContainersSort.col != containerColName && !v.prefs.Stats {
+	return v.setSort(v.sortApplied.next(len(containerSortColumns(v.conn, v.stats))))
+}
+
+// setSort makes st the session's containers order and applies it to this
+// view, as cycleSort describes, and saves the settings.
+func (v *containersView) setSort(st sortState) tea.Cmd {
+	v.prefs.ContainersSort = st
+	if st.col != containerColName && !v.prefs.Stats {
 		v.prefs.Stats = true
 	}
 	if v.statsCols != v.prefs.Stats {

@@ -49,8 +49,10 @@ func (m *Model) toggleMouse() tea.Cmd {
 //   - A wheel step over the content area scrolls a Wheeler top view.
 //   - A left press on a tab switches to its resource, as its number key
 //     does; on the scroll track, while a thumb is drawn, it seeks a Seeker
-//     top view and starts a drag; inside the content area it selects the
-//     line of a LineClicker top view.
+//     top view and starts a drag; on the first line of the content area it
+//     sorts a HeaderClicker top view by the column title under it; on any
+//     other line of the content area it selects the line of a LineClicker
+//     top view.
 //
 // Every other button, and every press or wheel step anywhere else (the
 // header, the frame's edges, the detail pane), does nothing. No mouse
@@ -139,6 +141,11 @@ func (m *Model) click(ev tea.Mouse) tea.Cmd {
 	case s.track.contains(ev.X, ev.Y):
 		m.startDrag(s.track, ev.Y)
 	case s.content.contains(ev.X, ev.Y):
+		if h, ok := m.top().(HeaderClicker); ok && ev.Y == s.content.y {
+			// The table's title line selects no row, so ClickLine is not
+			// asked.
+			return tagCmd(m.topID(), h.ClickHeader(ev.X-s.content.x))
+		}
 		if c, ok := m.top().(LineClicker); ok {
 			c.ClickLine(ev.Y - s.content.y)
 		}
