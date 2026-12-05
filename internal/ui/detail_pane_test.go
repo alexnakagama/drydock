@@ -715,7 +715,7 @@ func TestHelpListsDetailToggle(t *testing.T) {
 	}
 }
 
-// Spec "Volumes help": a Toggles section holding v only.
+// Spec "Volumes help": the Toggles section holds the sort keys, then v.
 func TestHelpDetailToggleOnly(t *testing.T) {
 	kh := append(keys.Volumes.Bindings(), keys.Table.Filter)
 	m := helpModel(t, "volumes", detailHelpStubList{helpStub{newListView("volumes"), kh}})
@@ -723,8 +723,17 @@ func TestHelpDetailToggleOnly(t *testing.T) {
 	if got, want := sectionTitles(secs), []string{"Global", "Volumes", "Toggles", "Navigation"}; !slices.Equal(got, want) {
 		t.Errorf("sections %v, want %v", got, want)
 	}
-	if got, _ := sectionKeys(secs, "Toggles"); !slices.Equal(got, []string{"v details"}) {
-		t.Errorf("toggles %v, want [v details]", got)
+	if got, _ := sectionKeys(secs, "Toggles"); !slices.Equal(got, []string{"o sort in use", "O reverse", "v details"}) {
+		t.Errorf("toggles %v, want [o sort in use, O reverse, v details]", got)
+	}
+}
+
+// Spec "Help in the projects view": o and O in Toggles, before v.
+func TestHelpProjectsSortToggles(t *testing.T) {
+	kh := append(keys.Projects.Bindings(), keys.Table.Filter)
+	m := helpModel(t, "projects", detailHelpStubList{helpStub{newListView("projects"), kh}})
+	if got, _ := sectionKeys(m.helpSections(), "Toggles"); !slices.Equal(got, []string{"o sort state", "O reverse", "v details"}) {
+		t.Errorf("toggles %v, want [o sort state, O reverse, v details]", got)
 	}
 }
 

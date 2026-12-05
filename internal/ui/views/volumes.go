@@ -34,7 +34,43 @@ var volumeColumns = []components.Column{
 	{Title: "NAME", Width: 30, Flex: true, Filter: true},
 	{Title: "DRIVER", Width: 10, Muted: true},
 	{Title: "MOUNTPOINT", Width: 40, Flex: true, Muted: true},
-	{Title: "IN USE", Width: 6, Align: components.AlignRight},
+	{Title: "IN USE", Width: 8, Align: components.AlignRight}, // room for the sort marker
+}
+
+// Column indexes of the volumes view's sortable columns, in the order of
+// volumesSortSettings.
+const (
+	volumeColName = iota
+	volumeColInUse
+)
+
+// volumeSortColumns returns the volumes view's sortable columns, in the
+// order `o` cycles them, given the snapshot the IN USE key counts containers
+// in. Equal rows are ordered by compareVolumes.
+func volumeSortColumns(snap store.Snapshot) sortColumns[volume.Volume] {
+	return sortColumns[volume.Volume]{
+		volumeColName: {
+			title:   "NAME",
+			label:   volumesSortSettings[volumeColName],
+			setting: volumesSortSettings[volumeColName],
+			less:    func(a, b volume.Volume) int { return cmp.Compare(a.Name, b.Name) },
+		},
+		volumeColInUse: {
+			title:   "IN USE",
+			label:   "in use",
+			setting: volumesSortSettings[volumeColInUse],
+			desc:    true,
+			less: func(a, b volume.Volume) int {
+				return cmp.Compare(snap.VolumeUseCount(a.Name), snap.VolumeUseCount(b.Name))
+			},
+		},
+	}
+}
+
+// compareVolumes orders volumes that compare equal on the sort column: by
+// name, then driver. It is never reversed.
+func compareVolumes(a, b volume.Volume) int {
+	return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Driver, b.Driver))
 }
 
 var (
@@ -75,7 +111,7 @@ func newVolumesView(st *store.Store, snap store.Snapshot, prefs *Prefs) *volumes
 		table: components.NewTable(volumeColumns),
 		now:   time.Now,
 	}
-	v.refresh()
+	v.applySort()
 	return v
 }
 
@@ -113,7 +149,8 @@ func (v *volumesView) KeyHelp() []key.Binding {
 		targets, _ := v.bulkTargets(marked)
 		del = bulkDeleteHint(km.Delete, len(targets))
 	}
-	return []key.Binding{ctrs, inspect, km.Create, del, keys.Table.Filter, km.Prune}
+	sortKey := volumeSortColumns(v.snap).hint(km.Sort, v.prefs.VolumesSort)
+	return []key.Binding{ctrs, inspect, km.Create, del, keys.Table.Filter, km.Prune, sortKey, km.Reverse}
 }
 
 // Position reports the table's selection and row counts (ui.Positioner).
@@ -191,6 +228,10 @@ func (v *volumesView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return ui.Prompt("Create volume (local driver)", "name; leave empty for a generated name", v.create)
 	case key.Matches(msg, km.Prune):
 		return v.confirmPrune()
+	case key.Matches(msg, km.Sort):
+		return v.setSort(volumeSortColumns(v.snap).next(v.prefs.VolumesSort))
+	case key.Matches(msg, km.Reverse):
+		return v.setSort(v.prefs.VolumesSort.toggleReverse())
 	}
 	if cmd, ok := bulkKey(&v.table, msg, bulkAction{km.Delete, v.confirmBulkDelete}); ok {
 		return cmd
@@ -322,6 +363,21 @@ func volumeAge(createdAt string, now time.Time) string {
 	return humanAge(t.Unix(), now)
 }
 
+// setSort makes st the volumes order of the session, shows it, and saves it.
+func (v *volumesView) setSort(st sortState) tea.Cmd {
+	v.prefs.VolumesSort = st
+	v.applySort()
+	return v.prefs.save()
+}
+
+// applySort shows the session's volumes order: the marker on the sorted
+// column's title, and the rows in that order, keeping the selection and the
+// marks. SetColumns drops the rows, so refresh must follow.
+func (v *volumesView) applySort() {
+	v.table.SetColumns(volumeSortColumns(v.snap).titleWith(volumeColumns, v.prefs.VolumesSort))
+	v.refresh()
+}
+
 // refresh rebuilds the rows from the snapshot. Rows are keyed by volume
 // name, which the engine keeps unique. Every volume is listed, so marks are
 // kept for the listed volumes and dropped for the others. Names can be
@@ -330,9 +386,7 @@ func volumeAge(createdAt string, now time.Time) string {
 // to a volume the user did not mark.
 func (v *volumesView) refresh() {
 	vols := v.snap.Volumes()
-	slices.SortFunc(vols, func(a, b volume.Volume) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.Driver, b.Driver))
-	})
+	sortRows(vols, volumeSortColumns(v.snap), v.prefs.VolumesSort, compareVolumes)
 	prev := v.shown
 	v.shown = make(map[string]volume.Volume, len(vols))
 	rows := make([]components.Row, 0, len(vols))

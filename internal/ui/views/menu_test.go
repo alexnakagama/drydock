@@ -152,7 +152,7 @@ func TestMenuMarkedContainers(t *testing.T) {
 func TestMenuImagesWithoutRows(t *testing.T) {
 	e := imagesEnv(t, dockerfake.New(), 100, 30)
 	e.openMenu()
-	e.wantEntries("no rows", "pull", "filter", "all/tagged", "prune dangling")
+	e.wantEntries("no rows", "pull", "filter", "all/tagged", "prune dangling", "sort size", "reverse")
 }
 
 // Spec "Logs view": open and ended streams.

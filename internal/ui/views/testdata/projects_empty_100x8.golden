@@ -1,8 +1,8 @@
  drydock > projects                                                                     ● connected 
   1 containers (1)   2 images (0)   3 volumes (0)   4 projects (0)   5 networks (3)             0/0 
-  PROJECT               RUNNING  STATE      WORKING DIR                                             
+  PROJECT ▲             RUNNING  STATE      WORKING DIR                                             
                                                                                                     
                                         No Compose projects.                                        
                                                                                                     
                                                                                                     
-  /  filter                                             :  command   .  actions   ?  help   q  quit 
+  /  filter   o  sort state   O  reverse                :  command   .  actions   ?  help   q  quit 

@@ -107,7 +107,7 @@ func TestProjectsList(t *testing.T) {
 	if got, want := e.projectNames(), []string{"blog", "myapp", "shop", "tools"}; !slices.Equal(got, want) {
 		t.Fatalf("rows %v, want %v", got, want)
 	}
-	if hd := e.content()[0]; !slices.Equal(rowFields(hd), []string{"PROJECT", "RUNNING", "STATE", "WORKING", "DIR"}) {
+	if hd := e.content()[0]; !slices.Equal(rowFields(hd), []string{"PROJECT", "▲", "RUNNING", "STATE", "WORKING", "DIR"}) {
 		t.Errorf("header row %q", hd)
 	}
 	for name, want := range map[string][]string{

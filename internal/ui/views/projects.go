@@ -1,6 +1,7 @@
 package views
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -28,6 +29,37 @@ var projectColumns = []components.Column{
 	{Title: "STATE", Width: 9}, // a state glyph, a space, then the state
 	{Title: "WORKING DIR", Width: 30, Flex: true, Filter: true, Muted: true},
 }
+
+// Column indexes of the projects view's sortable columns, in the order of
+// projectsSortSettings.
+const (
+	projectColName = iota
+	projectColState
+)
+
+// projectSortColumns are the projects view's sortable columns, in the order
+// `o` cycles them. STATE orders running, then partial, then exited in its
+// natural direction. Equal rows are ordered by compareProjects.
+var projectSortColumns = sortColumns[store.Project]{
+	projectColName: {
+		title:   "PROJECT",
+		label:   projectsSortSettings[projectColName],
+		setting: projectsSortSettings[projectColName],
+		less:    func(a, b store.Project) int { return cmp.Compare(a.Name, b.Name) },
+	},
+	projectColState: {
+		title:   "STATE",
+		label:   projectsSortSettings[projectColState],
+		setting: projectsSortSettings[projectColState],
+		desc:    true,
+		// ProjectExited < ProjectPartial < ProjectRunning.
+		less: func(a, b store.Project) int { return cmp.Compare(a.State, b.State) },
+	},
+}
+
+// compareProjects orders projects that compare equal on the sort column by
+// name. It is never reversed.
+func compareProjects(a, b store.Project) int { return cmp.Compare(a.Name, b.Name) }
 
 // noWorkingDir is the WORKING DIR cell of a project whose containers record
 // no working directory.
@@ -91,7 +123,7 @@ func newProjectsView(st *store.Store, snap store.Snapshot, prefs *Prefs, cfg pro
 		prefs: orNewPrefs(prefs),
 		table: components.NewTable(projectColumns),
 	}
-	v.refresh()
+	v.applySort()
 	return v
 }
 
@@ -136,7 +168,7 @@ func (v *projectsView) KeyHelp() []key.Binding {
 			disable(&restart)
 		}
 	}
-	return []key.Binding{ctrs, startStop, restart, keys.Table.Filter}
+	return []key.Binding{ctrs, startStop, restart, keys.Table.Filter, projectSortColumns.hint(km.Sort, v.prefs.ProjectsSort), km.Reverse}
 }
 
 // Position reports the table's selection and row counts (ui.Positioner).
@@ -200,6 +232,12 @@ func (v *projectsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return cmd
 	}
 	km := keys.Projects
+	switch {
+	case key.Matches(msg, km.Sort):
+		return v.setSort(projectSortColumns.next(v.prefs.ProjectsSort))
+	case key.Matches(msg, km.Reverse):
+		return v.setSort(v.prefs.ProjectsSort.toggleReverse())
+	}
 	p, ok := v.selected()
 	if !ok {
 		switch {
@@ -277,11 +315,28 @@ func serviceValues(cs []container.Summary) []components.DetailValue {
 	return vals
 }
 
-// refresh rebuilds the rows from the snapshot. Rows are keyed by project
-// name, which the snapshot keeps unique, so the selection follows its
-// project across snapshots.
+// setSort makes st the projects order of the session, shows it, and saves
+// it.
+func (v *projectsView) setSort(st sortState) tea.Cmd {
+	v.prefs.ProjectsSort = st
+	v.applySort()
+	return v.prefs.save()
+}
+
+// applySort shows the session's projects order: the marker on the sorted
+// column's title, and the rows in that order, keeping the selection.
+// SetColumns drops the rows, so refresh must follow.
+func (v *projectsView) applySort() {
+	v.table.SetColumns(projectSortColumns.titleWith(projectColumns, v.prefs.ProjectsSort))
+	v.refresh()
+}
+
+// refresh rebuilds the rows from the snapshot in the session's order. Rows
+// are keyed by project name, which the snapshot keeps unique, so the
+// selection follows its project across snapshots.
 func (v *projectsView) refresh() {
-	projects := v.snap.Projects() // sorted by name
+	projects := v.snap.Projects()
+	sortRows(projects, projectSortColumns, v.prefs.ProjectsSort, compareProjects)
 	v.shown = make(map[string]store.Project, len(projects))
 	rows := make([]components.Row, 0, len(projects))
 	for _, p := range projects {

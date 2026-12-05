@@ -3,6 +3,8 @@ package views
 import (
 	"slices"
 
+	"charm.land/bubbles/v2/key"
+
 	"github.com/alexnakagama/drydock/internal/ui/components"
 )
 
@@ -89,6 +91,13 @@ func (t sortColumns[R]) label(st sortState) string { return t.at(st).label }
 // nextLabel names the column `o` would sort by after st.
 func (t sortColumns[R]) nextLabel(st sortState) string {
 	return t.label(st.next(len(t)))
+}
+
+// hint returns a copy of the `o` binding b whose help reads `sort ` and the
+// label of the column a press would choose after st.
+func (t sortColumns[R]) hint(b key.Binding, st sortState) key.Binding {
+	b.SetHelp(b.Help().Key, "sort "+t.nextLabel(st))
+	return b
 }
 
 // next returns the order `o` moves to from st (see sortState.next).

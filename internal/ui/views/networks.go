@@ -32,7 +32,43 @@ var networkColumns = []components.Column{
 	{Title: "DRIVER", Width: 10, Muted: true},
 	{Title: "SCOPE", Width: 6, Muted: true},
 	{Title: "SUBNET", Width: 18, Flex: true, Muted: true},
-	{Title: "IN USE", Width: 6, Align: components.AlignRight},
+	{Title: "IN USE", Width: 8, Align: components.AlignRight}, // room for the sort marker
+}
+
+// Column indexes of the networks view's sortable columns, in the order of
+// networksSortSettings.
+const (
+	networkColName = iota
+	networkColInUse
+)
+
+// networkSortColumns returns the networks view's sortable columns, in the
+// order `o` cycles them, given the snapshot the IN USE key counts containers
+// in. Equal rows are ordered by compareNetworks.
+func networkSortColumns(snap store.Snapshot) sortColumns[network.Summary] {
+	return sortColumns[network.Summary]{
+		networkColName: {
+			title:   "NAME",
+			label:   networksSortSettings[networkColName],
+			setting: networksSortSettings[networkColName],
+			less:    func(a, b network.Summary) int { return cmp.Compare(networkName(a), networkName(b)) },
+		},
+		networkColInUse: {
+			title:   "IN USE",
+			label:   "in use",
+			setting: networksSortSettings[networkColInUse],
+			desc:    true,
+			less: func(a, b network.Summary) int {
+				return cmp.Compare(snap.NetworkUseCount(a.ID), snap.NetworkUseCount(b.ID))
+			},
+		},
+	}
+}
+
+// compareNetworks orders networks that compare equal on the sort column: by
+// name as the NAME cell shows it, then ID. It is never reversed.
+func compareNetworks(a, b network.Summary) int {
+	return cmp.Or(cmp.Compare(networkName(a), networkName(b)), cmp.Compare(a.ID, b.ID))
 }
 
 // builtinNetworks are the names of the engine's predefined networks, which
@@ -110,7 +146,7 @@ func newNetworksView(st *store.Store, snap store.Snapshot, prefs *Prefs) *networ
 		prefs: orNewPrefs(prefs),
 		table: components.NewTable(networkColumns),
 	}
-	v.refresh()
+	v.applySort()
 	return v
 }
 
@@ -154,7 +190,8 @@ func (v *networksView) KeyHelp() []key.Binding {
 		targets, _ := v.bulkTargets(marked)
 		del = bulkDeleteHint(km.Delete, len(targets))
 	}
-	return []key.Binding{ctrs, inspect, del, keys.Table.Filter, km.Prune}
+	sortKey := networkSortColumns(v.snap).hint(km.Sort, v.prefs.NetworksSort)
+	return []key.Binding{ctrs, inspect, del, keys.Table.Filter, km.Prune, sortKey, km.Reverse}
 }
 
 // Position reports the table's selection and row counts (ui.Positioner).
@@ -247,6 +284,12 @@ func (v *networksView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 		return nil
 	}
 	km := keys.Networks
+	switch {
+	case key.Matches(msg, km.Sort):
+		return v.setSort(networkSortColumns(v.snap).next(v.prefs.NetworksSort))
+	case key.Matches(msg, km.Reverse):
+		return v.setSort(v.prefs.NetworksSort.toggleReverse())
+	}
 	if key.Matches(msg, km.Prune) {
 		return v.confirmPrune()
 	}
@@ -401,17 +444,31 @@ func (v *networksView) selected() (network.Summary, bool) {
 	return n, ok
 }
 
-// refresh rebuilds the rows from the snapshot, sorted by name. Rows are
-// keyed by network ID, which the engine never reuses, so the selection
+// setSort makes st the networks order of the session, shows it, and saves
+// it.
+func (v *networksView) setSort(st sortState) tea.Cmd {
+	v.prefs.NetworksSort = st
+	v.applySort()
+	return v.prefs.save()
+}
+
+// applySort shows the session's networks order: the marker on the sorted
+// column's title, and the rows in that order, keeping the selection and the
+// marks. SetColumns drops the rows, so refresh must follow.
+func (v *networksView) applySort() {
+	v.table.SetColumns(networkSortColumns(v.snap).titleWith(networkColumns, v.prefs.NetworksSort))
+	v.refresh()
+}
+
+// refresh rebuilds the rows from the snapshot in the session's order. Rows
+// are keyed by network ID, which the engine never reuses, so the selection
 // follows a network across snapshots and never moves to a network
 // recreated under the same name. A network without an ID cannot be
 // addressed and is not listed. Every network is listed, so marks are kept
 // for the listed networks that can be marked and dropped for the others.
 func (v *networksView) refresh() {
 	nets := v.snap.Networks()
-	slices.SortFunc(nets, func(a, b network.Summary) int {
-		return cmp.Or(cmp.Compare(a.Name, b.Name), cmp.Compare(a.ID, b.ID))
-	})
+	sortRows(nets, networkSortColumns(v.snap), v.prefs.NetworksSort, compareNetworks)
 	v.shown = make(map[string]network.Summary, len(nets))
 	rows := make([]components.Row, 0, len(nets))
 	for _, n := range nets {

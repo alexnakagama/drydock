@@ -391,8 +391,9 @@ func TestContainersSortGolden(t *testing.T) {
 // column, with marker.
 func (e *env) wantMarker(what, title, marker string) {
 	e.t.Helper()
-	if gt, gm := e.sortMarkerOf(); gt != title || gm != marker {
-		e.t.Errorf("%s: sort marker on %q %q, want %q %q; header %q", what, gt, gm, title, marker, e.content()[0])
+	hd := e.content()[0]
+	if n := strings.Count(hd, markerAsc) + strings.Count(hd, markerDesc); n != 1 || !strings.Contains(hd, " "+title+" "+marker) {
+		e.t.Errorf("%s: want exactly one sort marker, on %q: %q; header %q", what, title, marker, hd)
 	}
 }
 

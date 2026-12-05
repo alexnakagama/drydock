@@ -279,16 +279,16 @@ func TestImagesKeyHelp(t *testing.T) {
 
 	e.selectImage("nginx:1.27")
 	checkHelp(t, "used image", v.KeyHelp(), []string{
-		"enter containers", "i inspect", "r run", "p pull", "d delete", "/ filter", "a all/tagged", "P prune dangling",
+		"enter containers", "i inspect", "r run", "p pull", "d delete", "/ filter", "a all/tagged", "P prune dangling", "o sort size", "O reverse",
 	})
 	e.selectImage("app:latest")
 	checkHelp(t, "unused image", v.KeyHelp(), []string{
-		"-enter containers", "i inspect", "r run", "p pull", "d delete", "/ filter", "a all/tagged", "P prune dangling",
+		"-enter containers", "i inspect", "r run", "p pull", "d delete", "/ filter", "a all/tagged", "P prune dangling", "o sort size", "O reverse",
 	})
 
 	e = imagesEnv(t, dockerfake.New(), 100, 8)
 	checkHelp(t, "empty list", e.imagesView().KeyHelp(), []string{
-		"-enter containers", "-i inspect", "-r run", "p pull", "-d delete", "/ filter", "a all/tagged", "P prune dangling",
+		"-enter containers", "-i inspect", "-r run", "p pull", "-d delete", "/ filter", "a all/tagged", "P prune dangling", "o sort size", "O reverse",
 	})
 }
 
@@ -298,16 +298,16 @@ func TestVolumesKeyHelp(t *testing.T) {
 
 	e.selectVolume("shared")
 	checkHelp(t, "used volume", v.KeyHelp(), []string{
-		"enter containers", "i inspect", "c create", "d delete", "/ filter", "P prune unused",
+		"enter containers", "i inspect", "c create", "d delete", "/ filter", "P prune unused", "o sort in use", "O reverse",
 	})
 	e.selectVolume("tmp1")
 	checkHelp(t, "unused volume", v.KeyHelp(), []string{
-		"-enter containers", "i inspect", "c create", "d delete", "/ filter", "P prune unused",
+		"-enter containers", "i inspect", "c create", "d delete", "/ filter", "P prune unused", "o sort in use", "O reverse",
 	})
 
 	e = volumesEnv(t, dockerfake.New(), 100, 8)
 	checkHelp(t, "empty list", e.volumesView().KeyHelp(), []string{
-		"-enter containers", "-i inspect", "c create", "-d delete", "/ filter", "P prune unused",
+		"-enter containers", "-i inspect", "c create", "-d delete", "/ filter", "P prune unused", "o sort in use", "O reverse",
 	})
 }
 
@@ -317,22 +317,22 @@ func TestNetworksKeyHelp(t *testing.T) {
 
 	e.selectNetwork("myapp_default")
 	checkHelp(t, "used network", v.KeyHelp(), []string{
-		"enter containers", "i inspect", "d delete", "/ filter", "P prune unused",
+		"enter containers", "i inspect", "d delete", "/ filter", "P prune unused", "o sort in use", "O reverse",
 	})
 	e.selectNetwork("old-net")
 	checkHelp(t, "unused network", v.KeyHelp(), []string{
-		"-enter containers", "i inspect", "d delete", "/ filter", "P prune unused",
+		"-enter containers", "i inspect", "d delete", "/ filter", "P prune unused", "o sort in use", "O reverse",
 	})
 	e.selectNetwork("bridge")
 	checkHelp(t, "unused built-in network", v.KeyHelp(), []string{
-		"-enter containers", "i inspect", "-d delete", "/ filter", "P prune unused",
+		"-enter containers", "i inspect", "-d delete", "/ filter", "P prune unused", "o sort in use", "O reverse",
 	})
 
 	e.press("/")
 	e.typeText("zzz")
 	e.press("enter")
 	checkHelp(t, "no row listed", v.KeyHelp(), []string{
-		"-enter containers", "-i inspect", "-d delete", "/ filter", "P prune unused",
+		"-enter containers", "-i inspect", "-d delete", "/ filter", "P prune unused", "o sort in use", "O reverse",
 	})
 }
 
@@ -521,19 +521,19 @@ func TestProjectsKeyHelpByState(t *testing.T) {
 		project string
 		want    []string
 	}{
-		{"up", []string{"enter containers", "s stop", "r restart", "/ filter"}},
+		{"up", []string{"enter containers", "s stop", "r restart", "/ filter", "o sort state", "O reverse"}},
 		// A running container wins over a paused one.
-		{"half", []string{"enter containers", "s stop", "r restart", "/ filter"}},
-		{"down", []string{"enter containers", "s start", "r restart", "/ filter"}},
+		{"half", []string{"enter containers", "s stop", "r restart", "/ filter", "o sort state", "O reverse"}},
+		{"down", []string{"enter containers", "s start", "r restart", "/ filter", "o sort state", "O reverse"}},
 		// An exited container is started even beside a paused one.
-		{"pausedrun", []string{"enter containers", "s start", "r restart", "/ filter"}},
+		{"pausedrun", []string{"enter containers", "s start", "r restart", "/ filter", "o sort state", "O reverse"}},
 		// Nothing to start or stop, and nothing to restart.
-		{"frozen", []string{"enter containers", "-s start/stop", "-r restart", "/ filter"}},
+		{"frozen", []string{"enter containers", "-s start/stop", "-r restart", "/ filter", "o sort state", "O reverse"}},
 		// A restarting container is neither stopped nor started, but is
 		// restarted.
-		{"booting", []string{"enter containers", "-s start/stop", "r restart", "/ filter"}},
+		{"booting", []string{"enter containers", "-s start/stop", "r restart", "/ filter", "o sort state", "O reverse"}},
 		// One-off containers are never acted on.
-		{"tools", []string{"enter containers", "-s start/stop", "-r restart", "/ filter"}},
+		{"tools", []string{"enter containers", "-s start/stop", "-r restart", "/ filter", "o sort state", "O reverse"}},
 	} {
 		e.selectProject(tt.project)
 		checkHelp(t, tt.project, v.KeyHelp(), tt.want)
@@ -544,7 +544,7 @@ func TestProjectsKeyHelpByState(t *testing.T) {
 	e.typeText("zzz")
 	e.press("enter")
 	checkHelp(t, "no selection", v.KeyHelp(),
-		[]string{"-enter containers", "-s start/stop", "-r restart", "/ filter"})
+		[]string{"-enter containers", "-s start/stop", "-r restart", "/ filter", "o sort state", "O reverse"})
 	if got := e.footer(); strings.Contains(got, "enter") || strings.Contains(got, " s ") || strings.Contains(got, " r ") {
 		t.Errorf("footer %q lists row actions with no project selected", got)
 	}
@@ -554,10 +554,10 @@ func TestProjectsFooterHints(t *testing.T) {
 	f := projectSample()
 	e := projectsEnv(t, f, 200, 14)
 	for project, want := range map[string]string{
-		"myapp": "  enter  containers   s  stop   r  restart   /  filter",
-		"blog":  "  enter  containers   s  start   r  restart   /  filter",
-		"shop":  "  enter  containers   /  filter", // only a paused service
-		"tools": "  enter  containers   /  filter", // only a one-off container
+		"myapp": "  enter  containers   s  stop   r  restart   /  filter   o  sort state   O  reverse",
+		"blog":  "  enter  containers   s  start   r  restart   /  filter   o  sort state   O  reverse",
+		"shop":  "  enter  containers   /  filter   o  sort state   O  reverse", // only a paused service
+		"tools": "  enter  containers   /  filter   o  sort state   O  reverse", // only a one-off container
 	} {
 		e.selectProject(project)
 		// The view's hints, then only padding before the global group.
