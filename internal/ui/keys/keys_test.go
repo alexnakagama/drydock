@@ -317,7 +317,7 @@ func TestKindOf(t *testing.T) {
 		{"global", Global.Bindings(), []Kind{A, A, A, A, A, A, A, A}},
 		{"table", Table.Bindings(), []Kind{N, N, N, N, N, N, A}},
 		{"pager", Pager.Bindings(), []Kind{N, N, N, N, N, N, N, N}},
-		{"containers", Containers.Bindings(), []Kind{A, A, A, A, A, A, A, T, A, T, T}},
+		{"containers", Containers.Bindings(), []Kind{A, A, A, A, A, A, A, T, A, T, T, T}},
 		{"images", Images.Bindings(), []Kind{A, A, A, A, A, A, T}},
 		{"volumes", Volumes.Bindings(), []Kind{A, A, A, A, A}},
 		{"networks", Networks.Bindings(), []Kind{A, A, A, A}},
@@ -715,5 +715,19 @@ func TestImagesRunKey(t *testing.T) {
 	i := slices.IndexFunc(bs, func(b key.Binding) bool { return b.Help() == Images.Inspect.Help() })
 	if i < 0 || i+1 >= len(bs) || bs[i+1].Help() != r.Help() {
 		t.Error("Images.Bindings() does not list Run right after Inspect")
+	}
+}
+
+// Reverse (O) is a toggle in the containers view, grouped with Sort, so help
+// lists it under Toggles and the action menu offers it.
+func TestContainersReverseIsToggle(t *testing.T) {
+	if got := KindOf(Containers.Reverse); got != KindToggle {
+		t.Errorf("KindOf(Reverse) = %v, want KindToggle", got)
+	}
+	if got := Containers.Reverse.Keys(); !slices.Equal(got, []string{"O"}) {
+		t.Errorf("Reverse keys %q, want [O]", got)
+	}
+	if got := Containers.Reverse.Help().Desc; got != "reverse" {
+		t.Errorf("Reverse help %q, want reverse", got)
 	}
 }

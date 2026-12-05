@@ -212,6 +212,8 @@ type ContainersMap struct {
 	// Sort cycles the row order through name, CPU and MEM. The view
 	// relabels its help to name the order the next press would choose.
 	Sort key.Binding
+	// Reverse flips the direction of the current sort order.
+	Reverse key.Binding
 }
 
 // Containers is the containers-view keymap.
@@ -227,11 +229,12 @@ var Containers = ContainersMap{
 	Prune:     key.NewBinding(key.WithKeys("P"), key.WithHelp("P", "prune stopped")),
 	Stats:     key.NewBinding(key.WithKeys("t"), key.WithHelp("t", "stats")),
 	Sort:      key.NewBinding(key.WithKeys("o"), key.WithHelp("o", "sort cpu")),
+	Reverse:   key.NewBinding(key.WithKeys("O"), key.WithHelp("O", "reverse")),
 }
 
 // Bindings returns the containers-view bindings in display order.
 func (m ContainersMap) Bindings() []key.Binding {
-	return []key.Binding{m.StartStop, m.Pause, m.Restart, m.Delete, m.Logs, m.Inspect, m.Shell, m.ToggleAll, m.Prune, m.Stats, m.Sort}
+	return []key.Binding{m.StartStop, m.Pause, m.Restart, m.Delete, m.Logs, m.Inspect, m.Shell, m.ToggleAll, m.Prune, m.Stats, m.Sort, m.Reverse}
 }
 
 // LogsMap holds the logs view's own keys (scrolling uses Pager).
@@ -427,7 +430,7 @@ func (k Kind) String() string {
 
 // toggleBindings returns the bindings that switch a mode of a view.
 func toggleBindings() []key.Binding {
-	return []key.Binding{Containers.ToggleAll, Containers.Stats, Containers.Sort, Images.ToggleAll, Logs.Follow,
+	return []key.Binding{Containers.ToggleAll, Containers.Stats, Containers.Sort, Containers.Reverse, Images.ToggleAll, Logs.Follow,
 		Logs.MatchesOnly, Logs.Wrap, Logs.Timestamps, Global.Detail}
 }
 

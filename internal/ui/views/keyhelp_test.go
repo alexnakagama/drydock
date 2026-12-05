@@ -143,11 +143,11 @@ func TestContainersKeyHelp(t *testing.T) {
 		name string
 		want []string
 	}{
-		{"web", []string{"l logs", "s stop", "p pause", "x shell", "i inspect", "r restart", "d delete", "a all/running", "/ filter", "P prune stopped", "t stats", "o sort cpu"}},
-		{"old", []string{"l logs", "s start", "-p pause/unpause", "-x shell", "i inspect", "r restart", "d delete", "a all/running", "/ filter", "P prune stopped", "t stats", "o sort cpu"}},
-		{"fresh", []string{"l logs", "s start", "-p pause/unpause", "-x shell", "i inspect", "r restart", "d delete", "a all/running", "/ filter", "P prune stopped", "t stats", "o sort cpu"}},
-		{"frozen", []string{"l logs", "-s start/stop", "p unpause", "-x shell", "i inspect", "r restart", "d delete", "a all/running", "/ filter", "P prune stopped", "t stats", "o sort cpu"}},
-		{"boot", []string{"l logs", "-s start/stop", "-p pause/unpause", "-x shell", "i inspect", "r restart", "d delete", "a all/running", "/ filter", "P prune stopped", "t stats", "o sort cpu"}},
+		{"web", []string{"l logs", "s stop", "p pause", "x shell", "i inspect", "r restart", "d delete", "a all/running", "/ filter", "P prune stopped", "t stats", "o sort cpu", "O reverse"}},
+		{"old", []string{"l logs", "s start", "-p pause/unpause", "-x shell", "i inspect", "r restart", "d delete", "a all/running", "/ filter", "P prune stopped", "t stats", "o sort cpu", "O reverse"}},
+		{"fresh", []string{"l logs", "s start", "-p pause/unpause", "-x shell", "i inspect", "r restart", "d delete", "a all/running", "/ filter", "P prune stopped", "t stats", "o sort cpu", "O reverse"}},
+		{"frozen", []string{"l logs", "-s start/stop", "p unpause", "-x shell", "i inspect", "r restart", "d delete", "a all/running", "/ filter", "P prune stopped", "t stats", "o sort cpu", "O reverse"}},
+		{"boot", []string{"l logs", "-s start/stop", "-p pause/unpause", "-x shell", "i inspect", "r restart", "d delete", "a all/running", "/ filter", "P prune stopped", "t stats", "o sort cpu", "O reverse"}},
 	}
 	for _, tt := range tests {
 		e.selectRow(tt.name)
@@ -159,7 +159,7 @@ func TestContainersKeyHelpEmpty(t *testing.T) {
 	e := newEnv(t, dockerfake.New(), 100, 8)
 	checkHelp(t, "empty list", e.root().KeyHelp(), []string{
 		"-l logs", "-s start/stop", "-p pause/unpause", "-x shell", "-i inspect", "-r restart", "-d delete", "a all/running", "/ filter",
-		"P prune stopped", "t stats", "o sort cpu",
+		"P prune stopped", "t stats", "o sort cpu", "O reverse",
 	})
 
 	// A filter matching nothing leaves no selection either.
@@ -170,7 +170,7 @@ func TestContainersKeyHelpEmpty(t *testing.T) {
 	e.press("enter")
 	checkHelp(t, "filtered to nothing", e.root().KeyHelp(), []string{
 		"-l logs", "-s start/stop", "-p pause/unpause", "-x shell", "-i inspect", "-r restart", "-d delete", "a all/running", "/ filter",
-		"P prune stopped", "t stats", "o sort cpu",
+		"P prune stopped", "t stats", "o sort cpu", "O reverse",
 	})
 }
 
@@ -217,6 +217,21 @@ func TestFooterDropsStatsHintFirst(t *testing.T) {
 	if strings.Contains(ft, "o  sort") || strings.Contains(ft, "t  stats") || !strings.Contains(ft, " P  prune stopped") ||
 		!strings.HasSuffix(ft, " :  command   .  actions   ?  more   q  quit") {
 		t.Errorf("footer %q, want P prune stopped kept and o sort cpu and t stats dropped", ft)
+	}
+}
+
+// TestFooterDropsReverseHintFirst checks that O is the first view hint
+// dropped from a narrow footer. At 200 columns the view hints get 152 cells
+// beside the global group: room for the hints up to o sort cpu (151) but not
+// O reverse (165); retune the width if a hint before them changes length.
+func TestFooterDropsReverseHintFirst(t *testing.T) {
+	f, _ := sample()
+	e := newEnv(t, f, 200, 12)
+	e.selectRow("web")
+	ft := e.footer()
+	if strings.Contains(ft, "O  reverse") || !strings.Contains(ft, " t  stats   o  sort cpu") ||
+		!strings.HasSuffix(ft, " :  command   .  actions   ?  more   q  quit") {
+		t.Errorf("footer %q, want o sort cpu kept and O reverse dropped", ft)
 	}
 }
 

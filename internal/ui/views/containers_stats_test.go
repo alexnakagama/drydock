@@ -85,8 +85,25 @@ func statsTargetsCalled(f *dockerfake.Service) []string {
 	return ids
 }
 
-// headerTitles returns the table's column titles.
-func (e *env) headerTitles() []string { return rowFields(e.content()[0]) }
+// headerTitles returns the table's column titles, without the sort marker
+// the sorted one carries (see sortMarkerOf).
+func (e *env) headerTitles() []string {
+	return slices.DeleteFunc(rowFields(e.content()[0]), func(w string) bool {
+		return w == markerAsc || w == markerDesc
+	})
+}
+
+// sortMarkerOf returns the title and the marker of the sorted column in the
+// table's header, or "" and "" when no title carries one.
+func (e *env) sortMarkerOf() (title, marker string) {
+	f := rowFields(e.content()[0])
+	for i := 1; i < len(f); i++ {
+		if f[i] == markerAsc || f[i] == markerDesc {
+			return f[i-1], f[i]
+		}
+	}
+	return "", ""
+}
 
 func TestFormatStats(t *testing.T) {
 	t.Parallel()

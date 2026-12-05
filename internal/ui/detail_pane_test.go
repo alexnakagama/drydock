@@ -696,7 +696,7 @@ func TestHelpListsDetailToggle(t *testing.T) {
 	for _, e := range toggles {
 		tk = append(tk, strings.Fields(e)[0])
 	}
-	if want := []string{"a", "t", "o", "v"}; !slices.Equal(tk, want) {
+	if want := []string{"a", "t", "o", "O", "v"}; !slices.Equal(tk, want) {
 		t.Errorf("toggle keys %v, want %v", tk, want)
 	}
 	if toggles[len(toggles)-1] != "v details" {

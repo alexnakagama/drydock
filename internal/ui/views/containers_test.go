@@ -201,10 +201,13 @@ func (e *env) statusCell(name string) string {
 	if len(content) == 0 {
 		e.t.Fatalf("no content; screen:\n%s", e.screen())
 	}
-	col := strings.Index(content[0], "STATUS") // the header row is ASCII
-	if col < 0 {
+	i := strings.Index(content[0], "STATUS")
+	if i < 0 {
 		e.t.Fatalf("no STATUS header in %q", content[0])
 	}
+	// A column is a cell offset, not a byte offset: the sorted title's
+	// marker is multibyte.
+	col := len([]rune(content[0][:i]))
 	row := []rune(e.rowOf(name))
 	if len(row) <= col {
 		e.t.Fatalf("row %s = %q, too short for the STATUS column at %d", name, string(row), col)

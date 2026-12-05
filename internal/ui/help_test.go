@@ -95,7 +95,7 @@ func TestHelpSectionsContainers(t *testing.T) {
 	for _, e := range toggles {
 		tk = append(tk, strings.Fields(e)[0])
 	}
-	if want := []string{"a", "t", "o"}; !slices.Equal(tk, want) {
+	if want := []string{"a", "t", "o", "O"}; !slices.Equal(tk, want) {
 		t.Errorf("toggle keys %v, want %v", tk, want)
 	}
 	if got, _ := sectionKeys(secs, "Navigation"); !slices.Equal(got, listNavEntries) {

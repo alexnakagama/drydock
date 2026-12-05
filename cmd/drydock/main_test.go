@@ -772,10 +772,14 @@ func TestStartWithSavedStats(t *testing.T) {
 	writeStateFile(t, dir, `{"version":1,"containers":{"stats":false,"sort":"cpu"}}`)
 	screen := startModel(t, loadStartup(stateEnv(t, dir)), false)
 	header := strings.SplitN(screen, "\n", 2)[0]
-	for _, want := range []string{"stats", "sort cpu"} {
-		if !strings.Contains(header, want) {
-			t.Errorf("header %q does not indicate %q", header, want)
-		}
+	if !strings.Contains(header, "stats") {
+		t.Errorf("header %q does not indicate stats", header)
+	}
+	if strings.Contains(header, "sort") {
+		t.Errorf("header %q has a sort pill, which the title marker replaced", header)
+	}
+	if !strings.Contains(screen, "CPU ▼") {
+		t.Errorf("screen has no CPU ▼ title:\n%s", screen)
 	}
 	if strings.Contains(screen, "saved settings ignored") {
 		t.Error("warning shown for a usable file")
