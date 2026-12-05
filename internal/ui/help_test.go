@@ -115,30 +115,73 @@ func TestHelpSectionsContainers(t *testing.T) {
 	}
 }
 
+// logsKeyHelp is what the logs view reports, in its order, with the copies
+// of the keys that do not apply disabled as the view does.
+func logsKeyHelp(search, wrapping bool) []key.Binding {
+	next, prev, only := keys.Logs.Next, keys.Logs.Prev, keys.Logs.MatchesOnly
+	if !search {
+		next.SetEnabled(false)
+		prev.SetEnabled(false)
+		only.SetEnabled(false)
+	}
+	left, right := keys.Pager.Left, keys.Pager.Right
+	if wrapping {
+		left.SetEnabled(false)
+		right.SetEnabled(false)
+	}
+	return []key.Binding{keys.Logs.Follow, keys.Logs.Search, next, prev, only, keys.Logs.Wrap, keys.Logs.Timestamps,
+		keys.Pager.Up, keys.Pager.Down, keys.Pager.PageUp, keys.Pager.PageDown, keys.Pager.Top, left, right}
+}
+
+// Spec "Logs sections".
 func TestHelpSectionsLogs(t *testing.T) {
-	kh := []key.Binding{keys.Logs.Follow, keys.Logs.Search, keys.Pager.Up, keys.Pager.Down,
-		keys.Pager.PageUp, keys.Pager.PageDown, keys.Pager.Top, keys.Pager.Left, keys.Pager.Right}
-	m := helpModel(t, "logs", detailHelpStub{&detailView{crumbs: []string{"web", "logs"}}, kh})
+	m := helpModel(t, "logs", detailHelpStub{&detailView{crumbs: []string{"web", "logs"}}, logsKeyHelp(true, false)})
 	secs := m.helpSections()
 	if got, want := sectionTitles(secs), []string{"Global", "Logs", "Toggles", "Navigation"}; !slices.Equal(got, want) {
 		t.Fatalf("sections %v, want %v", got, want)
 	}
-	if got, _ := sectionKeys(secs, "Logs"); !slices.Equal(got, []string{"/ search"}) {
-		t.Errorf("logs section %v, want [/ search]", got)
+	if got, _ := sectionKeys(secs, "Logs"); !slices.Equal(got, []string{"/ search", "n next match", "N previous match"}) {
+		t.Errorf("logs section %v, want [/ search, n next match, N previous match]", got)
 	}
-	if got, _ := sectionKeys(secs, "Toggles"); !slices.Equal(got, []string{"G follow"}) {
-		t.Errorf("toggles %v, want [G follow]", got)
+	if got, _ := sectionKeys(secs, "Toggles"); !slices.Equal(got, []string{"G follow", "f matches only", "w wrap", "t timestamps"}) {
+		t.Errorf("toggles %v, want [G follow, f matches only, w wrap, t timestamps]", got)
 	}
 	want := []string{"↑/k up", "↓/j down", "pgup page up", "pgdn page down", "g top", "← scroll left", "→ scroll right"}
 	if got, _ := sectionKeys(secs, "Navigation"); !slices.Equal(got, want) {
 		t.Errorf("navigation %v, want %v", got, want)
 	}
 	for _, s := range secs {
+		if s.title == "Marking" {
+			t.Error("logs help has a Marking section")
+		}
 		for _, e := range s.entries {
 			if e.key == "G" && e.desc == "bottom" {
 				t.Errorf("logs help lists G bottom in %s", s.title)
 			}
 		}
+	}
+}
+
+// Spec "Logs keys that do not apply": with no search, n, N and f are listed
+// dimmed; while wrapping, so are the sideways keys.
+func TestHelpDimsLogsKeysThatDoNotApply(t *testing.T) {
+	dimmed := func(search, wrapping bool) []string {
+		m := helpModel(t, "logs", detailHelpStub{&detailView{crumbs: []string{"web", "logs"}}, logsKeyHelp(search, wrapping)})
+		var out []string
+		for _, s := range m.helpSections() {
+			for _, e := range s.entries {
+				if !e.enabled && s.title != "Global" {
+					out = append(out, e.key)
+				}
+			}
+		}
+		return out
+	}
+	if got, want := dimmed(false, true), []string{"n", "N", "f", "←", "→"}; !slices.Equal(got, want) {
+		t.Errorf("no search, wrapping: dimmed %v, want %v", got, want)
+	}
+	if got := dimmed(true, false); len(got) != 0 {
+		t.Errorf("search applied, not wrapping: dimmed %v, want none", got)
 	}
 }
 

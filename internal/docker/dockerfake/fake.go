@@ -453,10 +453,18 @@ func (s *Service) SetShells(containerID string, paths ...string) {
 // entries as the engine does: stdcopy frames for containers without a TTY
 // (see SetTTY) and raw bytes for containers with one. Readers that follow
 // the log receive the entry immediately.
+//
+// The entry is stamped with the current time, which ContainerLogs shows when
+// LogsOptions.Timestamps is set. Use WriteLogAt to choose the time.
 func (s *Service) WriteLog(containerID string, stderr bool, payload string) {
+	s.WriteLogAt(containerID, stderr, time.Now(), payload)
+}
+
+// WriteLogAt is WriteLog with the time the engine records for the entry.
+func (s *Service) WriteLogAt(containerID string, stderr bool, t time.Time, payload string) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	s.logBufferLocked(containerID).write(logEntry{stderr: stderr, payload: []byte(payload)})
+	s.logBufferLocked(containerID).write(logEntry{stderr: stderr, time: t, payload: []byte(payload)})
 }
 
 // SetStats queues samples, in order, for the container's stats stream.
@@ -1229,6 +1237,7 @@ func (s *Service) ContainerLogs(ctx context.Context, id string, opts docker.Logs
 		stderr: stderr,
 		tail:   opts.Tail,
 		follow: opts.Follow && isActive(c.State),
+		stamps: opts.Timestamps,
 	}), nil
 }
 
@@ -2323,6 +2332,7 @@ func (sub *subscription) pump(ctx context.Context, out chan<- events.Message) er
 // logEntry is one log record, as the engine stores it.
 type logEntry struct {
 	stderr  bool
+	time    time.Time
 	payload []byte
 }
 
@@ -2370,7 +2380,12 @@ type logReaderOptions struct {
 	stdout, stderr bool // streams to include
 	tail           int  // last tail matching entries; <= 0 means all
 	follow         bool
+	stamps         bool // prefix each entry with its time
 }
+
+// logTimeLayout is the daemon's fixed-width timestamp layout
+// (jsonmessage.RFC3339NanoFixed): always nine fractional digits, in UTC.
+const logTimeLayout = "2006-01-02T15:04:05.000000000Z07:00"
 
 // reader returns a reader over the entries selected by opts. Like the
 // engine, tail counts whole log entries of the selected streams.
@@ -2413,16 +2428,20 @@ func (r *logReader) wants(e logEntry) bool {
 // TTY container, otherwise an stdcopy frame (stream byte, three zero bytes,
 // big-endian payload length, payload).
 func (r *logReader) encode(e logEntry) []byte {
-	if r.opts.tty {
-		return slices.Clone(e.payload)
+	payload := e.payload
+	if r.opts.stamps {
+		payload = append([]byte(e.time.UTC().Format(logTimeLayout)+" "), payload...)
 	}
-	frame := make([]byte, 8, 8+len(e.payload))
+	if r.opts.tty {
+		return slices.Clone(payload)
+	}
+	frame := make([]byte, 8, 8+len(payload))
 	frame[0] = 1 // stdout
 	if e.stderr {
 		frame[0] = 2
 	}
-	binary.BigEndian.PutUint32(frame[4:], uint32(len(e.payload)))
-	return append(frame, e.payload...)
+	binary.BigEndian.PutUint32(frame[4:], uint32(len(payload)))
+	return append(frame, payload...)
 }
 
 func (r *logReader) Read(p []byte) (int, error) {

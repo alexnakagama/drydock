@@ -161,8 +161,8 @@ func TestMenuLogs(t *testing.T) {
 	e.openLogs()
 	e.until("backlog", func() bool { return e.lastContentLine() == "line 1" })
 	box := e.openMenu()
-	if !slices.Equal(box.entries, []string{"follow", "search"}) {
-		t.Errorf("open: menu entries %q, want follow and search", box.entries)
+	if !slices.Equal(box.entries, []string{"follow", "search", "wrap", "timestamps"}) {
+		t.Errorf("open: menu entries %q, want follow, search, wrap and timestamps", box.entries)
 	}
 	if box.title != "Logs" {
 		t.Errorf("title %q, want Logs", box.title)
@@ -174,7 +174,7 @@ func TestMenuLogs(t *testing.T) {
 	}
 	e.until("ended", func() bool { return slices.Contains(e.pills(), "ended") })
 	e.openMenu()
-	e.wantEntries("ended", "reopen", "follow", "search")
+	e.wantEntries("ended", "reopen", "follow", "search", "wrap", "timestamps")
 }
 
 // Spec "Nothing applies": an inspect view has no actions.

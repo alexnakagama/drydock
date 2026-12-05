@@ -810,3 +810,19 @@ func TestFrameScrollbarAbsent(t *testing.T) {
 		})
 	}
 }
+
+// Info shows a muted note, with no success or error glyph.
+func TestInfoStatus(t *testing.T) {
+	h := newHarness(t)
+	h.send(Info("search wrapped to the oldest match"))
+	if h.m.status.kind != statusInfo {
+		t.Fatalf("status kind %v, want info", h.m.status.kind)
+	}
+	got := h.m.statusText()
+	if want := components.Styles.StatusInfo.Render("search wrapped to the oldest match"); got != want {
+		t.Errorf("statusText %q, want %q", got, want)
+	}
+	if plain := ansi.Strip(got); strings.ContainsAny(plain, "✓✗") {
+		t.Errorf("info status %q has a success or error glyph", plain)
+	}
+}

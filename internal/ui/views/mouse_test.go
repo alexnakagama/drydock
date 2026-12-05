@@ -416,16 +416,16 @@ func TestLogsWheelAndSeekFollow(t *testing.T) {
 	e.until("followed", func() bool { return e.lastContentLine() == "following again" })
 }
 
-// With a search applied (its input closed), the wheel scrolls the matching
-// lines and follows by them, as the scrolling keys do.
+// With a search applied in matches-only mode (its input closed), the wheel
+// scrolls the matching lines and follows by them, as the scrolling keys do.
 func TestLogsWheelWithAppliedSearch(t *testing.T) {
 	e, _, _ := logEnv(t, 50, nil)
 	lv := e.openLogs()
 	e.until("backlog", func() bool { return e.lastContentLine() == "line 49" })
 	e.press("/")
 	e.typeText("1")
-	e.press("enter")
-	if lv.InputFocused() || lv.search != "1" {
+	e.press("enter", "f")
+	if lv.InputFocused() || lv.search != "1" || !lv.matchesOnly {
 		t.Fatalf("search %q applied, input focused %v; want 1 applied and closed", lv.search, lv.InputFocused())
 	}
 	_, _, total, ok := lv.ScrollPosition()

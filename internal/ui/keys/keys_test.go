@@ -43,7 +43,7 @@ func TestSwitchKeysReserved(t *testing.T) {
 		"volumes":    Volumes.Bindings(),
 		"projects":   Projects.Bindings(),
 		"networks":   Networks.Bindings(),
-		"logs":       {Logs.Follow, Logs.Search, Logs.Reopen},
+		"logs":       logsBindings(),
 		"global":     {Global.Command, Global.Help, Global.Menu, Global.Mouse, Global.Back, Global.Quit, Global.ForceQuit, Global.Detail},
 	}
 	for name, bs := range maps {
@@ -261,6 +261,44 @@ func TestMarkKeysDistinct(t *testing.T) {
 	}
 }
 
+// logsBindings returns every binding of the logs view, in help order.
+func logsBindings() []key.Binding {
+	return []key.Binding{Logs.Follow, Logs.Search, Logs.Next, Logs.Prev, Logs.MatchesOnly, Logs.Wrap, Logs.Timestamps, Logs.Reopen}
+}
+
+// TestLogsKeysDistinct fails if two keys the logs view answers to share a
+// key: its own keys, the pager's scrolling keys and the global keys the root
+// takes before the view sees them.
+func TestLogsKeysDistinct(t *testing.T) {
+	want := map[string]string{"n": "next match", "N": "previous match", "f": "matches only", "w": "wrap", "t": "timestamps"}
+	for k, desc := range want {
+		var found bool
+		for _, b := range logsBindings() {
+			if slices.Equal(b.Keys(), []string{k}) && b.Help().Key == k && b.Help().Desc == desc {
+				found = true
+			}
+		}
+		if !found {
+			t.Errorf("no logs binding with key %q and help %q", k, desc)
+		}
+	}
+	bs := slices.Concat(logsBindings(), Pager.Bindings(), Global.Bindings(), []key.Binding{Global.Detail})
+	seen := map[string]string{}
+	for _, b := range bs {
+		for _, k := range b.Keys() {
+			if slices.Contains(switchKeys, k) {
+				continue // checked by TestSwitchKeysReserved
+			}
+			// Follow and Bottom share G and end by design: the logs view
+			// reports Follow in place of Bottom.
+			if prev, ok := seen[k]; ok && k != "G" && k != "end" {
+				t.Errorf("key %q is bound by both %q and %q", k, prev, b.Help().Desc)
+			}
+			seen[k] = b.Help().Desc
+		}
+	}
+}
+
 // TestKindOf pins the help overlay's grouping of every binding a view can
 // report, so a new or rebound key that lands in the wrong section fails
 // here. LogsMap has no Bindings method, so its bindings and the marking keys
@@ -284,7 +322,7 @@ func TestKindOf(t *testing.T) {
 		{"volumes", Volumes.Bindings(), []Kind{A, A, A, A, A}},
 		{"networks", Networks.Bindings(), []Kind{A, A, A, A}},
 		{"projects", Projects.Bindings(), []Kind{A, A, A}},
-		{"logs", []key.Binding{Logs.Follow, Logs.Search, Logs.Reopen}, []Kind{T, A, A}},
+		{"logs", logsBindings(), []Kind{T, A, A, A, T, T, T, A}},
 		{"marking", []key.Binding{Mark, MarkAll}, []Kind{A, A}},
 		{"detail", []key.Binding{Global.Detail}, []Kind{T}},
 	}
@@ -308,7 +346,7 @@ func TestKindOfIgnoresHelpAndEnabled(t *testing.T) {
 	bs := slices.Concat(Global.Bindings(), Table.Bindings(), Pager.Bindings(),
 		Containers.Bindings(), Images.Bindings(), Volumes.Bindings(),
 		Networks.Bindings(), Projects.Bindings(),
-		[]key.Binding{Logs.Follow, Logs.Search, Logs.Reopen, Mark, MarkAll, Global.Detail})
+		append(logsBindings(), Mark, MarkAll, Global.Detail))
 	for _, b := range bs {
 		c := b
 		// The G/end overlap is resolved by the help description, which no
@@ -341,7 +379,7 @@ func TestActionKeysDistinctFromKinds(t *testing.T) {
 	actions := slices.Concat(Global.Bindings(), []key.Binding{Table.Filter},
 		Containers.Bindings(), Images.Bindings(), Volumes.Bindings(),
 		Networks.Bindings(), Projects.Bindings(),
-		[]key.Binding{Logs.Search, Logs.Reopen, Mark, MarkAll})
+		[]key.Binding{Logs.Search, Logs.Next, Logs.Prev, Logs.Reopen, Mark, MarkAll})
 	kinds := slices.Concat(toggleBindings(), navigationBindings())
 	// Skip the toggles themselves (Containers and Images report them among
 	// their bindings) by identity, not by KindOf: an action rebound onto a

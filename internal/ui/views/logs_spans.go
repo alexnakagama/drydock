@@ -169,8 +169,9 @@ func searchNeedle(s string) string { return strings.ToLower(strings.TrimSpace(s)
 // needle (see searchNeedle) in l, left to right, case-insensitively: needle
 // is looked for in the lower-cased text the search filters on, and each
 // occurrence is mapped back to the bytes of the original text it came from.
-// It returns nil for an empty needle.
-func matchSpans(l logLine, needle string) []components.Span {
+// Each span has the given kind (KindMatch, or KindMatchCurrent on the
+// current match's line). It returns nil for an empty needle.
+func matchSpans(l logLine, needle string, kind components.SpanKind) []components.Span {
 	if needle == "" {
 		return nil
 	}
@@ -183,7 +184,7 @@ func matchSpans(l logLine, needle string) []components.Span {
 		}
 		start := pos + i
 		pos = start + len(needle)
-		spans = append(spans, components.Span{Start: start, End: pos, Kind: components.KindMatch})
+		spans = append(spans, components.Span{Start: start, End: pos, Kind: kind})
 	}
 	// l.lower is "" when lower-casing left the text as it is.
 	if len(spans) > 0 && l.lower != "" && lowerShifts(l.text) {
@@ -241,8 +242,10 @@ func toOriginalOffsets(s string, spans []components.Span) {
 }
 
 // logLineSpans returns the spans that style l: its leading timestamp and
-// first level token, with the occurrences of needle laid over them.
-func logLineSpans(l logLine, needle string) []components.Span {
+// first level token, with the occurrences of needle laid over them. current
+// is whether l is the current search match, whose occurrences get a stronger
+// highlight.
+func logLineSpans(l logLine, needle string, current bool) []components.Span {
 	var base [2]components.Span
 	nb := 0
 	ts, hasTS := timestampSpan(l.text)
@@ -254,7 +257,11 @@ func logLineSpans(l logLine, needle string) []components.Span {
 		base[nb] = lv
 		nb++
 	}
-	return overlaySpans(base[:nb], matchSpans(l, needle))
+	kind := components.KindMatch
+	if current {
+		kind = components.KindMatchCurrent
+	}
+	return overlaySpans(base[:nb], matchSpans(l, needle, kind))
 }
 
 // overlaySpans lays top over base: both sorted and non-overlapping, the

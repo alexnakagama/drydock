@@ -25,11 +25,17 @@ type Settings struct {
 	// value means the default, mouse on; the file records the positive
 	// "input.mouse" instead.
 	NoMouse bool
+	// LogsWrap wraps long log lines (`w` in a logs view). The zero value,
+	// off, is the default.
+	LogsWrap bool
+	// LogsTimestamps shows each log line's timestamp (`t` in a logs view).
+	// The zero value, off, is the default.
+	LogsTimestamps bool
 }
 
 // Defaults returns the settings used when nothing has been saved: stats off,
 // sorted by name, running containers only, dangling images hidden, detail
-// pane shown, mouse on.
+// pane shown, mouse on, log lines neither wrapped nor timestamped.
 func Defaults() Settings {
 	return Settings{Sort: SortName}
 }

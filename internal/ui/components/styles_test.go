@@ -11,15 +11,16 @@ func TestContentStylesRenderStyled(t *testing.T) {
 	for _, dark := range []bool{true, false} {
 		s := NewStyles(dark)
 		for name, st := range map[string]lipgloss.Style{
-			"JSONKey":     s.JSONKey,
-			"JSONString":  s.JSONString,
-			"JSONNumber":  s.JSONNumber,
-			"JSONPunct":   s.JSONPunct,
-			"LogTime":     s.LogTime,
-			"LogError":    s.LogError,
-			"LogWarn":     s.LogWarn,
-			"LogDebug":    s.LogDebug,
-			"SearchMatch": s.SearchMatch,
+			"JSONKey":            s.JSONKey,
+			"JSONString":         s.JSONString,
+			"JSONNumber":         s.JSONNumber,
+			"JSONPunct":          s.JSONPunct,
+			"LogTime":            s.LogTime,
+			"LogError":           s.LogError,
+			"LogWarn":            s.LogWarn,
+			"LogDebug":           s.LogDebug,
+			"SearchMatch":        s.SearchMatch,
+			"SearchMatchCurrent": s.SearchMatchCurrent,
 		} {
 			if got := st.Render("sample"); got == "sample" {
 				t.Errorf("dark=%v: %s renders plain text", dark, name)
@@ -31,6 +32,13 @@ func TestContentStylesRenderStyled(t *testing.T) {
 		// The underline must reach the terminal, not only the style.
 		if s.SearchMatch.Render("x") == s.SearchMatch.Underline(false).Render("x") {
 			t.Errorf("dark=%v: SearchMatch output has no underline", dark)
+		}
+		// The current match differs from the others without color too.
+		if !s.SearchMatchCurrent.GetUnderline() || !s.SearchMatchCurrent.GetReverse() || s.SearchMatch.GetReverse() {
+			t.Errorf("dark=%v: SearchMatchCurrent must be underlined and reversed, SearchMatch not reversed", dark)
+		}
+		if s.SearchMatchCurrent.Render("x") == s.SearchMatch.Render("x") {
+			t.Errorf("dark=%v: SearchMatchCurrent output is the same as SearchMatch", dark)
 		}
 		if !s.LogError.GetBold() {
 			t.Errorf("dark=%v: LogError is not bold", dark)

@@ -167,6 +167,56 @@ func TestLoadDecoding(t *testing.T) {
 			want: Settings{Sort: SortName, NoMouse: true},
 		},
 		{
+			name: "logs wrap and timestamps on",
+			data: `{"version":1,"logs":{"wrap":true,"timestamps":true}}`,
+			want: Settings{Sort: SortName, LogsWrap: true, LogsTimestamps: true},
+		},
+		{
+			name: "logs wrap on, timestamps off: independent",
+			data: `{"version":1,"logs":{"wrap":true,"timestamps":false}}`,
+			want: Settings{Sort: SortName, LogsWrap: true},
+		},
+		{
+			name: "logs timestamps on, wrap missing",
+			data: `{"version":1,"logs":{"timestamps":true}}`,
+			want: Settings{Sort: SortName, LogsTimestamps: true},
+		},
+		{
+			name: "missing logs group reads both as off",
+			data: `{"version":1,"containers":{"stats":true},"input":{"mouse":true}}`,
+			want: Settings{Stats: true, Sort: SortName},
+		},
+		{
+			name: "logs group of the wrong type",
+			data: `{"version":1,"containers":{"stats":true},"logs":true}`,
+			want: Settings{Stats: true, Sort: SortName},
+		},
+		{
+			name: "logs group null",
+			data: `{"version":1,"logs":null}`,
+			want: Defaults(),
+		},
+		{
+			name: "wrap \"yes\" reads as off and keeps the other settings",
+			data: `{"version":1,"containers":{"stats":true},"input":{"mouse":false},"logs":{"wrap":"yes","timestamps":true}}`,
+			want: Settings{Stats: true, Sort: SortName, NoMouse: true, LogsTimestamps: true},
+		},
+		{
+			name: "wrap null reads as off",
+			data: `{"version":1,"logs":{"wrap":null,"timestamps":true}}`,
+			want: Settings{Sort: SortName, LogsTimestamps: true},
+		},
+		{
+			name: "unknown logs keys ignored",
+			data: `{"version":1,"logs":{"wrap":true,"color":"auto"}}`,
+			want: Settings{Sort: SortName, LogsWrap: true},
+		},
+		{
+			name: "file from before log settings: mouse off keeps logs off",
+			data: `{"version":1,"input":{"mouse":false}}`,
+			want: Settings{Sort: SortName, NoMouse: true},
+		},
+		{
 			name: "every field, pane hidden, mouse off",
 			data: `{"version":1,"containers":{"stats":true,"sort":"mem","all":true},"images":{"all":true},"layout":{"detail":false},"input":{"mouse":false}}`,
 			want: Settings{Stats: true, Sort: SortMEM, ContainersAll: true, ImagesAll: true, HideDetail: true, NoMouse: true},

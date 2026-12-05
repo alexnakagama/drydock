@@ -313,7 +313,7 @@ func newContainersView(st *store.Store, snap store.Snapshot, prefs *Prefs, crumb
 		exec:        env,
 		now:         time.Now,
 	}
-	v.newLogs = func(id, name string) ui.View { return newLogsView(st, id, name, defaultLogsConfig()) }
+	v.newLogs = func(id, name string) ui.View { return newLogsView(st, id, name, defaultLogsConfig(), v.prefs) }
 	v.refresh()
 	return v
 }

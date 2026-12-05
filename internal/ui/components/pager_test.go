@@ -345,3 +345,60 @@ func TestPagerWheelHugeSteps(t *testing.T) {
 		t.Errorf("left %d, want 0", p.left)
 	}
 }
+
+func TestPagerShowLine(t *testing.T) {
+	newPager := func(total int) *Pager {
+		p := &Pager{}
+		p.SetSize(10, 12)
+		p.SetTotal(total)
+		return p
+	}
+	tests := []struct {
+		name    string
+		total   int
+		top     int // scroll position before
+		line    int
+		wantTop int
+	}{
+		{"visible at the top edge", 100, 20, 20, 20},
+		{"visible at the bottom edge", 100, 20, 31, 20},
+		{"below the window: a third of the way down", 100, 20, 60, 56},
+		{"above the window: a third of the way down", 100, 50, 30, 26},
+		{"just past the bottom edge", 100, 20, 32, 28},
+		{"near the start: clamped", 100, 50, 2, 0},
+		{"near the end: clamped", 100, 0, 98, 88},
+		{"last line", 100, 0, 99, 88},
+		{"fewer lines than the window", 5, 0, 3, 0},
+		{"index past the end", 100, 0, 500, 88},
+		{"negative index", 100, 50, -3, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			p := newPager(tt.total)
+			p.ScrollBy(tt.top)
+			if p.Top() != min(tt.top, max(tt.total-12, 0)) {
+				t.Fatalf("setup: top %d", p.Top())
+			}
+			p.ShowLine(tt.line)
+			if p.Top() != tt.wantTop {
+				t.Errorf("ShowLine(%d) from top %d: top = %d, want %d", tt.line, tt.top, p.Top(), tt.wantTop)
+			}
+		})
+	}
+	t.Run("no lines", func(t *testing.T) {
+		p := newPager(0)
+		p.ShowLine(3)
+		if p.Top() != 0 {
+			t.Errorf("top = %d, want 0", p.Top())
+		}
+	})
+	t.Run("no height", func(t *testing.T) {
+		p := &Pager{}
+		p.SetSize(10, 0)
+		p.SetTotal(50)
+		p.ShowLine(20) // must not panic or leave the lines
+		if p.Top() < 0 || p.Top() > 50 {
+			t.Errorf("top = %d", p.Top())
+		}
+	})
+}

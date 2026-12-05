@@ -158,7 +158,7 @@ func TestMatchSpans(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			checkSpans(t, tt.line, matchSpans(newLogLine(tt.line), searchNeedle(tt.search)), tt.want)
+			checkSpans(t, tt.line, matchSpans(newLogLine(tt.line), searchNeedle(tt.search), components.KindMatch), tt.want)
 		})
 	}
 }
@@ -189,7 +189,7 @@ func TestLogLineSpansPrecedence(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			checkSpans(t, tt.line, logLineSpans(newLogLine(tt.line), searchNeedle(tt.search)), tt.want)
+			checkSpans(t, tt.line, logLineSpans(newLogLine(tt.line), searchNeedle(tt.search), false), tt.want)
 		})
 	}
 }
@@ -213,7 +213,7 @@ func FuzzLogLineSpans(f *testing.F) {
 	f.Fuzz(func(t *testing.T, line, search string) {
 		line = cleanLogLine([]byte(line))
 		needle := searchNeedle(search)
-		spans := logLineSpans(newLogLine(line), needle)
+		spans := logLineSpans(newLogLine(line), needle, false)
 		prev := 0
 		for _, sp := range spans {
 			if sp.Start < prev || sp.End <= sp.Start || sp.End > len(line) {
@@ -254,9 +254,9 @@ func boundary(s string, i int) bool {
 func BenchmarkLogsShown(b *testing.B) {
 	const prose = "the quick brown fox jumps over the lazy dog while nobody watches; "
 	line := strings.Repeat(prose, defaultLogsConfig().maxLineLen/len(prose))
-	v := newLogsView(nil, "id", "web", logsConfig{})
+	v := newLogsView(nil, "id", "web", logsConfig{}, nil)
 	defer v.Close()
-	v.append([]string{line})
+	v.append(raws(line))
 	v.setSearch("fox")
 	if v.shownLen() != 1 {
 		b.Fatal("the line does not match the search")

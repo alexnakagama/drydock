@@ -37,6 +37,10 @@ type Prefs struct {
 	// NoMouse turns the root's mouse reporting off (`m`). It is inverted so
 	// the zero value is the default: mouse on.
 	NoMouse bool
+	// LogsWrap wraps long lines in the logs views (`w` there).
+	LogsWrap bool
+	// LogsTimestamps shows each log line's timestamp (`t` there).
+	LogsTimestamps bool
 
 	// saver writes the remembered settings; nil never saves.
 	saver *settings.Saver
@@ -47,13 +51,15 @@ type Prefs struct {
 // orders sort on the stats columns, and an unknown sort reads as name.
 func prefsFrom(s settings.Settings, saver *settings.Saver) *Prefs {
 	p := &Prefs{
-		Stats:         s.Stats,
-		Sort:          sortFromSetting(s.Sort),
-		ContainersAll: s.ContainersAll,
-		ImagesAll:     s.ImagesAll,
-		HideDetail:    s.HideDetail,
-		NoMouse:       s.NoMouse,
-		saver:         saver,
+		Stats:          s.Stats,
+		Sort:           sortFromSetting(s.Sort),
+		ContainersAll:  s.ContainersAll,
+		ImagesAll:      s.ImagesAll,
+		HideDetail:     s.HideDetail,
+		NoMouse:        s.NoMouse,
+		LogsWrap:       s.LogsWrap,
+		LogsTimestamps: s.LogsTimestamps,
+		saver:          saver,
 	}
 	if p.Sort != sortName {
 		p.Stats = true
@@ -64,12 +70,14 @@ func prefsFrom(s settings.Settings, saver *settings.Saver) *Prefs {
 // toSettings returns the remembered part of p, as it is saved.
 func (p *Prefs) toSettings() settings.Settings {
 	return settings.Settings{
-		Stats:         p.Stats,
-		Sort:          p.Sort.setting(),
-		ContainersAll: p.ContainersAll,
-		ImagesAll:     p.ImagesAll,
-		HideDetail:    p.HideDetail,
-		NoMouse:       p.NoMouse,
+		Stats:          p.Stats,
+		Sort:           p.Sort.setting(),
+		ContainersAll:  p.ContainersAll,
+		ImagesAll:      p.ImagesAll,
+		HideDetail:     p.HideDetail,
+		NoMouse:        p.NoMouse,
+		LogsWrap:       p.LogsWrap,
+		LogsTimestamps: p.LogsTimestamps,
 	}
 }
 

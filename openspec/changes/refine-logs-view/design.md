@@ -87,7 +87,7 @@ Rows come from a shared helper, `components.WrapBreaks(text string, width int) [
 
 ### 5. New-lines counter
 
-`newWhilePaused int` counts, in `append`, the added lines that become shown lines (all lines, or matches in matches-only mode) while `!follow && !ended`. It is reset wherever `follow` becomes true. `Indicators()` renders `paused · <n> new` when it is above zero.
+The view keeps `pausedAt`, the sequence number the next line had when following was paused, set by `setFollow(false)` and ignored while following. `newWhilePaused()` derives the count from it: the lines that arrived since (`lines.next - pausedAt`), or in matches-only mode the matches at or above `pausedAt` (a binary search). Deriving it, instead of counting in `append`, keeps it right when matches-only mode is toggled or lines are dropped while paused. `Indicators()` renders `paused · <n> new` when it is above zero and the stream is open; `ended` takes over. Every place that changes `follow` goes through `setFollow`, so following again forgets the count.
 
 ### 6. Keys, help, footer, menu
 

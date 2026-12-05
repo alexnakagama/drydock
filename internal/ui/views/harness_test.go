@@ -226,7 +226,7 @@ func (e *env) shells() []*exec.Cmd {
 // them.
 func (e *env) wrapLogs(v *containersView) {
 	v.newLogs = func(id, name string) ui.View {
-		lv := newLogsView(e.st, id, name, e.logsCfg)
+		lv := newLogsView(e.st, id, name, e.logsCfg, v.prefs)
 		e.logs = append(e.logs, lv)
 		return lv
 	}

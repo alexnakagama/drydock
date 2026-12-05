@@ -161,6 +161,10 @@ func decode(data []byte) (Settings, LoadResult) {
 			s.NoMouse = !mouse
 		}
 	}
+	if l := object(top["logs"]); l != nil {
+		decodeField(l, "wrap", &s.LogsWrap)
+		decodeField(l, "timestamps", &s.LogsTimestamps)
+	}
 	return s, LoadResult{Status: LoadOK}
 }
 

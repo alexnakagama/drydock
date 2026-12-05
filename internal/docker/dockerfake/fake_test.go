@@ -382,6 +382,53 @@ func readAllLogs(t *testing.T, rc io.ReadCloser, tty bool) (stdout, stderr strin
 	return o.String(), e.String()
 }
 
+func TestContainerLogsTimestamps(t *testing.T) {
+	t.Parallel()
+	ctx := ctxT(t)
+	f := New()
+	id := f.AddContainer(running("web", "nginx", "sha256:a"))
+	at := time.Date(2026, 11, 28, 10, 15, 2, 123456789, time.UTC)
+	whole := time.Date(2026, 11, 28, 10, 15, 3, 0, time.UTC) // all-zero fraction: still nine digits
+	local := time.Date(2026, 11, 28, 12, 0, 0, 5, time.FixedZone("x", 2*3600))
+	f.WriteLogAt(id, false, at, "first\n")
+	f.WriteLogAt(id, true, whole, "oops\n")
+	f.WriteLogAt(id, false, local, "third\n")
+
+	const (
+		wantOut = "2026-11-28T10:15:02.123456789Z first\n2026-11-28T10:00:00.000000005Z third\n"
+		wantErr = "2026-11-28T10:15:03.000000000Z oops\n"
+	)
+	for _, tty := range []bool{false, true} {
+		f.SetTTY(id, tty)
+
+		rc, err := f.ContainerLogs(ctx, id, docker.LogsOptions{Timestamps: true})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, errOut := readAllLogs(t, rc, tty)
+		if tty {
+			if want := "2026-11-28T10:15:02.123456789Z first\n2026-11-28T10:15:03.000000000Z oops\n2026-11-28T10:00:00.000000005Z third\n"; out != want {
+				t.Errorf("tty with timestamps = %q, want %q", out, want)
+			}
+		} else if out != wantOut || errOut != wantErr {
+			t.Errorf("tty=%v with timestamps: stdout %q stderr %q; want %q, %q", tty, out, errOut, wantOut, wantErr)
+		}
+
+		rc, err = f.ContainerLogs(ctx, id, docker.LogsOptions{})
+		if err != nil {
+			t.Fatal(err)
+		}
+		out, errOut = readAllLogs(t, rc, tty)
+		if tty {
+			if out != "first\noops\nthird\n" {
+				t.Errorf("tty without timestamps = %q", out)
+			}
+		} else if out != "first\nthird\n" || errOut != "oops\n" {
+			t.Errorf("tty=%v without timestamps: stdout %q stderr %q", tty, out, errOut)
+		}
+	}
+}
+
 func TestContainerLogs(t *testing.T) {
 	t.Parallel()
 	ctx := ctxT(t)

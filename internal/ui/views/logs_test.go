@@ -37,10 +37,28 @@ func TestLineRing(t *testing.T) {
 	}
 }
 
+// raws wraps texts as lines without a time.
+func raws(texts ...string) []rawLine {
+	out := make([]rawLine, len(texts))
+	for i, t := range texts {
+		out[i] = rawLine{text: t}
+	}
+	return out
+}
+
+// texts returns the text of each line.
+func texts(lines []rawLine) []string {
+	out := make([]string, len(lines))
+	for i, l := range lines {
+		out[i] = l.text
+	}
+	return out
+}
+
 func TestLineWriter(t *testing.T) {
 	t.Parallel()
 	var got []string
-	w := &lineWriter{max: 8, emit: func(s string) bool { got = append(got, s); return true }}
+	w := &lineWriter{max: 8, emit: func(l rawLine) bool { got = append(got, l.text); return true }}
 	for _, chunk := range []string{"hel", "lo\nwor", "ld\r\n", "0123456789abcdefXY\n", "\x1b[31mr\n", "ééééé\n", "12345678", "9\n", "tail"} {
 		if _, err := w.Write([]byte(chunk)); err != nil {
 			t.Fatal(err)
@@ -54,9 +72,139 @@ func TestLineWriter(t *testing.T) {
 	}
 
 	// A consumer that goes away stops the writer.
-	w = &lineWriter{max: 8, emit: func(string) bool { return false }}
+	w = &lineWriter{max: 8, emit: func(rawLine) bool { return false }}
 	if _, err := w.Write([]byte("a\nb\n")); !errors.Is(err, errStopped) {
 		t.Errorf("Write after stop = %v", err)
+	}
+}
+
+// writeAll feeds chunks to a lineWriter and returns what it emitted.
+func writeAll(t *testing.T, max int, chunks ...string) []rawLine {
+	t.Helper()
+	var got []rawLine
+	w := &lineWriter{max: max, emit: func(l rawLine) bool { got = append(got, l); return true }}
+	for _, c := range chunks {
+		if _, err := w.Write([]byte(c)); err != nil {
+			t.Fatal(err)
+		}
+	}
+	w.Flush()
+	return got
+}
+
+// bytewise splits s into one-byte chunks.
+func bytewise(s string) []string {
+	out := make([]string, len(s))
+	for i := range s {
+		out[i] = s[i : i+1]
+	}
+	return out
+}
+
+// The logs view asks the engine for timestamps and keeps the times apart
+// from the text, for TTY and non-TTY containers.
+func TestLogsViewReadsEngineTimestamps(t *testing.T) {
+	for _, tty := range []bool{false, true} {
+		t.Run(fmt.Sprintf("tty=%v", tty), func(t *testing.T) {
+			f := dockerfake.New()
+			id := f.AddContainer(ctr(cid(0), "web", "nginx", container.StateRunning, "Up"))
+			f.SetTTY(id, tty)
+			at := time.Date(2026, 11, 28, 10, 15, 2, 123456789, time.UTC)
+			f.WriteLogAt(id, false, at, "first\n")
+			f.WriteLogAt(id, true, at.Add(time.Second), "\x1b[31msecond\x1b[0m\n")
+			e := newEnv(t, f, 80, 12)
+			lv := e.openLogs()
+			e.until("backlog", func() bool { return lv.lines.Len() == 2 })
+
+			for i, want := range []rawLine{{"first", at.UnixNano()}, {"second", at.Add(time.Second).UnixNano()}} {
+				if l := lv.lines.At(i); l.text != want.text || l.time != want.time {
+					t.Errorf("line %d = %q at %d, want %q at %d", i, l.text, l.time, want.text, want.time)
+				}
+			}
+			if got := e.lastContentLine(); got != "second" {
+				t.Errorf("shown last line %q: the timestamp must stay out of the text", got)
+			}
+		})
+	}
+}
+
+// A continuation chunk is never parsed, even when it looks like a prefix.
+func TestLineWriterContinuationNotParsed(t *testing.T) {
+	t.Parallel()
+	const stamp = "2026-11-28T10:15:02.123456789Z "
+	got := writeAll(t, 40, stamp+strings.Repeat("a", 40)+stamp+"tail\n")
+	want := []rawLine{{strings.Repeat("a", 40), time.Date(2026, 11, 28, 10, 15, 2, 123456789, time.UTC).UnixNano()}, {stamp + "tail", 0}}
+	if !slices.Equal(got, want) {
+		t.Errorf("lines = %+v, want %+v", got, want)
+	}
+}
+
+func TestLineWriterTimestamps(t *testing.T) {
+	t.Parallel()
+	const stamp = "2026-11-28T10:15:02.123456789Z "
+	at := time.Date(2026, 11, 28, 10, 15, 2, 123456789, time.UTC).UnixNano()
+	long := strings.Repeat("x", 40<<10)
+
+	tests := []struct {
+		name string
+		in   string
+		max  int
+		want []rawLine
+	}{
+		{"parsed", stamp + "hello\n", 1024, []rawLine{{"hello", at}}},
+		{"several lines", stamp + "a\n" + stamp + "b\r\n", 1024, []rawLine{{"a", at}, {"b", at}}},
+		{"empty message", stamp + "\n", 1024, []rawLine{{"", at}}},
+		{"no final newline", stamp + "tail", 1024, []rawLine{{"tail", at}}},
+		{"application timestamp without the engine's", "2026-11-28T10:15:02Z ERROR disk full\n", 1024,
+			[]rawLine{{"2026-11-28T10:15:02Z ERROR disk full", 0}}},
+		{"eight fractional digits", "2026-11-28T10:15:02.12345678Z hello\n", 1024,
+			[]rawLine{{"2026-11-28T10:15:02.12345678Z hello", 0}}},
+		{"offset instead of Z", "2026-11-28T10:15:02.123456789+01:00 hello\n", 1024,
+			[]rawLine{{"2026-11-28T10:15:02.123456789+01:00 hello", 0}}},
+		{"no space after the time", "2026-11-28T10:15:02.123456789Zhello\n", 1024,
+			[]rawLine{{"2026-11-28T10:15:02.123456789Zhello", 0}}},
+		{"impossible date", "2026-13-45T10:15:02.123456789Z hello\n", 1024,
+			[]rawLine{{"2026-13-45T10:15:02.123456789Z hello", 0}}},
+		{"unterminated prefix only", stamp, 1024, []rawLine{{"", at}}},
+		{"zero time is blank", "0001-01-01T00:00:00.000000000Z hello\n", 1024, []rawLine{{"hello", 0}}},
+		{"year out of range stays text", "2300-01-01T00:00:00.000000000Z hello\n", 1024,
+			[]rawLine{{"2300-01-01T00:00:00.000000000Z hello", 0}}},
+		{"tty line ending in CRLF", stamp + "hello\r\n", 1024, []rawLine{{"hello", at}}},
+		{"shorter than the prefix", "short\nab", 1024, []rawLine{{"short", 0}, {"ab", 0}}},
+		{"prefix only, cut short", stamp[:20] + "\n", 1024, []rawLine{{stamp[:20], 0}}},
+		{"mid-line timestamp stays text", stamp + "head " + stamp + "tail\n", 1024,
+			[]rawLine{{"head " + stamp + "tail", at}}},
+		{"ansi after the prefix is cleaned", stamp + "\x1b[31mred\x1b[0m\n", 1024, []rawLine{{"red", at}}},
+		{"long line: continuations have no time", stamp + long + "\n", 16 << 10, nil}, // checked below
+		{"split lines keep the first chunk's time", stamp + "0123456789abcdefXY\n", 8,
+			[]rawLine{{"01234567", at}, {"89abcdef", 0}, {"XY", 0}}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got := writeAll(t, tt.max, tt.in)
+			// The same stream, one byte per write, gives the same lines.
+			if bw := writeAll(t, tt.max, bytewise(tt.in)...); !slices.Equal(got, bw) {
+				t.Errorf("byte by byte = %+v, in one write = %+v", bw, got)
+			}
+			if tt.want == nil {
+				if len(got) != 3 || got[0].time != at || got[1].time != 0 || got[2].time != 0 {
+					t.Fatalf("long line: %d chunks with times %v, want 3 with only the first stamped", len(got),
+						[]int64{got[0].time, got[1].time})
+				}
+				var b strings.Builder
+				for _, l := range got {
+					b.WriteString(l.text)
+				}
+				if b.String() != long {
+					t.Errorf("chunks do not join to the original text")
+				}
+				return
+			}
+			if !slices.Equal(got, tt.want) {
+				t.Errorf("lines = %+v, want %+v", got, tt.want)
+			}
+		})
 	}
 }
 
@@ -174,7 +322,7 @@ func TestLogsBatching(t *testing.T) {
 		lv := newLogsView(e.st, id, "web", logsConfig{
 			tail: 1000, maxLines: 10_000, batchLines: 200, batchInterval: time.Hour,
 			maxLineLen: 1024, inspectTimeout: time.Second,
-		})
+		}, nil)
 		defer func() { lv.Close(); <-lv.done }()
 		go lv.stream()
 		for i, want := range []int{200, 200} {
@@ -199,7 +347,7 @@ func TestLogsBatching(t *testing.T) {
 		lv := newLogsView(e.st, id, "web", logsConfig{
 			tail: 1000, maxLines: 10_000, batchLines: 200, batchInterval: 50 * time.Millisecond,
 			maxLineLen: 1024, inspectTimeout: time.Second,
-		})
+		}, nil)
 		defer func() { lv.Close(); <-lv.done }()
 		go lv.stream()
 		start := time.Now()
@@ -211,7 +359,7 @@ func TestLogsBatching(t *testing.T) {
 		for len(got) < 3 {
 			select {
 			case b := <-lv.batches:
-				got = append(got, b.lines...)
+				got = append(got, texts(b.lines)...)
 			case <-deadline:
 				t.Fatalf("got only %q", got)
 			}
@@ -231,12 +379,12 @@ func TestLogsBatching(t *testing.T) {
 		lv := newLogsView(e.st, id, "old", logsConfig{
 			tail: 1000, maxLines: 10, batchLines: 200, batchInterval: time.Hour,
 			maxLineLen: 1024, inspectTimeout: time.Second,
-		})
+		}, nil)
 		defer func() { lv.Close(); <-lv.done }()
 		go lv.stream()
 		select {
 		case b := <-lv.batches:
-			if !b.end || !slices.Equal(b.lines, []string{"last words"}) || b.err != nil {
+			if !b.end || !slices.Equal(texts(b.lines), []string{"last words"}) || b.err != nil {
 				t.Errorf("final batch = %+v", b)
 			}
 		case <-time.After(waitTimeout):
@@ -300,17 +448,29 @@ func TestLogsSearchAndEscOrdering(t *testing.T) {
 	e.press("/")
 	e.typeText("error")
 	e.press("enter")
-	var shown []string
-	for _, l := range e.content() {
-		if s := strings.TrimSpace(l); s != "" {
-			shown = append(shown, s)
+	shownLines := func() []string {
+		var shown []string
+		for _, l := range e.content() {
+			if s := strings.TrimSpace(l); s != "" {
+				shown = append(shown, s)
+			}
 		}
+		return shown
 	}
-	if want := []string{"ERROR: disk", "an error here"}; !slices.Equal(shown, want) {
-		t.Errorf("shown with search = %q, want %q", shown, want)
+	// A search highlights in place: every line stays shown.
+	if want := []string{"starting", "ERROR: disk", "ok", "an error here", "done"}; !slices.Equal(shownLines(), want) {
+		t.Errorf("shown with search = %q, want every line %q", shownLines(), want)
 	}
-	if !slices.Contains(e.pills(), "/error") {
+	if !slices.Contains(e.pills(), "/error 2/2") {
 		t.Errorf("pills = %q", e.pills())
+	}
+	// f narrows to the matches.
+	e.press("f")
+	if want := []string{"ERROR: disk", "an error here"}; !slices.Equal(shownLines(), want) {
+		t.Errorf("shown in matches-only mode = %q, want %q", shownLines(), want)
+	}
+	if p := e.pills(); !slices.Contains(p, "/error 2/2") || !slices.Contains(p, "matches only") {
+		t.Errorf("pills = %q", p)
 	}
 	// New lines are searched too.
 	f.WriteLog(id, false, "another Error\n")
@@ -319,7 +479,7 @@ func TestLogsSearchAndEscOrdering(t *testing.T) {
 
 	// Esc clears the search first; the view stays open and streaming.
 	e.press("esc")
-	if !strings.Contains(e.location(), "web > logs") || slices.Contains(e.pills(), "/error") {
+	if !strings.Contains(e.location(), "web > logs") || hasSearchPill(e) || slices.Contains(e.pills(), "matches only") {
 		t.Errorf("after first esc: location %q, pills %q", e.location(), e.pills())
 	}
 	f.WriteLog(id, false, "still streaming\n")
@@ -440,30 +600,64 @@ func TestLogsByteCap(t *testing.T) {
 }
 
 func TestLogsSearchSurvivesDroppedLines(t *testing.T) {
-	e, f, id := logEnv(t, 0, func(c *logsConfig) { c.maxLines = 10 })
-	lv := e.openLogs()
-	e.press("/")
-	e.typeText("hit")
-	e.press("enter")
-	for i := range 30 {
-		text := fmt.Sprintf("miss %d", i)
-		if i%3 == 0 {
-			text = fmt.Sprintf("hit %d", i)
-		}
-		f.WriteLog(id, false, text+"\n")
-	}
-	e.until("all lines", func() bool { return lv.lines.Len() == 10 && lv.lines.At(9).text == "miss 29" })
-	var shown []string
-	for i := range lv.shownLen() {
-		shown = append(shown, lv.shown(i))
-	}
-	// Kept lines are 20..29; the hits among them are 21, 24 and 27.
-	if want := []string{"hit 21", "hit 24", "hit 27"}; !slices.Equal(shown, want) {
-		t.Errorf("shown = %q, want %q", shown, want)
+	for _, only := range []bool{false, true} {
+		t.Run(fmt.Sprintf("matchesOnly=%v", only), func(t *testing.T) {
+			e, f, id := logEnv(t, 0, func(c *logsConfig) { c.maxLines = 10 })
+			lv := e.openLogs()
+			e.press("/")
+			e.typeText("hit")
+			e.press("enter")
+			if only {
+				e.press("f") // no match yet: f narrows nothing, but is on
+			}
+			for i := range 30 {
+				text := fmt.Sprintf("miss %d", i)
+				if i%3 == 0 {
+					text = fmt.Sprintf("hit %d", i)
+				}
+				f.WriteLog(id, false, text+"\n")
+			}
+			e.until("all lines", func() bool { return lv.lines.Len() == 10 && lv.lines.At(9).text == "miss 29" })
+			// Kept lines are 20..29; the hits among them are 21, 24 and 27.
+			var hits []string
+			for _, seq := range lv.matches {
+				if seq < lv.lines.First() {
+					t.Errorf("match %d is older than the oldest kept line %d", seq, lv.lines.First())
+				}
+				hits = append(hits, lv.lines.BySeq(seq).text)
+			}
+			if want := []string{"hit 21", "hit 24", "hit 27"}; !slices.Equal(hits, want) {
+				t.Errorf("matches = %q, want %q", hits, want)
+			}
+			var shown []string
+			for i := range lv.shownLen() {
+				shown = append(shown, lv.shown(i))
+			}
+			if only {
+				if !slices.Equal(shown, hits) {
+					t.Errorf("shown = %q, want the matches %q", shown, hits)
+				}
+			} else if len(shown) != 10 {
+				t.Errorf("shown %d lines, want all 10", len(shown))
+			}
+		})
 	}
 }
 
+// hasSearchPill reports whether the header shows a search pill.
+func hasSearchPill(e *env) bool {
+	return slices.ContainsFunc(e.pills(), func(p string) bool { return strings.HasPrefix(p, "/") })
+}
+
 func TestLogsPausedSearchStaysPutWhenMatchesAreDropped(t *testing.T) {
+	for _, only := range []bool{false, true} {
+		t.Run(fmt.Sprintf("matchesOnly=%v", only), func(t *testing.T) {
+			pausedSearchStaysPut(t, only)
+		})
+	}
+}
+
+func pausedSearchStaysPut(t *testing.T, only bool) {
 	e, f, id := logEnv(t, 0, func(c *logsConfig) { c.maxLines = 40 })
 	lv := e.openLogs()
 	for i := range 40 {
@@ -472,7 +666,11 @@ func TestLogsPausedSearchStaysPutWhenMatchesAreDropped(t *testing.T) {
 	e.until("lines", func() bool { return e.lastContentLine() == "hit 39" })
 	e.press("/")
 	e.typeText("hit")
-	e.press("enter", "k")
+	e.press("enter")
+	if only {
+		e.press("f")
+	}
+	e.press("k")
 	top := strings.TrimSpace(e.content()[0])
 	for i := 40; i < 45; i++ {
 		f.WriteLog(id, false, fmt.Sprintf("hit %d\n", i))
@@ -538,7 +736,7 @@ func TestLogsReopenAfterRestart(t *testing.T) {
 
 func TestLineWriterDoesNotSplitEscapes(t *testing.T) {
 	var got []string
-	w := &lineWriter{max: 100, emit: func(l string) bool { got = append(got, l); return true }}
+	w := &lineWriter{max: 100, emit: func(l rawLine) bool { got = append(got, l.text); return true }}
 	// The colour code would straddle the 100-byte cut.
 	in := strings.Repeat("a", 97) + "\x1b[31mred\x1b[0m\n"
 	if _, err := w.Write([]byte(in)); err != nil {
@@ -594,17 +792,18 @@ func TestLogsColorsTimestampLevelAndMatches(t *testing.T) {
 	e.press("/")
 	e.typeText("rro")
 	e.press("enter")
-	e.until("search applied", func() bool { return slices.Contains(e.pills(), "/rro") })
+	e.until("search applied", func() bool { return slices.Contains(e.pills(), "/rro 1/1") })
 	raw = e.m.View().Content
+	// The only match is the current one.
 	want := s.LogTime.Render("2026-11-28T10:15:02Z") + " " +
-		s.LogError.Render("E") + styled("RRO", components.KindMatch) + s.LogError.Render("R") + " disk full"
+		s.LogError.Render("E") + styled("RRO", components.KindMatchCurrent) + s.LogError.Render("R") + " disk full"
 	if !strings.Contains(raw, want) {
 		t.Errorf("match over the level: %q not in\n%q", want, raw)
 	}
 
 	// Esc clears the search and its highlight.
 	e.press("esc")
-	e.until("search cleared", func() bool { return !slices.Contains(e.pills(), "/rro") })
+	e.until("search cleared", func() bool { return !hasSearchPill(e) })
 	if raw := e.m.View().Content; strings.Contains(raw, matchOpen(t)) {
 		t.Errorf("match styling left after Esc:\n%q", raw)
 	}
@@ -620,7 +819,7 @@ func TestLogsHighlightsWhileTyping(t *testing.T) {
 
 	e.press("/")
 	e.typeText("err")
-	m := components.KindMatch
+	m := components.KindMatchCurrent // the only match is the current one
 	want := styled("ERR", m) + ": retry after " + styled("err", m)
 	e.until("both occurrences highlighted", func() bool { return strings.Contains(e.m.View().Content, want) })
 }
@@ -635,7 +834,7 @@ func scrollPos(first, last, total int, ok bool) string {
 
 func TestLogsScrollPositionFollowing(t *testing.T) {
 	t.Parallel()
-	lv := newLogsView(nil, "id", "web", logsConfig{})
+	lv := newLogsView(nil, "id", "web", logsConfig{}, nil)
 	t.Cleanup(lv.Close)
 	lv.SetSize(80, 20)
 	if got := scrollPos(lv.ScrollPosition()); got != "none" {
@@ -645,11 +844,11 @@ func TestLogsScrollPositionFollowing(t *testing.T) {
 	for i := range lines {
 		lines[i] = fmt.Sprintf("line %d", i)
 	}
-	lv.append(lines)
+	lv.append(raws(lines...))
 	if got := scrollPos(lv.ScrollPosition()); got != "481-500/500" {
 		t.Errorf("following 500 lines: position %s, want 481-500/500", got)
 	}
-	lv.append([]string{"line 500"})
+	lv.append(raws("line 500"))
 	if got := scrollPos(lv.ScrollPosition()); got != "482-501/501" {
 		t.Errorf("after a new line: position %s, want 482-501/501", got)
 	}
@@ -662,7 +861,7 @@ func TestLogsScrollPositionFollowing(t *testing.T) {
 
 func TestLogsScrollPositionCountsMatches(t *testing.T) {
 	t.Parallel()
-	lv := newLogsView(nil, "id", "web", logsConfig{})
+	lv := newLogsView(nil, "id", "web", logsConfig{}, nil)
 	t.Cleanup(lv.Close)
 	lv.SetSize(80, 20)
 	lines := make([]string, 500)
@@ -672,22 +871,31 @@ func TestLogsScrollPositionCountsMatches(t *testing.T) {
 			lines[i] += " needle"
 		}
 	}
-	lv.append(lines)
+	lv.append(raws(lines...))
+	lv.anchor = lv.newestShownSeq() // as when the input is opened while following
 	lv.setSearch("needle")
+	if got := scrollPos(lv.ScrollPosition()); got != "481-500/500" {
+		t.Errorf("search matching 7 lines: position %s, want every line counted, 481-500/500", got)
+	}
+	lv.handleKey(uitest.KeyPress("f"))
 	if got := scrollPos(lv.ScrollPosition()); got != "1-7/7" {
-		t.Errorf("search matching 7 lines: position %s, want 1-7/7", got)
+		t.Errorf("matches-only search matching 7 lines: position %s, want 1-7/7", got)
 	}
 	lv.setSearch("nothing matches this")
 	if got := scrollPos(lv.ScrollPosition()); got != "none" {
-		t.Errorf("search matching no line: position %s, want none", got)
+		t.Errorf("matches-only search matching no line: position %s, want none", got)
+	}
+	lv.handleKey(uitest.KeyPress("f"))
+	if got := scrollPos(lv.ScrollPosition()); got != "481-500/500" {
+		t.Errorf("full search matching no line: position %s, want 481-500/500", got)
 	}
 }
 
 func TestLogsScrollPositionWithoutRoom(t *testing.T) {
 	t.Parallel()
-	lv := newLogsView(nil, "id", "web", logsConfig{})
+	lv := newLogsView(nil, "id", "web", logsConfig{}, nil)
 	t.Cleanup(lv.Close)
-	lv.append([]string{"a", "b"})
+	lv.append(raws("a", "b"))
 	for _, size := range [][2]int{{0, 0}, {80, 0}, {0, 10}} {
 		lv.SetSize(size[0], size[1])
 		if got := scrollPos(lv.ScrollPosition()); got != "none" {
@@ -698,7 +906,7 @@ func TestLogsScrollPositionWithoutRoom(t *testing.T) {
 
 func TestLogsScrollPositionWhenLinesAreDropped(t *testing.T) {
 	t.Parallel()
-	lv := newLogsView(nil, "id", "web", logsConfig{maxLines: 30})
+	lv := newLogsView(nil, "id", "web", logsConfig{maxLines: 30}, nil)
 	t.Cleanup(lv.Close)
 	lv.SetSize(80, 10)
 	batch := func(from, n int) []string {
@@ -708,7 +916,7 @@ func TestLogsScrollPositionWhenLinesAreDropped(t *testing.T) {
 		}
 		return out
 	}
-	lv.append(batch(0, 50))
+	lv.append(raws(batch(0, 50)...))
 	if got := scrollPos(lv.ScrollPosition()); got != "21-30/30" {
 		t.Errorf("following past the cap: position %s, want 21-30/30", got)
 	}
@@ -718,7 +926,7 @@ func TestLogsScrollPositionWhenLinesAreDropped(t *testing.T) {
 	lv.handleKey(uitest.KeyPress("j"))
 	lv.handleKey(uitest.KeyPress("j"))
 	lv.handleKey(uitest.KeyPress("j")) // shows lines 4-13 of 30: "line 23".."line 32"
-	lv.append(batch(50, 2))            // drops "line 20" and "line 21"
+	lv.append(raws(batch(50, 2)...))   // drops "line 20" and "line 21"
 	if got := scrollPos(lv.ScrollPosition()); got != "2-11/30" {
 		t.Errorf("paused while lines drop: position %s, want 2-11/30", got)
 	}
@@ -753,8 +961,9 @@ func TestLogsScrollbarFollowing(t *testing.T) {
 	}
 }
 
-// Spec "Searching logs": a search matching 7 of 500 lines, all shown, draws
-// no thumb; clearing it brings the thumb back.
+// Spec "Searching logs" and "Matches-only logs" (scrollbar): a search
+// matching 7 of 500 lines keeps the thumb sized for every line; matches-only
+// mode, with the 7 shown, draws none; clearing the search brings it back.
 func TestLogsScrollbarSearch(t *testing.T) {
 	f := dockerfake.New()
 	id := f.AddContainer(ctr(cid(0), "web", "nginx", container.StateRunning, "Up"))
@@ -774,12 +983,17 @@ func TestLogsScrollbarSearch(t *testing.T) {
 	e.press("/")
 	e.typeText("needle")
 	e.press("enter")
-	e.until("search applied", func() bool { return e.lastContentLine() == "line 490 needle" })
+	e.until("search applied", func() bool { return slices.Contains(e.pills(), "/needle 7/7") })
+	if _, size := e.thumbLines(); size == 0 {
+		t.Error("search applied: no thumb, want one sized for every line")
+	}
+	e.press("f")
+	e.until("matches only", func() bool { return e.lastContentLine() == "line 490 needle" })
 	if pos := e.positionLine(); !strings.HasSuffix(pos, " 1-7/7 · 100%") {
 		t.Fatalf("setup: position %q, want 7 matches", pos)
 	}
 	if _, size := e.thumbLines(); size != 0 {
-		t.Errorf("search matching 7 lines: thumb %d long, want none", size)
+		t.Errorf("matches-only search matching 7 lines: thumb %d long, want none", size)
 	}
 	e.press("esc")
 	e.until("search cleared", func() bool { return e.lastContentLine() == "line 499" })

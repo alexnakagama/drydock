@@ -133,6 +133,9 @@ type StyleSet struct {
 	LogWarn     lipgloss.Style
 	LogDebug    lipgloss.Style
 	SearchMatch lipgloss.Style // underlined, so it shows without color
+	// SearchMatchCurrent is SearchMatch in reverse video: the matches on the
+	// current match's line, distinct from the others without color too.
+	SearchMatchCurrent lipgloss.Style
 }
 
 // NewStyles returns the style set for a dark (dark true) or light terminal
@@ -205,6 +208,8 @@ func NewStyles(dark bool) StyleSet {
 		LogWarn:     lipgloss.NewStyle().Foreground(p.warn),
 		LogDebug:    lipgloss.NewStyle().Foreground(p.muted),
 		SearchMatch: lipgloss.NewStyle().Foreground(p.matchFg).Background(p.matchBg).Underline(true),
+		SearchMatchCurrent: lipgloss.NewStyle().Foreground(p.matchFg).Background(p.matchBg).
+			Underline(true).Reverse(true),
 	}
 }
 
