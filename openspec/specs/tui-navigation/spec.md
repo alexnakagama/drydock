@@ -120,7 +120,7 @@ The overlay's top edge SHALL carry the title `help` at its left. Its bottom edge
 
 #### Scenario: Containers sections
 - **WHEN** the user presses `?` in the containers view
-- **THEN** the overlay shows the sections `Global`, `Containers`, `Toggles`, `Marking` and `Navigation`, with `a`, `t` and `o` under `Toggles`, `space` and `ctrl+a` under `Marking`, and `↑/k`, `↓/j`, `g`, `G`, `pgup` and `pgdn` under `Navigation`
+- **THEN** the overlay shows the sections `Global`, `Containers`, `Toggles`, `Marking` and `Navigation`, with `a`, `t`, `o` and `O` under `Toggles`, `space` and `ctrl+a` under `Marking`, and `↑/k`, `↓/j`, `g`, `G`, `pgup` and `pgdn` under `Navigation`
 
 #### Scenario: Logs sections
 - **WHEN** the user presses `?` in a logs view
@@ -850,6 +850,7 @@ While the command bar is open, its input SHALL be shown in the footer line's lef
 #### Scenario: Narrow command bar
 - **WHEN** the terminal is 30 columns wide and the command bar is open
 - **THEN** the footer line shows only the command bar's input, across the full line
+
 ### Requirement: Dialog keys on the bottom edge
 Confirmation and prompt dialogs SHALL show their keys as keycaps at the right of the bottom edge, with no key hint line inside the dialog. A confirmation SHALL show `y confirm` then `esc cancel`; a prompt SHALL show `enter apply` then `esc cancel`. When both do not fit, the cancel key SHALL be left out; when even the first does not fit, the edge SHALL show no keys. No key SHALL be cut.
 
@@ -1006,11 +1007,11 @@ The header's left side SHALL start with `drydock` drawn bold in the accent color
 - **THEN** the header's left side reads `drydock > volumes > pgdata > inspect`, with `drydock` and `inspect` bold in the accent color and `volumes` and `pgdata` muted
 
 ### Requirement: Header mode pills
-The top view's mode indicators (for example `running`, `all`, `stats`, `sort mem`, `following` and an applied filter `/pos`) SHALL be shown in the header after the brand mark or breadcrumb, without brackets, each drawn as a pill: the text padded by one cell on each side, on a background distinct from the header bar. Without color, the padding SHALL still separate the pills from each other and from the breadcrumb.
+The top view's mode indicators (for example `running`, `all`, `stats`, `following` and an applied filter `/pos`) SHALL be shown in the header after the brand mark or breadcrumb, without brackets, each drawn as a pill: the text padded by one cell on each side, on a background distinct from the header bar. Without color, the padding SHALL still separate the pills from each other and from the breadcrumb. The sort order is not a pill (see list-sorting).
 
 #### Scenario: Containers view with stats sorted by memory
 - **WHEN** the containers view lists all containers with stats on, sorted by MEM
-- **THEN** the header shows the pills `all`, `stats` and `sort mem`, in that order, with no `[` or `]`
+- **THEN** the header shows the pills `all` and `stats`, in that order, with no `[` or `]` and no `sort mem` pill, and the MEM title reads `MEM ▼`
 
 #### Scenario: Following logs
 - **WHEN** the logs view of container `web` is following on a framed terminal
@@ -1024,8 +1025,8 @@ The top view's mode indicators (for example `running`, `all`, `stats`, `sort mem
 The header's left side SHALL fit the room its right side leaves, as "Active context in the header" specifies that room. A pill SHALL never be cut in the middle: while the left side is too wide, whole pills SHALL be dropped from the last one first, except that an applied filter's pill SHALL be dropped only after every other pill. Only once no pill is left SHALL the brand mark or breadcrumb be shortened with an ellipsis at its end.
 
 #### Scenario: Pills dropped from the end
-- **WHEN** the header has room for the breadcrumb and the `all` and `stats` pills but not for the `sort mem` pill after them
-- **THEN** the header shows `all` and `stats` and no part of `sort mem`
+- **WHEN** the header has room for the breadcrumb and the `all` pill but not for the `stats` pill after it
+- **THEN** the header shows `all` and no part of `stats`
 
 #### Scenario: Filter pill kept longest
 - **WHEN** the containers view has the pills `running`, `stats` and `/pos`, and the header has room for only two of them
@@ -1112,11 +1113,11 @@ In every list view, the help overlay SHALL list `v` with the description `detail
 
 #### Scenario: Containers help
 - **WHEN** the user presses `?` in the containers view
-- **THEN** the `Toggles` section lists `a`, `t`, `o` and then `v details`
+- **THEN** the `Toggles` section lists `a`, `t`, `o`, `O` and then `v details`
 
 #### Scenario: Volumes help
-- **WHEN** the user presses `?` in the volumes view, which has no toggles of its own
-- **THEN** the overlay has a `Toggles` section holding `v details` only
+- **WHEN** the user presses `?` in the volumes view sorted by NAME, whose only toggles are the sort keys
+- **THEN** the `Toggles` section lists `o sort in use`, `O reverse` and then `v details`
 
 #### Scenario: Logs help
 - **WHEN** the user presses `?` in a logs view

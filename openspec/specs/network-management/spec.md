@@ -7,7 +7,7 @@ Defines how users view and operate on Docker networks in drydock: listing with u
 ## Requirements
 
 ### Requirement: Network list
-The networks view SHALL list every network with the columns NAME, DRIVER, SCOPE, SUBNET and IN USE, sorted by name. IN USE is the number of containers, running or stopped, attached to the network. SUBNET shows the network's first IPv4 subnet, followed by `+N` when it has N more subnets of any family, the first subnet of any family when it has no IPv4 subnet, and `-` when it has none.
+The networks view SHALL list every network with the columns NAME, DRIVER, SCOPE, SUBNET and IN USE, sorted in the order chosen with `o` and `O`, as the list-sorting capability specifies, by name A→Z by default. IN USE is the number of containers, running or stopped, attached to the network. SUBNET shows the network's first IPv4 subnet, followed by `+N` when it has N more subnets of any family, the first subnet of any family when it has no IPv4 subnet, and `-` when it has none.
 
 #### Scenario: Network in use
 - **WHEN** network `myapp_default` has subnet `172.20.0.0/16` and containers `web` (running) and `db` (exited) are attached to it
@@ -22,8 +22,12 @@ The networks view SHALL list every network with the columns NAME, DRIVER, SCOPE,
 - **THEN** its row shows SUBNET `-`
 
 #### Scenario: Sorted by name
-- **WHEN** networks `zeta`, `bridge` and `alpha` exist
+- **WHEN** networks `zeta`, `bridge` and `alpha` exist and no order has been chosen
 - **THEN** they are listed as `alpha`, `bridge`, `zeta`
+
+#### Scenario: Sorted by use
+- **WHEN** the networks view is sorted by IN USE, `bridge` has 3 containers attached, `alpha` 1 and `zeta` 0
+- **THEN** they are listed as `bridge`, `alpha`, `zeta`
 
 ### Requirement: Network list updates live
 The networks view SHALL reflect network changes made outside drydock without user action, including networks created or removed and containers connected to or disconnected from a network.

@@ -7,7 +7,7 @@ Lets drydock start the way the user left it, by remembering a small set of displ
 ## Requirements
 
 ### Requirement: Remembered settings
-drydock SHALL remember, across runs, exactly these settings: whether the containers views show stats (`t`), the containers sort order (`o`), whether the root containers view lists all containers or running ones only (`a` there), whether the images view shows dangling images (`a` there), whether the detail pane is turned on (`v`), whether the mouse is turned on (`m`), and whether the logs views wrap lines (`w` there) and show timestamps (`t` there). It SHALL NOT save filters, log searches, matches-only mode, marks, the selection, the active resource, or the `a` mode of a drill-down containers view.
+drydock SHALL remember, across runs, exactly these settings: whether the containers views show stats (`t`), the sort column and direction (`o`, `O`) of the containers, images, volumes, networks and projects views, whether the root containers view lists all containers or running ones only (`a` there), whether the images view shows dangling images (`a` there), whether the detail pane is turned on (`v`), whether the mouse is turned on (`m`), and whether the logs views wrap lines (`w` there) and show timestamps (`t` there). It SHALL NOT save filters, log searches, matches-only mode, marks, the selection, the active resource, or the `a` mode of a drill-down containers view.
 
 #### Scenario: Stats remembered
 - **WHEN** the user turns stats on with `t`, quits, and starts drydock again
@@ -15,7 +15,11 @@ drydock SHALL remember, across runs, exactly these settings: whether the contain
 
 #### Scenario: Sort remembered
 - **WHEN** the user sorts the containers by MEM with `o`, quits, and starts drydock again
-- **THEN** the containers view shows stats, is sorted by MEM, and the header shows `sort mem`
+- **THEN** the containers view shows stats, is sorted by MEM, and the MEM title reads `MEM ▼`
+
+#### Scenario: Reversed images order remembered
+- **WHEN** the user sorts the images by SIZE with `o`, reverses it with `O`, quits, starts drydock again, and opens the images view
+- **THEN** the images are sorted smallest first and the SIZE title reads `SIZE ▲`
 
 #### Scenario: Root containers mode remembered
 - **WHEN** the user presses `a` in the root containers view to list all containers, quits, and starts drydock again
@@ -50,7 +54,7 @@ drydock SHALL remember, across runs, exactly these settings: whether the contain
 - **THEN** the containers view has no filter applied
 
 ### Requirement: Defaults without saved settings
-When no setting has been saved, drydock SHALL start with stats off, the containers sorted by name, the root containers view listing running containers only, the images view hiding dangling images, the detail pane turned on, the mouse turned on, and the logs views neither wrapping lines nor showing timestamps. A setting that is missing from the saved settings SHALL take its default, without affecting the settings that are present.
+When no setting has been saved, drydock SHALL start with stats off, every list view sorted by its first column A→Z, the root containers view listing running containers only, the images view hiding dangling images, the detail pane turned on, the mouse turned on, and the logs views neither wrapping lines nor showing timestamps. A setting that is missing from the saved settings SHALL take its default, without affecting the settings that are present.
 
 #### Scenario: First run
 - **WHEN** drydock starts and nothing has been saved yet
@@ -58,7 +62,7 @@ When no setting has been saved, drydock SHALL start with stats off, the containe
 
 #### Scenario: Partly saved settings
 - **WHEN** the saved settings record stats on and say nothing about the images view
-- **THEN** drydock starts with stats on and dangling images hidden
+- **THEN** drydock starts with stats on, dangling images hidden, and the images sorted by REPOSITORY:TAG A→Z
 
 #### Scenario: Settings saved by an earlier version
 - **WHEN** the saved settings were written by a drydock version without the detail pane, and record stats on
@@ -71,6 +75,10 @@ When no setting has been saved, drydock SHALL start with stats off, the containe
 #### Scenario: Settings saved before log settings
 - **WHEN** the saved settings were written by a drydock version without the log settings, and record the mouse turned off
 - **THEN** drydock starts with the mouse turned off, and logs views neither wrap lines nor show timestamps
+
+#### Scenario: Settings saved before sorting in every view
+- **WHEN** the saved settings were written by a drydock version that sorted only containers, and record the containers sorted by MEM
+- **THEN** drydock starts with the containers sorted by MEM largest first, and the images, volumes, networks and projects views sorted by their first column A→Z
 
 ### Requirement: Sort implies stats when loaded
 When the saved sort order is CPU or MEM, drydock SHALL start with stats on, even if the saved settings say stats are off.
@@ -237,3 +245,17 @@ drydock SHALL read the settings file only once it is about to start the terminal
 #### Scenario: Unreachable engine
 - **WHEN** the engine cannot be reached at startup
 - **THEN** drydock reports the connection error and exits with status 1 without reading the settings file
+
+### Requirement: Sort settings readable by earlier versions
+Saving the sort settings SHALL NOT change the settings file's format version, and a containers sort saved as name, CPU or MEM SHALL keep its meaning, so a drydock version that sorts only containers keeps reading it.
+
+#### Scenario: Earlier version reads new sort settings
+- **WHEN** this version saves the containers sorted by CPU and the images sorted by SIZE, and an earlier drydock that sorts only containers starts with that file
+- **THEN** the earlier drydock starts sorted by CPU, ignores the images order, and shows no warning
+
+### Requirement: Unknown sort column resets its direction
+When a view's saved sort column is missing or unrecognized, that view SHALL start sorted by its first column A→Z, whatever direction is saved for it.
+
+#### Scenario: Unknown column saved reversed
+- **WHEN** the saved images order is `disk` reversed and the user opens the images view
+- **THEN** the images are sorted by REPOSITORY:TAG A→Z and no warning is shown

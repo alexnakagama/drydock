@@ -129,7 +129,7 @@ When rows are marked but none of them is listed, a bulk key SHALL NOT act on any
 - **THEN** no dialog opens, nothing is removed, and the status line shows an error that 2 marked rows are hidden
 
 ### Requirement: Keys that ignore marks
-Keys that open a view or work on one row (`l` logs, `i` inspect, `x` shell, `Enter`), and keys with a scope of their own (`P` prune, `a`, `t`, `o`, `/`, image `p` pull, volume `c` create), SHALL behave the same whether or not rows are marked.
+Keys that open a view or work on one row (`l` logs, `i` inspect, `x` shell, `Enter`), and keys with a scope of their own (`P` prune, `a`, `t`, `o`, `O`, `/`, image `p` pull, volume `c` create), SHALL behave the same whether or not rows are marked.
 
 #### Scenario: Logs with marks
 - **WHEN** `api` and `db` are marked, `web` is selected, and the user presses `l`
@@ -138,6 +138,10 @@ Keys that open a view or work on one row (`l` logs, `i` inspect, `x` shell, `Ent
 #### Scenario: Prune with marks
 - **WHEN** one stopped container is marked and the user presses `P`
 - **THEN** the prune preview lists every stopped container in the view's scope, as without marks
+
+#### Scenario: Sort with marks
+- **WHEN** `api` and `db` are marked and the user presses `O`
+- **THEN** the order is reversed and `api` and `db` stay marked
 
 ### Requirement: Bulk start and stop containers
 With marked containers listed, `s` SHALL stop every listed marked running container when at least one is running; otherwise it SHALL start every listed marked created or exited container. The others SHALL be skipped. When no listed marked container can be stopped or started, `s` SHALL show an error and act on none.

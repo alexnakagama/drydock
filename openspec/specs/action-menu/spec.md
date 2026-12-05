@@ -30,7 +30,7 @@ The menu SHALL list, in the order the top view reports them, the view's action a
 
 #### Scenario: Running container
 - **WHEN** a running container is selected and the menu is open
-- **THEN** it lists `logs`, `stop`, `pause`, `shell`, `inspect`, `restart`, `delete`, `all/running`, `filter`, `prune stopped`, `stats` and `sort cpu`, in that order
+- **THEN** it lists `logs`, `stop`, `pause`, `shell`, `inspect`, `restart`, `delete`, `all/running`, `filter`, `prune stopped`, `stats`, `sort cpu` and `reverse`, in that order
 
 #### Scenario: Exited container
 - **WHEN** an exited container is selected and the menu is open
@@ -140,7 +140,7 @@ While the menu is open, its entries SHALL follow the top view's state as it chan
 
 #### Scenario: Selected row removed
 - **WHEN** the menu is open in the images view and the selected image is removed by another client, leaving no row
-- **THEN** the menu lists only the actions that need no row (`pull`, `filter`, `all/tagged`, `prune dangling`)
+- **THEN** the menu lists only the actions that need no row (`pull`, `filter`, `all/tagged`, `prune dangling`, `sort size` and `reverse`, the last two when the images are sorted by REPOSITORY:TAG)
 
 ### Requirement: Menu fits the body
 The menu SHALL be as wide as its widest entry and its bottom-edge keys need, at most 60 cells, and never wider than the terminal; a longer title is shortened. When its entries do not fit the body's height, it SHALL show a window of at least one entry that keeps the cursor visible. A description SHALL be shortened with an ellipsis before a keycap is cut.

@@ -71,7 +71,7 @@ Wheel steps over the header, the tab strip, the frame's edges, the detail pane o
 - **THEN** nothing changes
 
 ### Requirement: Click selects a row
-In a list view, a left-button press on a row of the list's body SHALL select that row, as moving to it with the keyboard does. A press on the column header, the filter input, the empty-list message, or a blank line below the last row SHALL do nothing. A press on the row already selected SHALL do nothing. Marks SHALL not change.
+In a list view, a left-button press on a row of the list's body SHALL select that row, as moving to it with the keyboard does. A press on the column header, the filter input, the empty-list message, or a blank line below the last row SHALL not change the selection; only a press on a sortable title acts (see list-sorting). A press on the row already selected SHALL do nothing. Marks SHALL not change.
 
 #### Scenario: Click a row
 - **WHEN** the containers view lists `web`, `db` and `cache` with `web` selected, and the user clicks the line showing `cache`
@@ -84,6 +84,10 @@ In a list view, a left-button press on a row of the list's body SHALL select tha
 #### Scenario: Click the column header
 - **WHEN** the user clicks the line holding the column titles
 - **THEN** the selection does not change
+
+#### Scenario: Click the gap between titles
+- **WHEN** the user clicks a blank cell between two column titles
+- **THEN** neither the order nor the selection changes
 
 #### Scenario: Click below the rows
 - **WHEN** the list has 3 rows in a body of 20 lines and the user clicks the tenth body line
