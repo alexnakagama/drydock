@@ -239,6 +239,13 @@ type LogsMap struct {
 	// Follow jumps to the newest line and resumes auto-follow.
 	Follow key.Binding
 	Search key.Binding
+	// Next and Prev move the current match to the next newer and the next
+	// older match of the applied search.
+	Next key.Binding
+	Prev key.Binding
+	// MatchesOnly narrows the shown lines to the matches of the applied
+	// search, and back.
+	MatchesOnly key.Binding
 	// Reopen restarts a stream that has ended (for example after the
 	// container was restarted).
 	Reopen key.Binding
@@ -246,9 +253,12 @@ type LogsMap struct {
 
 // Logs is the logs-view keymap.
 var Logs = LogsMap{
-	Follow: key.NewBinding(key.WithKeys("G", "end"), key.WithHelp("G", "follow")),
-	Search: key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
-	Reopen: key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "reopen")),
+	Follow:      key.NewBinding(key.WithKeys("G", "end"), key.WithHelp("G", "follow")),
+	Search:      key.NewBinding(key.WithKeys("/"), key.WithHelp("/", "search")),
+	Next:        key.NewBinding(key.WithKeys("n"), key.WithHelp("n", "next match")),
+	Prev:        key.NewBinding(key.WithKeys("N"), key.WithHelp("N", "previous match")),
+	MatchesOnly: key.NewBinding(key.WithKeys("f"), key.WithHelp("f", "matches only")),
+	Reopen:      key.NewBinding(key.WithKeys("r"), key.WithHelp("r", "reopen")),
 }
 
 // ImagesMap holds the images view's action keys.

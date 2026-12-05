@@ -448,17 +448,29 @@ func TestLogsSearchAndEscOrdering(t *testing.T) {
 	e.press("/")
 	e.typeText("error")
 	e.press("enter")
-	var shown []string
-	for _, l := range e.content() {
-		if s := strings.TrimSpace(l); s != "" {
-			shown = append(shown, s)
+	shownLines := func() []string {
+		var shown []string
+		for _, l := range e.content() {
+			if s := strings.TrimSpace(l); s != "" {
+				shown = append(shown, s)
+			}
 		}
+		return shown
 	}
-	if want := []string{"ERROR: disk", "an error here"}; !slices.Equal(shown, want) {
-		t.Errorf("shown with search = %q, want %q", shown, want)
+	// A search highlights in place: every line stays shown.
+	if want := []string{"starting", "ERROR: disk", "ok", "an error here", "done"}; !slices.Equal(shownLines(), want) {
+		t.Errorf("shown with search = %q, want every line %q", shownLines(), want)
 	}
-	if !slices.Contains(e.pills(), "/error") {
+	if !slices.Contains(e.pills(), "/error 2/2") {
 		t.Errorf("pills = %q", e.pills())
+	}
+	// f narrows to the matches.
+	e.press("f")
+	if want := []string{"ERROR: disk", "an error here"}; !slices.Equal(shownLines(), want) {
+		t.Errorf("shown in matches-only mode = %q, want %q", shownLines(), want)
+	}
+	if p := e.pills(); !slices.Contains(p, "/error 2/2") || !slices.Contains(p, "matches only") {
+		t.Errorf("pills = %q", p)
 	}
 	// New lines are searched too.
 	f.WriteLog(id, false, "another Error\n")
@@ -467,7 +479,7 @@ func TestLogsSearchAndEscOrdering(t *testing.T) {
 
 	// Esc clears the search first; the view stays open and streaming.
 	e.press("esc")
-	if !strings.Contains(e.location(), "web > logs") || slices.Contains(e.pills(), "/error") {
+	if !strings.Contains(e.location(), "web > logs") || hasSearchPill(e) || slices.Contains(e.pills(), "matches only") {
 		t.Errorf("after first esc: location %q, pills %q", e.location(), e.pills())
 	}
 	f.WriteLog(id, false, "still streaming\n")
@@ -588,30 +600,64 @@ func TestLogsByteCap(t *testing.T) {
 }
 
 func TestLogsSearchSurvivesDroppedLines(t *testing.T) {
-	e, f, id := logEnv(t, 0, func(c *logsConfig) { c.maxLines = 10 })
-	lv := e.openLogs()
-	e.press("/")
-	e.typeText("hit")
-	e.press("enter")
-	for i := range 30 {
-		text := fmt.Sprintf("miss %d", i)
-		if i%3 == 0 {
-			text = fmt.Sprintf("hit %d", i)
-		}
-		f.WriteLog(id, false, text+"\n")
-	}
-	e.until("all lines", func() bool { return lv.lines.Len() == 10 && lv.lines.At(9).text == "miss 29" })
-	var shown []string
-	for i := range lv.shownLen() {
-		shown = append(shown, lv.shown(i))
-	}
-	// Kept lines are 20..29; the hits among them are 21, 24 and 27.
-	if want := []string{"hit 21", "hit 24", "hit 27"}; !slices.Equal(shown, want) {
-		t.Errorf("shown = %q, want %q", shown, want)
+	for _, only := range []bool{false, true} {
+		t.Run(fmt.Sprintf("matchesOnly=%v", only), func(t *testing.T) {
+			e, f, id := logEnv(t, 0, func(c *logsConfig) { c.maxLines = 10 })
+			lv := e.openLogs()
+			e.press("/")
+			e.typeText("hit")
+			e.press("enter")
+			if only {
+				e.press("f") // no match yet: f narrows nothing, but is on
+			}
+			for i := range 30 {
+				text := fmt.Sprintf("miss %d", i)
+				if i%3 == 0 {
+					text = fmt.Sprintf("hit %d", i)
+				}
+				f.WriteLog(id, false, text+"\n")
+			}
+			e.until("all lines", func() bool { return lv.lines.Len() == 10 && lv.lines.At(9).text == "miss 29" })
+			// Kept lines are 20..29; the hits among them are 21, 24 and 27.
+			var hits []string
+			for _, seq := range lv.matches {
+				if seq < lv.lines.First() {
+					t.Errorf("match %d is older than the oldest kept line %d", seq, lv.lines.First())
+				}
+				hits = append(hits, lv.lines.BySeq(seq).text)
+			}
+			if want := []string{"hit 21", "hit 24", "hit 27"}; !slices.Equal(hits, want) {
+				t.Errorf("matches = %q, want %q", hits, want)
+			}
+			var shown []string
+			for i := range lv.shownLen() {
+				shown = append(shown, lv.shown(i))
+			}
+			if only {
+				if !slices.Equal(shown, hits) {
+					t.Errorf("shown = %q, want the matches %q", shown, hits)
+				}
+			} else if len(shown) != 10 {
+				t.Errorf("shown %d lines, want all 10", len(shown))
+			}
+		})
 	}
 }
 
+// hasSearchPill reports whether the header shows a search pill.
+func hasSearchPill(e *env) bool {
+	return slices.ContainsFunc(e.pills(), func(p string) bool { return strings.HasPrefix(p, "/") })
+}
+
 func TestLogsPausedSearchStaysPutWhenMatchesAreDropped(t *testing.T) {
+	for _, only := range []bool{false, true} {
+		t.Run(fmt.Sprintf("matchesOnly=%v", only), func(t *testing.T) {
+			pausedSearchStaysPut(t, only)
+		})
+	}
+}
+
+func pausedSearchStaysPut(t *testing.T, only bool) {
 	e, f, id := logEnv(t, 0, func(c *logsConfig) { c.maxLines = 40 })
 	lv := e.openLogs()
 	for i := range 40 {
@@ -620,7 +666,11 @@ func TestLogsPausedSearchStaysPutWhenMatchesAreDropped(t *testing.T) {
 	e.until("lines", func() bool { return e.lastContentLine() == "hit 39" })
 	e.press("/")
 	e.typeText("hit")
-	e.press("enter", "k")
+	e.press("enter")
+	if only {
+		e.press("f")
+	}
+	e.press("k")
 	top := strings.TrimSpace(e.content()[0])
 	for i := 40; i < 45; i++ {
 		f.WriteLog(id, false, fmt.Sprintf("hit %d\n", i))
@@ -742,17 +792,18 @@ func TestLogsColorsTimestampLevelAndMatches(t *testing.T) {
 	e.press("/")
 	e.typeText("rro")
 	e.press("enter")
-	e.until("search applied", func() bool { return slices.Contains(e.pills(), "/rro") })
+	e.until("search applied", func() bool { return slices.Contains(e.pills(), "/rro 1/1") })
 	raw = e.m.View().Content
+	// The only match is the current one.
 	want := s.LogTime.Render("2026-11-28T10:15:02Z") + " " +
-		s.LogError.Render("E") + styled("RRO", components.KindMatch) + s.LogError.Render("R") + " disk full"
+		s.LogError.Render("E") + styled("RRO", components.KindMatchCurrent) + s.LogError.Render("R") + " disk full"
 	if !strings.Contains(raw, want) {
 		t.Errorf("match over the level: %q not in\n%q", want, raw)
 	}
 
 	// Esc clears the search and its highlight.
 	e.press("esc")
-	e.until("search cleared", func() bool { return !slices.Contains(e.pills(), "/rro") })
+	e.until("search cleared", func() bool { return !hasSearchPill(e) })
 	if raw := e.m.View().Content; strings.Contains(raw, matchOpen(t)) {
 		t.Errorf("match styling left after Esc:\n%q", raw)
 	}
@@ -768,7 +819,7 @@ func TestLogsHighlightsWhileTyping(t *testing.T) {
 
 	e.press("/")
 	e.typeText("err")
-	m := components.KindMatch
+	m := components.KindMatchCurrent // the only match is the current one
 	want := styled("ERR", m) + ": retry after " + styled("err", m)
 	e.until("both occurrences highlighted", func() bool { return strings.Contains(e.m.View().Content, want) })
 }
@@ -821,13 +872,22 @@ func TestLogsScrollPositionCountsMatches(t *testing.T) {
 		}
 	}
 	lv.append(raws(lines...))
+	lv.anchor = lv.newestShownSeq() // as when the input is opened while following
 	lv.setSearch("needle")
+	if got := scrollPos(lv.ScrollPosition()); got != "481-500/500" {
+		t.Errorf("search matching 7 lines: position %s, want every line counted, 481-500/500", got)
+	}
+	lv.handleKey(uitest.KeyPress("f"))
 	if got := scrollPos(lv.ScrollPosition()); got != "1-7/7" {
-		t.Errorf("search matching 7 lines: position %s, want 1-7/7", got)
+		t.Errorf("matches-only search matching 7 lines: position %s, want 1-7/7", got)
 	}
 	lv.setSearch("nothing matches this")
 	if got := scrollPos(lv.ScrollPosition()); got != "none" {
-		t.Errorf("search matching no line: position %s, want none", got)
+		t.Errorf("matches-only search matching no line: position %s, want none", got)
+	}
+	lv.handleKey(uitest.KeyPress("f"))
+	if got := scrollPos(lv.ScrollPosition()); got != "481-500/500" {
+		t.Errorf("full search matching no line: position %s, want 481-500/500", got)
 	}
 }
 
@@ -901,8 +961,9 @@ func TestLogsScrollbarFollowing(t *testing.T) {
 	}
 }
 
-// Spec "Searching logs": a search matching 7 of 500 lines, all shown, draws
-// no thumb; clearing it brings the thumb back.
+// Spec "Searching logs" and "Matches-only logs" (scrollbar): a search
+// matching 7 of 500 lines keeps the thumb sized for every line; matches-only
+// mode, with the 7 shown, draws none; clearing the search brings it back.
 func TestLogsScrollbarSearch(t *testing.T) {
 	f := dockerfake.New()
 	id := f.AddContainer(ctr(cid(0), "web", "nginx", container.StateRunning, "Up"))
@@ -922,12 +983,17 @@ func TestLogsScrollbarSearch(t *testing.T) {
 	e.press("/")
 	e.typeText("needle")
 	e.press("enter")
-	e.until("search applied", func() bool { return e.lastContentLine() == "line 490 needle" })
+	e.until("search applied", func() bool { return slices.Contains(e.pills(), "/needle 7/7") })
+	if _, size := e.thumbLines(); size == 0 {
+		t.Error("search applied: no thumb, want one sized for every line")
+	}
+	e.press("f")
+	e.until("matches only", func() bool { return e.lastContentLine() == "line 490 needle" })
 	if pos := e.positionLine(); !strings.HasSuffix(pos, " 1-7/7 · 100%") {
 		t.Fatalf("setup: position %q, want 7 matches", pos)
 	}
 	if _, size := e.thumbLines(); size != 0 {
-		t.Errorf("search matching 7 lines: thumb %d long, want none", size)
+		t.Errorf("matches-only search matching 7 lines: thumb %d long, want none", size)
 	}
 	e.press("esc")
 	e.until("search cleared", func() bool { return e.lastContentLine() == "line 499" })

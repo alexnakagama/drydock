@@ -5,7 +5,10 @@ import (
 	"cmp"
 	"context"
 	"errors"
+	"fmt"
 	"io"
+	"slices"
+	"sort"
 	"strings"
 	"time"
 	"unicode/utf8"
@@ -105,10 +108,20 @@ type logsView struct {
 	errText string
 
 	// search is the applied search ("" for none); matches holds the
-	// sequence numbers of the kept lines that contain it, in order.
-	search    string
-	needle    string // lower-cased search
-	matches   []uint64
+	// sequence numbers of the kept lines that contain it, in order. Every
+	// kept line is shown while a search is applied, unless matchesOnly
+	// narrows them to the matches.
+	search      string
+	needle      string // lower-cased search
+	matches     []uint64
+	matchesOnly bool
+	// cur is the sequence number of the current match, valid when hasCur
+	// (which holds exactly when there are matches). anchor is the newest
+	// line that was shown when the search input was opened: a new search
+	// text picks the newest match at or above it.
+	cur       uint64
+	hasCur    bool
+	anchor    uint64
 	searching bool // search input focused
 	input     textinput.Model
 
@@ -614,6 +627,7 @@ func (v *logsView) Update(msg tea.Msg) tea.Cmd {
 func (v *logsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case key.Matches(msg, keys.Logs.Search):
+		v.anchor = v.newestShownSeq()
 		v.searching = true
 		v.input.SetValue(v.search)
 		v.input.CursorEnd()
@@ -622,6 +636,13 @@ func (v *logsView) handleKey(msg tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(msg, keys.Logs.Follow):
 		v.follow = true
 		v.pager.GotoBottom()
+		return nil
+	case v.searchActive() && key.Matches(msg, keys.Logs.Next):
+		return v.moveMatch(1)
+	case v.searchActive() && key.Matches(msg, keys.Logs.Prev):
+		return v.moveMatch(-1)
+	case v.searchActive() && key.Matches(msg, keys.Logs.MatchesOnly):
+		v.toggleMatchesOnly()
 		return nil
 	case v.ended && key.Matches(msg, keys.Logs.Reopen):
 		return v.reopen()
@@ -666,15 +687,27 @@ func (v *logsView) stopSearching(clear bool) {
 	v.layout()
 }
 
-// setSearch applies a search and recomputes the matching lines.
+// setSearch applies a search and recomputes the matching lines. The current
+// match becomes the newest match at or above the anchor (the oldest if there
+// is none), and the view scrolls to show it if it is off screen.
 func (v *logsView) setSearch(s string) {
 	if s == v.search {
 		return
 	}
+	// The line at the top of a narrowed window, to keep the reader's place
+	// when the narrowing ends.
+	var topSeq uint64
+	keepTop := v.narrowed() && !v.follow && v.shownLen() > 0
+	if keepTop {
+		topSeq = v.shownSeq(min(v.pager.Top(), v.shownLen()-1))
+	}
 	v.search = s
 	v.needle = searchNeedle(s)
 	v.matches = v.matches[:0:0]
-	if v.needle != "" {
+	v.hasCur = false
+	if v.needle == "" {
+		v.matchesOnly = false
+	} else {
 		first := v.lines.First()
 		for i := range v.lines.Len() {
 			if strings.Contains(v.lines.At(i).searchText(), v.needle) {
@@ -682,27 +715,124 @@ func (v *logsView) setSearch(s string) {
 			}
 		}
 	}
+	if len(v.matches) > 0 {
+		// The newest match at or above the anchor, else the oldest.
+		n := sort.Search(len(v.matches), func(i int) bool { return v.matches[i] > v.anchor })
+		v.cur, v.hasCur = v.matches[max(n-1, 0)], true
+	}
+	v.pager.SetTotal(v.shownLen())
+	if keepTop && !v.narrowed() && topSeq >= v.lines.First() {
+		v.pager.GotoTop()
+		v.pager.ScrollBy(int(topSeq - v.lines.First()))
+	}
+	if v.follow {
+		v.pager.GotoBottom()
+	}
+	v.showCur()
+	if !v.hasCur {
+		v.follow = v.pager.AtBottom()
+	}
+}
+
+// moveMatch makes the match delta positions after the current one (-1 for
+// the one before) the current match, wrapping at either end, and shows it.
+// The wrap is reported in the status area.
+func (v *logsView) moveMatch(delta int) tea.Cmd {
+	if !v.hasCur {
+		return nil
+	}
+	i := v.curPos() + delta
+	var note string
+	switch {
+	case i >= len(v.matches):
+		i, note = 0, "search wrapped to the oldest match"
+	case i < 0:
+		i, note = len(v.matches)-1, "search wrapped to the newest match"
+	}
+	v.cur = v.matches[i]
+	v.showCur()
+	if note == "" {
+		return nil
+	}
+	return ui.Info(note)
+}
+
+// toggleMatchesOnly switches between every line and only the matching ones,
+// keeping the current match shown.
+func (v *logsView) toggleMatchesOnly() {
+	v.matchesOnly = !v.matchesOnly
 	v.pager.SetTotal(v.shownLen())
 	if v.follow {
 		v.pager.GotoBottom()
 	}
+	v.showCur()
+	if !v.hasCur {
+		v.follow = v.pager.AtBottom()
+	}
 }
 
-// searchActive reports whether lines are being narrowed by a search.
+// curPos returns the index of the current match in matches. It requires
+// hasCur.
+func (v *logsView) curPos() int {
+	i, _ := slices.BinarySearch(v.matches, v.cur)
+	return i
+}
+
+// showCur scrolls to the current match if it is off screen, and then sets
+// following to whether the newest line is shown.
+func (v *logsView) showCur() {
+	if !v.hasCur {
+		return
+	}
+	i := int(v.cur - v.lines.First())
+	if v.narrowed() {
+		i = v.curPos()
+	}
+	v.pager.ShowLine(i)
+	v.follow = v.pager.AtBottom()
+}
+
+// newestShownSeq returns the sequence number of the last line shown, or of
+// the newest line while following. With no lines it is 0.
+func (v *logsView) newestShownSeq() uint64 {
+	n := v.shownLen()
+	if n == 0 {
+		return 0
+	}
+	if v.follow {
+		return v.lines.First() + uint64(v.lines.Len()) - 1
+	}
+	_, last, _ := v.pager.Visible()
+	return v.shownSeq(min(max(last, 1), n) - 1)
+}
+
+// searchActive reports whether a search is applied: its matches are
+// highlighted and n, N and f work.
 func (v *logsView) searchActive() bool { return v.needle != "" }
 
+// narrowed reports whether only the matching lines are shown.
+func (v *logsView) narrowed() bool { return v.searchActive() && v.matchesOnly }
+
 // shownLen returns the number of lines shown: all kept lines, or those
-// matching the search.
+// matching the search in matches-only mode.
 func (v *logsView) shownLen() int {
-	if v.searchActive() {
+	if v.narrowed() {
 		return len(v.matches)
 	}
 	return v.lines.Len()
 }
 
+// shownSeq returns the sequence number of the i-th shown line.
+func (v *logsView) shownSeq(i int) uint64 {
+	if v.narrowed() {
+		return v.matches[i]
+	}
+	return v.lines.First() + uint64(i)
+}
+
 // shownLine returns the i-th shown line.
 func (v *logsView) shownLine(i int) logLine {
-	if v.searchActive() {
+	if v.narrowed() {
 		return v.lines.BySeq(v.matches[i])
 	}
 	return v.lines.At(i)
@@ -717,7 +847,8 @@ func (v *logsView) shown(i int) string { return v.shownLine(i).text }
 // kept lines hold no extra memory.
 func (v *logsView) shownStyled(i int) (string, []components.Span) {
 	l := v.shownLine(i)
-	return l.text, logLineSpans(l, v.needle)
+	current := v.hasCur && v.shownSeq(i) == v.cur
+	return l.text, logLineSpans(l, v.needle, current)
 }
 
 // append adds lines, dropping the oldest beyond the caps. While following,
@@ -728,11 +859,18 @@ func (v *logsView) append(lines []rawLine) {
 	widthGone := false
 	dropOldest := func() {
 		oldest := v.lines.First()
-		switch {
-		case !v.searchActive():
-			droppedShown++
-		case len(v.matches) > 0 && v.matches[0] == oldest:
+		wasMatch := len(v.matches) > 0 && v.matches[0] == oldest
+		if wasMatch {
 			v.matches = v.matches[1:]
+			if v.hasCur && v.cur == oldest {
+				// The current match was the oldest: the next one takes over.
+				v.cur, v.hasCur = 0, len(v.matches) > 0
+				if v.hasCur {
+					v.cur = v.matches[0]
+				}
+			}
+		}
+		if !v.narrowed() || wasMatch {
 			droppedShown++
 		}
 		l := v.lines.PopOldest()
@@ -749,6 +887,11 @@ func (v *logsView) append(lines []rawLine) {
 		v.bytes += l.size()
 		if v.searchActive() && strings.Contains(l.searchText(), v.needle) {
 			v.matches = append(v.matches, seq)
+			if !v.hasCur {
+				// The first match becomes current; the view does not scroll
+				// for it.
+				v.cur, v.hasCur = seq, true
+			}
 		}
 		v.contentWidth = max(v.contentWidth, l.width)
 	}
@@ -779,7 +922,7 @@ func (v *logsView) View() string {
 	if v.shownLen() == 0 {
 		var msg string
 		switch {
-		case v.searchActive():
+		case v.narrowed():
 			msg = "No lines match " + components.Quote(v.search) + "."
 		case v.errText != "":
 			msg = "Could not read the logs of " + v.name + ": " + v.errText
@@ -858,9 +1001,9 @@ func (v *logsView) Seek(f float64) {
 	v.follow = v.pager.AtBottom()
 }
 
-// ScrollPosition reports the shown window of lines (see ui.Scroller).
-// During a search it counts matching lines only, since those are the lines
-// the pager holds.
+// ScrollPosition reports the shown window of lines (see ui.Scroller). In
+// matches-only mode it counts the matching lines only, since those are the
+// lines the pager holds.
 func (v *logsView) ScrollPosition() (first, last, total int, ok bool) {
 	if v.width <= 0 || v.pager.Height() <= 0 || v.shownLen() == 0 {
 		return 0, 0, 0, false
@@ -881,8 +1024,19 @@ func (v *logsView) Indicators() []string {
 	default:
 		ind = append(ind, "paused")
 	}
-	if v.search != "" {
-		ind = append(ind, "/"+v.search)
+	if strings.TrimSpace(v.search) != "" {
+		pill := "/" + v.search
+		if v.searchActive() {
+			if v.hasCur {
+				pill += fmt.Sprintf(" %d/%d", v.curPos()+1, len(v.matches))
+			} else {
+				pill += " no match"
+			}
+		}
+		ind = append(ind, pill)
+		if v.narrowed() {
+			ind = append(ind, "matches only")
+		}
 	}
 	return ind
 }
@@ -920,6 +1074,7 @@ func (v *logsView) reopen() tea.Cmd {
 	v.lines = newLineRing(v.cfg.maxLines)
 	v.bytes, v.contentWidth = 0, 0
 	v.matches = v.matches[:0:0]
+	v.cur, v.hasCur = 0, false
 	v.ended, v.errText = false, ""
 	v.follow = true
 	v.pager.SetContentWidth(0)

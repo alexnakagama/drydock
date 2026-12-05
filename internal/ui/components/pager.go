@@ -77,6 +77,22 @@ func (p *Pager) GotoBottom() {
 	p.clamp()
 }
 
+// ShowLine scrolls so that line i is in the window: it does nothing when the
+// line is already shown, and otherwise puts it about a third of the way down
+// the window, as far as the ends of the lines allow. An index outside the
+// lines is clamped to them.
+func (p *Pager) ShowLine(i int) {
+	if p.total == 0 {
+		return
+	}
+	i = min(max(i, 0), p.total-1)
+	if i >= p.top && i < p.top+p.height {
+		return
+	}
+	p.top = i - p.height/3
+	p.clamp()
+}
+
 // Wheel scrolls by mouse wheel steps: dy steps of wheelStep lines down (up
 // when negative) and dx steps of horizontalStep cells right (left when
 // negative), as one press of the left or right key scrolls per step. The

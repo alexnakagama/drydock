@@ -411,6 +411,12 @@ func Success(text string) tea.Cmd {
 	return func() tea.Msg { return statusMsg{kind: statusSuccess, text: text} }
 }
 
+// Info returns a command that shows a transient informational note, drawn
+// muted and without a success or error glyph.
+func Info(text string) tea.Cmd {
+	return func() tea.Msg { return statusMsg{kind: statusInfo, text: text} }
+}
+
 // Error returns a command that shows an error message.
 func Error(text string) tea.Cmd {
 	return func() tea.Msg { return statusMsg{kind: statusError, text: text} }

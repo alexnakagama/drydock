@@ -34,7 +34,8 @@ const (
 	KindLogError
 	KindLogWarn
 	KindLogDebug
-	KindMatch // a search match
+	KindMatch        // a search match
+	KindMatchCurrent // a search match on the current match's line
 
 	kindCount // number of kinds; not a kind
 )
@@ -75,6 +76,8 @@ func (k SpanKind) style() *lipgloss.Style {
 		return &Styles.LogDebug
 	case KindMatch:
 		return &Styles.SearchMatch
+	case KindMatchCurrent:
+		return &Styles.SearchMatchCurrent
 	}
 	return nil
 }
