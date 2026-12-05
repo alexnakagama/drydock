@@ -418,6 +418,10 @@ func (v *containersView) ClickLine(y int) bool {
 	return clickTableLine(&v.table, y)
 }
 
+// RowAt reports whether line y shows a row, changing nothing
+// (ui.LineClicker).
+func (v *containersView) RowAt(y int) bool { return tableRowAt(&v.table, y) }
+
 // Seek selects the row at fraction f of the listed rows (ui.Seeker).
 func (v *containersView) Seek(f float64) {
 	defer v.cancelPendingIfMoved(v.selectedKey())

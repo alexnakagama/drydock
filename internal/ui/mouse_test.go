@@ -36,6 +36,14 @@ func (v *mouseList) ClickLine(y int) bool {
 	return ok && v.table.SelectIndex(i)
 }
 
+func (v *mouseList) RowAt(y int) bool {
+	if v.table.InputFocused() {
+		return false
+	}
+	_, ok := v.table.RowAtLine(y)
+	return ok
+}
+
 func (v *mouseList) Seek(f float64) {
 	if !v.table.InputFocused() {
 		v.table.Seek(f)
@@ -631,7 +639,8 @@ func TestMouseWhileOverlayOpen(t *testing.T) {
 	}
 }
 
-// Spec "Right click": other buttons do nothing anywhere.
+// Spec "Middle click": buttons other than the left and the right do nothing
+// anywhere (the right button is TestMouseRightClick's).
 func TestMouseOtherButtons(t *testing.T) {
 	h := newMouseHarness(t, 100, 26, mouseRows(40), false)
 	s := h.m.screen()
@@ -646,7 +655,7 @@ func TestMouseOtherButtons(t *testing.T) {
 	for _, hit := range fhits {
 		at = append(at, [2]int{hit.x0, s.footer})
 	}
-	for _, b := range []tea.MouseButton{tea.MouseRight, tea.MouseMiddle, tea.MouseBackward, tea.MouseForward} {
+	for _, b := range []tea.MouseButton{tea.MouseMiddle, tea.MouseBackward, tea.MouseForward} {
 		for _, p := range at {
 			h.clickButton(p[0], p[1], b)
 		}
