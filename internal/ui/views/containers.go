@@ -226,7 +226,7 @@ type containersView struct {
 	statsCols bool
 	// sortApplied is the row order list was last sorted in (see
 	// effectiveSort): what the header and the `o` hint describe.
-	sortApplied sortOrder
+	sortApplied sortState
 	// compose says what the Compose column shows, and composeCols whether
 	// the table has it: while the snapshot has any Compose project,
 	// whatever the listed rows.
@@ -334,8 +334,8 @@ func (v *containersView) Indicators() []string {
 	if v.statsCols {
 		ind = append(ind, "stats")
 	}
-	if v.sortApplied != sortName {
-		ind = append(ind, "sort "+v.sortApplied.label())
+	if v.sortApplied.col != containerColName {
+		ind = append(ind, "sort "+containerSortSettings[v.sortApplied.valid(len(containerSortSettings)).col])
 	}
 	if f := v.table.Filter(); f != "" {
 		ind = append(ind, "/"+f)
@@ -359,7 +359,7 @@ func (v *containersView) KeyHelp() []key.Binding {
 	if v.statsCols {
 		stats.SetHelp(km.Stats.Help().Key, "ports")
 	}
-	sortKey.SetHelp(km.Sort.Help().Key, "sort "+v.sortApplied.next().label())
+	sortKey.SetHelp(km.Sort.Help().Key, "sort "+containerSortSettings[v.sortApplied.next(len(containerSortSettings)).col])
 	c, ok := v.selected()
 	if !ok {
 		disable(&logs, &startStop, &pause, &shell, &inspect, &restart, &del)
@@ -848,12 +848,12 @@ func (v *containersView) toggleAll() tea.Cmd {
 // toggleStats flips the session's stats setting and applies it to this
 // view: other containers views take it when they are next shown. Turning
 // stats off also sets the sort order back to name, since the CPU and MEM
-// orders sort on the stats columns (see Prefs.Sort). The new settings are
+// orders sort on the stats columns (see Prefs.ContainersSort). The new settings are
 // saved.
 func (v *containersView) toggleStats() tea.Cmd {
 	v.prefs.Stats = !v.prefs.Stats
-	if !v.prefs.Stats {
-		v.prefs.Sort = sortName
+	if !v.prefs.Stats && v.prefs.ContainersSort.col != containerColName {
+		v.prefs.ContainersSort = sortState{}
 	}
 	v.applyLayout()
 	return tea.Batch(v.syncStats(), v.prefs.save())
@@ -868,8 +868,8 @@ func (v *containersView) toggleStats() tea.Cmd {
 // The next order follows the one this view shows, which is what its `o`
 // hint names.
 func (v *containersView) cycleSort() tea.Cmd {
-	v.prefs.Sort = v.sortApplied.next()
-	if v.prefs.Sort != sortName && !v.prefs.Stats {
+	v.prefs.ContainersSort = v.sortApplied.next(len(containerSortSettings))
+	if v.prefs.ContainersSort.col != containerColName && !v.prefs.Stats {
 		v.prefs.Stats = true
 	}
 	if v.statsCols != v.prefs.Stats {
@@ -884,11 +884,12 @@ func (v *containersView) cycleSort() tea.Cmd {
 // sort order while the table shows the stats columns, and name otherwise,
 // so a view whose layout has not caught up with prefs (one hidden while
 // another view changed them) never sorts on columns it does not show.
-func (v *containersView) effectiveSort() sortOrder {
-	if v.statsCols {
-		return v.prefs.Sort
+func (v *containersView) effectiveSort() sortState {
+	st := v.prefs.ContainersSort.valid(len(containerSortSettings))
+	if v.statsCols || st.col == containerColName {
+		return st
 	}
-	return sortName
+	return sortState{}
 }
 
 // applyLayout switches the table to the layout prefs.Stats and the
@@ -1146,20 +1147,21 @@ func compareByName(a, b container.Summary) int {
 // containerOrder returns the comparator for order, for use with
 // slices.SortFunc, given the connection state and the latest stats batch.
 //
-// sortName is compareByName. sortCPU and sortMem put the rows whose sorted
+// The name column is compareByName. The CPU and MEM columns put the rows whose sorted
 // cell shows a value (see shownStats) first, largest value first, and the
 // rows showing noStats after them; rows that compare equal on that are in
 // name order. CPU compares the value the cell shows, rounded to one decimal
 // as formatCPU rounds it, so values that look the same (0.04% and 0.0%)
 // compare equal and idle containers keep their name order. MEM compares the
-// usage in bytes. An unknown order sorts by name.
-func containerOrder(order sortOrder, conn store.State, stats map[string]store.ContainerStats) func(a, b container.Summary) int {
-	switch order {
-	case sortCPU:
+// usage in bytes. An unknown column sorts by name. The direction is always
+// the natural one: reversal is not applied here yet.
+func containerOrder(order sortState, conn store.State, stats map[string]store.ContainerStats) func(a, b container.Summary) int {
+	switch order.col {
+	case containerColCPU:
 		return byStat(conn, stats, func(s store.ContainerStats) (float64, bool) {
 			return shownCPU(s.CPUPercent), s.HasCPU
 		})
-	case sortMem:
+	case containerColMem:
 		return byStat(conn, stats, func(s store.ContainerStats) (uint64, bool) {
 			return s.MemUsage, s.HasMem
 		})

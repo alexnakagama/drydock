@@ -119,8 +119,8 @@ func TestContainersSortCycle(t *testing.T) {
 
 	// name → CPU: stats turn on and the subscription starts.
 	e.press("o")
-	if !e.prefs.Stats || !v.statsCols || e.prefs.Sort != sortCPU || v.sortApplied != sortCPU {
-		t.Fatalf("after o: stats %v/%v, sort %v/%v, want stats on and CPU", e.prefs.Stats, v.statsCols, e.prefs.Sort, v.sortApplied)
+	if !e.prefs.Stats || !v.statsCols || e.prefs.ContainersSort != sortByCPU || v.sortApplied != sortByCPU {
+		t.Fatalf("after o: stats %v/%v, sort %v/%v, want stats on and CPU", e.prefs.Stats, v.statsCols, e.prefs.ContainersSort, v.sortApplied)
 	}
 	e.waitStreams(2)
 	if got, want := e.headerTitles(), []string{"NAME", "IMAGE", "STATUS", "CPU", "MEM"}; !slices.Equal(got, want) {
@@ -139,8 +139,8 @@ func TestContainersSortCycle(t *testing.T) {
 
 	// CPU → MEM.
 	e.press("o")
-	if e.prefs.Sort != sortMem || !e.prefs.Stats {
-		t.Fatalf("after o o: sort %v stats %v, want MEM with stats on", e.prefs.Sort, e.prefs.Stats)
+	if e.prefs.ContainersSort != sortByMem || !e.prefs.Stats {
+		t.Fatalf("after o o: sort %v stats %v, want MEM with stats on", e.prefs.ContainersSort, e.prefs.Stats)
 	}
 	e.waitOrder("MEM order", "web", "db", "frozen")
 	if ft := e.footer(); !strings.Contains(ft, " o  sort name") {
@@ -150,8 +150,8 @@ func TestContainersSortCycle(t *testing.T) {
 
 	// MEM → name: stats stay on and the subscription stays open.
 	e.press("o")
-	if e.prefs.Sort != sortName || !e.prefs.Stats || !v.statsCols {
-		t.Fatalf("after o o o: sort %v stats %v/%v, want name with stats on", e.prefs.Sort, e.prefs.Stats, v.statsCols)
+	if e.prefs.ContainersSort != sortByName || !e.prefs.Stats || !v.statsCols {
+		t.Fatalf("after o o o: sort %v stats %v/%v, want name with stats on", e.prefs.ContainersSort, e.prefs.Stats, v.statsCols)
 	}
 	e.waitOrder("name order", "db", "frozen", "web")
 	if ft := e.footer(); !strings.Contains(ft, " t  ports   o  sort cpu") {
@@ -194,8 +194,8 @@ func TestContainersSortResetByStatsOff(t *testing.T) {
 	e.waitOrder("CPU order", "web", "db", "frozen")
 
 	e.press("t")
-	if e.prefs.Stats || e.prefs.Sort != sortName || e.root().sortApplied != sortName {
-		t.Fatalf("after t: stats %v sort %v/%v, want stats off and name", e.prefs.Stats, e.prefs.Sort, e.root().sortApplied)
+	if e.prefs.Stats || e.prefs.ContainersSort != sortByName || e.root().sortApplied != sortByName {
+		t.Fatalf("after t: stats %v sort %v/%v, want stats off and name", e.prefs.Stats, e.prefs.ContainersSort, e.root().sortApplied)
 	}
 	if got, want := e.rowNames(), []string{"db", "frozen", "web"}; !slices.Equal(got, want) {
 		t.Errorf("rows %q after t, want name order %q", got, want)
@@ -208,8 +208,8 @@ func TestContainersSortResetByStatsOff(t *testing.T) {
 
 	// Turning stats back on keeps the name order.
 	e.press("t")
-	if e.prefs.Sort != sortName {
-		t.Errorf("t turned the sort back to %v", e.prefs.Sort)
+	if e.prefs.ContainersSort != sortByName {
+		t.Errorf("t turned the sort back to %v", e.prefs.ContainersSort)
 	}
 }
 
@@ -218,7 +218,7 @@ func TestContainersSortKeyTypedInFilter(t *testing.T) {
 	f, _ := sample()
 	e := newEnv(t, f, 120, 12)
 	e.press("/", "o")
-	if e.prefs.Stats || e.prefs.Sort != sortName {
+	if e.prefs.Stats || e.prefs.ContainersSort != sortByName {
 		t.Error("o changed the sort while typing a filter")
 	}
 	if got := e.root().table.Filter(); got != "o" {
@@ -264,14 +264,14 @@ func TestContainersSortChangedInDrillDown(t *testing.T) {
 		func(container.Summary) bool { return true }).(*containersView)
 	e.pushed = append(e.pushed, dv)
 	e.push(dv)
-	if dv.sortApplied != sortCPU {
+	if dv.sortApplied != sortByCPU {
 		t.Fatalf("drill-down sort %v, want CPU", dv.sortApplied)
 	}
 	e.press("o") // MEM
-	if e.prefs.Sort != sortMem || dv.sortApplied != sortMem {
-		t.Fatalf("drill-down o: sort %v/%v, want MEM", e.prefs.Sort, dv.sortApplied)
+	if e.prefs.ContainersSort != sortByMem || dv.sortApplied != sortByMem {
+		t.Fatalf("drill-down o: sort %v/%v, want MEM", e.prefs.ContainersSort, dv.sortApplied)
 	}
-	if root := e.root(); root.sortApplied != sortCPU {
+	if root := e.root(); root.sortApplied != sortByCPU {
 		t.Errorf("hidden root re-sorted to %v before it was shown", root.sortApplied)
 	}
 
@@ -279,7 +279,7 @@ func TestContainersSortChangedInDrillDown(t *testing.T) {
 	e.pushed = nil
 	e.until("root shown", func() bool { return e.location() == "drydock > containers" })
 	root := e.root()
-	if root.sortApplied != sortMem {
+	if root.sortApplied != sortByMem {
 		t.Errorf("root sort %v after Esc, want MEM", root.sortApplied)
 	}
 	if p := e.pills(); !slices.Contains(p, "sort mem") {
@@ -304,7 +304,7 @@ func TestContainersSortDrillDownTurnsStatsOn(t *testing.T) {
 	e.press("esc")
 	e.pushed = nil
 	e.until("root shown", func() bool { return e.location() == "drydock > containers" })
-	if root := e.root(); !root.statsCols || root.sortApplied != sortCPU {
+	if root := e.root(); !root.statsCols || root.sortApplied != sortByCPU {
 		t.Errorf("root stats %v sort %v, want stats on and CPU", root.statsCols, root.sortApplied)
 	}
 	e.waitStreams(2)
@@ -322,7 +322,7 @@ func TestContainersSortReopened(t *testing.T) {
 	if v == first {
 		t.Fatal(":containers did not open a new view")
 	}
-	if !v.statsCols || v.sortApplied != sortMem {
+	if !v.statsCols || v.sortApplied != sortByMem {
 		t.Errorf("reopened view stats %v sort %v, want stats on and MEM", v.statsCols, v.sortApplied)
 	}
 	if p := e.pills(); !uitest.HasPills(p, "stats", "sort mem") {
@@ -333,34 +333,36 @@ func TestContainersSortReopened(t *testing.T) {
 // A view whose layout lags behind prefs never sorts on columns it does
 // not show.
 func TestContainersEffectiveSortFollowsLayout(t *testing.T) {
-	v := &containersView{prefs: &Prefs{Stats: true, Sort: sortMem}}
-	if got := v.effectiveSort(); got != sortName {
+	v := &containersView{prefs: &Prefs{Stats: true, ContainersSort: sortByMem}}
+	if got := v.effectiveSort(); got != sortByName {
 		t.Errorf("ports layout: effective sort %v, want name", got)
 	}
 	v.statsCols = true
-	if got := v.effectiveSort(); got != sortMem {
+	if got := v.effectiveSort(); got != sortByMem {
 		t.Errorf("stats layout: effective sort %v, want MEM", got)
 	}
 }
 
-func TestSortOrderNextAndLabel(t *testing.T) {
+func TestContainersSortNextAndLabel(t *testing.T) {
 	t.Parallel()
+	n := len(containerSortSettings)
 	for _, tt := range []struct {
-		o     sortOrder
-		next  sortOrder
+		o     sortState
+		next  sortState
 		label string
 	}{
-		{sortName, sortCPU, "name"},
-		{sortCPU, sortMem, "cpu"},
-		{sortMem, sortName, "mem"},
-		{sortOrder(99), sortName, "name"},
-		{sortOrder(-1), sortName, "name"},
+		{sortByName, sortByCPU, "name"},
+		{sortByCPU, sortByMem, "cpu"},
+		{sortByMem, sortByName, "mem"},
+		{sortState{col: 99}, sortByCPU, "name"},
+		{sortState{col: -1}, sortByCPU, "name"},
+		{sortState{col: containerColCPU, reverse: true}, sortByMem, "cpu"},
 	} {
-		if got := tt.o.next(); got != tt.next {
-			t.Errorf("%d.next() = %d, want %d", tt.o, got, tt.next)
+		if got := tt.o.next(n); got != tt.next {
+			t.Errorf("%+v.next() = %+v, want %+v", tt.o, got, tt.next)
 		}
-		if got := tt.o.label(); got != tt.label {
-			t.Errorf("%d.label() = %q, want %q", tt.o, got, tt.label)
+		if got := containerSortSettings[tt.o.valid(n).col]; got != tt.label {
+			t.Errorf("%+v label = %q, want %q", tt.o, got, tt.label)
 		}
 	}
 }

@@ -34,7 +34,7 @@ func running(name string, s *store.ContainerStats) sortRow {
 // sortedNames sorts rows with containerOrder and returns their names in
 // the resulting order. Each permutation of the input must give the same
 // order, so the result does not depend on where a row started.
-func sortedNames(t *testing.T, order sortOrder, conn store.State, rows []sortRow) []string {
+func sortedNames(t *testing.T, order sortState, conn store.State, rows []sortRow) []string {
 	t.Helper()
 	stats := map[string]store.ContainerStats{}
 	list := make([]container.Summary, len(rows))
@@ -72,35 +72,35 @@ func TestSortOrder(t *testing.T) {
 	connected := store.StateConnected
 	tests := []struct {
 		name  string
-		order sortOrder
+		order sortState
 		conn  store.State
 		rows  []sortRow
 		want  []string
 	}{
 		{
 			name:  "name order ignores stats",
-			order: sortName,
+			order: sortByName,
 			conn:  connected,
 			rows:  []sortRow{running("web", cpuStats(90)), running("api", cpuStats(1)), running("db", nil)},
 			want:  []string{"api", "db", "web"},
 		},
 		{
 			name:  "largest CPU first",
-			order: sortCPU,
+			order: sortByCPU,
 			conn:  connected,
 			rows:  []sortRow{running("db", cpuStats(2.1)), running("worker", cpuStats(38)), running("api", cpuStats(41.2))},
 			want:  []string{"api", "worker", "db"},
 		},
 		{
 			name:  "CPU above 100 percent (several cores)",
-			order: sortCPU,
+			order: sortByCPU,
 			conn:  connected,
 			rows:  []sortRow{running("one", cpuStats(99.9)), running("two", cpuStats(200))},
 			want:  []string{"two", "one"},
 		},
 		{
 			name:  "largest MEM first",
-			order: sortMem,
+			order: sortByMem,
 			conn:  connected,
 			rows: []sortRow{
 				running("web", memStats(20*mib)), running("db", memStats(12*gib/10)), running("api", memStats(300*mib)),
@@ -109,21 +109,21 @@ func TestSortOrder(t *testing.T) {
 		},
 		{
 			name:  "MEM compares bytes, not the shown unit",
-			order: sortMem,
+			order: sortByMem,
 			conn:  connected,
 			rows:  []sortRow{running("a", memStats(1000)), running("b", memStats(1001))},
 			want:  []string{"b", "a"},
 		},
 		{
 			name:  "0.04% and 0.0% compare equal and fall back to name",
-			order: sortCPU,
+			order: sortByCPU,
 			conn:  connected,
 			rows:  []sortRow{running("web", cpuStats(0.04)), running("cache", cpuStats(0))},
 			want:  []string{"cache", "web"},
 		},
 		{
 			name:  "0.25 orders as the 0.2% its cell shows",
-			order: sortCPU,
+			order: sortByCPU,
 			conn:  connected,
 			// 0.25 shows as 0.2%, equal to b's 0.2%, so name order; a
 			// math.Round of 0.25*10 would put z (as 0.3) first.
@@ -132,7 +132,7 @@ func TestSortOrder(t *testing.T) {
 		},
 		{
 			name:  "rows equal in every key are in name, then ID, order",
-			order: sortCPU,
+			order: sortByCPU,
 			conn:  connected,
 			rows: []sortRow{
 				{name: "dup", id: "id-2", state: container.StateRunning, stats: cpuStats(5)},
@@ -143,7 +143,7 @@ func TestSortOrder(t *testing.T) {
 		},
 		{
 			name:  "placeholders last, in name order, for CPU",
-			order: sortCPU,
+			order: sortByCPU,
 			conn:  connected,
 			rows: []sortRow{
 				{name: "old", id: "id-old", state: container.StateExited},
@@ -156,7 +156,7 @@ func TestSortOrder(t *testing.T) {
 		},
 		{
 			name:  "HasMem=false and other placeholders last for MEM",
-			order: sortMem,
+			order: sortByMem,
 			conn:  connected,
 			rows: []sortRow{
 				running("api", &store.ContainerStats{CPUPercent: 90, HasCPU: true}),
@@ -169,28 +169,28 @@ func TestSortOrder(t *testing.T) {
 		},
 		{
 			name:  "disconnected puts every row in name order",
-			order: sortCPU,
+			order: sortByCPU,
 			conn:  store.StateDisconnected,
 			rows:  []sortRow{running("web", cpuStats(90)), running("api", cpuStats(1)), running("db", cpuStats(50))},
 			want:  []string{"api", "db", "web"},
 		},
 		{
 			name:  "disconnected MEM puts every row in name order",
-			order: sortMem,
+			order: sortByMem,
 			conn:  store.StateDisconnected,
 			rows:  []sortRow{running("web", memStats(gib)), running("api", memStats(1)), running("db", nil)},
 			want:  []string{"api", "db", "web"},
 		},
 		{
 			name:  "MEM above 2^53 bytes compares exactly",
-			order: sortMem,
+			order: sortByMem,
 			conn:  connected,
 			rows:  []sortRow{running("a", memStats(1<<53+1)), running("b", memStats(1<<53+2))},
 			want:  []string{"b", "a"},
 		},
 		{
 			name:  "NaN and infinite CPU keep a total order",
-			order: sortCPU,
+			order: sortByCPU,
 			conn:  connected,
 			rows: []sortRow{
 				running("nan", cpuStats(math.NaN())), running("inf", cpuStats(math.Inf(1))),
@@ -200,14 +200,14 @@ func TestSortOrder(t *testing.T) {
 		},
 		{
 			name:  "-0.0% and 0.0% compare equal and fall back to name",
-			order: sortCPU,
+			order: sortByCPU,
 			conn:  connected,
 			rows:  []sortRow{running("web", cpuStats(-0.04)), running("cache", cpuStats(0))},
 			want:  []string{"cache", "web"},
 		},
 		{
 			name:  "unknown order sorts by name",
-			order: sortOrder(99),
+			order: sortState{col: 99},
 			conn:  connected,
 			rows:  []sortRow{running("web", cpuStats(90)), running("api", cpuStats(1))},
 			want:  []string{"api", "web"},
@@ -247,3 +247,11 @@ func TestSortCPUMatchesCell(t *testing.T) {
 		}
 	}
 }
+
+// The containers orders at their natural direction, as the containers tests
+// name them.
+var (
+	sortByName = sortState{col: containerColName}
+	sortByCPU  = sortState{col: containerColCPU}
+	sortByMem  = sortState{col: containerColMem}
+)

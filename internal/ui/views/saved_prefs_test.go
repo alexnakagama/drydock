@@ -112,8 +112,8 @@ func TestContainersSortRemembered(t *testing.T) {
 
 	e2, _ := startSaved(t, f, 120, 12, path)
 	v := e2.root()
-	if v.prefs.Sort != sortMem || v.sortApplied != sortMem || !v.statsCols {
-		t.Errorf("after a restart: sort %v applied %v stats %v, want MEM with stats", v.prefs.Sort, v.sortApplied, v.statsCols)
+	if v.prefs.ContainersSort != sortByMem || v.sortApplied != sortByMem || !v.statsCols {
+		t.Errorf("after a restart: sort %v applied %v stats %v, want MEM with stats", v.prefs.ContainersSort, v.sortApplied, v.statsCols)
 	}
 	if p := e2.pills(); !slices.Contains(p, "sort mem") || !slices.Contains(p, "stats") {
 		t.Errorf("pills %q, want the stats and sort mem indicators", p)
