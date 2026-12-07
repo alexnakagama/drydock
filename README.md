@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/drydock-logo.jpg" alt="drydock logo" width="200">
+</p>
+
 # drydock
 
 [![CI](https://github.com/alexnakagama/drydock/actions/workflows/ci.yml/badge.svg?branch=master)](https://github.com/alexnakagama/drydock/actions/workflows/ci.yml)
