@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/drydock-logo.jpg" alt="drydock logo" width="200">
+  <img src="assets/drydock-logo.jpg" alt="drydock logo" width="400">
 </p>
 
 # drydock
